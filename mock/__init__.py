@@ -3,4 +3,4 @@
 종류: M1 직교 로봇 이송 설비(gen_m1), M2 컨베이어+스테이션 설비(gen_m2)
 난이도: d0 깨끗한 도면, d1 레이어명 변형·블록 전개·선 분할 (noise)
 """
-GENERATOR_VERSION = "mock-1.0"
+GENERATOR_VERSION = "mock-1.1"

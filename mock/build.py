@@ -72,6 +72,33 @@ def _fix_class_order(doc) -> None:
     doc.entitydb.dxf_types_in_use = lambda: types
 
 
+def _is_float_code(code: int) -> bool:
+    return (10 <= code <= 59 or 110 <= code <= 149 or 210 <= code <= 239 or 460 <= code <= 469
+            or 1010 <= code <= 1059)
+
+
+def _normalize_floats(text: str, ndigits: int = 6) -> str:
+    """실수 그룹 코드 값을 소수 6자리로 정규화한다.
+
+    치수 화살표·문자 위치는 삼각함수로 계산되어 numpy·libm 버전에 따라 마지막 자리가 달라진다.
+    (R2 CI에서 OS·버전별로 일부 seed의 해시가 달라 발견.) 6자리는 mm 도면에서 의미 없는 차이만 지운다.
+    """
+    lines = text.split("\n")
+    for i in range(0, len(lines) - 1, 2):
+        try:
+            code = int(lines[i])
+        except ValueError:
+            continue
+        if _is_float_code(code):
+            try:
+                v = float(lines[i + 1])
+            except ValueError:
+                continue
+            t = f"{round(v, ndigits):.{ndigits}f}".rstrip("0").rstrip(".")
+            lines[i + 1] = "0" if t in ("-0", "") else t
+    return "\n".join(lines)
+
+
 def render_bundle(kind: str, difficulty: str, seed: int) -> Dict[str, str]:
     """파일 이름 → 내용(문자열). 디스크에 쓰지 않으므로 같은 seed 재생성 비교에 그대로 쓴다."""
     design = GENERATORS[kind](seed)
@@ -90,7 +117,7 @@ def render_bundle(kind: str, difficulty: str, seed: int) -> Dict[str, str]:
             _fix_class_order(doc)
             buf = io.StringIO()
             doc.write(buf)
-            files[f"{sh.sheet_no}.dxf"] = buf.getvalue()
+            files[f"{sh.sheet_no}.dxf"] = _normalize_floats(buf.getvalue())
             for site, val in w.sheet_labels().items():
                 sites.setdefault(site, {}).update(val)
             refs += w.refs
@@ -216,3 +243,17 @@ def parse_seeds(text: str) -> List[int]:
         elif part:
             out.append(int(part))
     return out
+
+
+GOLDEN_PATH = Path(__file__).resolve().parent.parent / "tests" / "data" / "r2_golden.json"
+
+
+def write_golden(path: Path = GOLDEN_PATH) -> Path:
+    """기준 해시 파일 재생성: 종류·난이도별 seed 0~9의 manifest.json sha256."""
+    g = {bundle_name(k, d, s): hashlib.sha256(render_bundle(k, d, s)["manifest.json"].encode("utf-8")).hexdigest()
+         for k in GENERATORS for d in DIFFICULTIES for s in range(10)}
+    note = ("manifest.json sha256. 생성기 출력이 바뀌면 GENERATOR_VERSION을 올리고 다시 만든다: "
+            "python -c \"from mock.build import write_golden; write_golden()\"")
+    path.write_text(json.dumps({"generator": GENERATOR_VERSION, "note": note, "bundles": g},
+                               ensure_ascii=False, indent=1), encoding="utf-8")
+    return path
