@@ -1,0 +1,22 @@
+id: S08
+number: 8
+slug: unit_naming
+name: 유닛 이름·기능
+group: B
+scope: unit
+requires:
+- unit_key
+- nearby_texts
+- bom_rows
+output: S08Out
+resolvers:
+- llm
+- human
+accept_threshold: 0.8
+validator: null
+scorer: eqtwin.score.site_scorers:exact
+prompt: S08_unit_naming_v1.md
+human_required: false
+aliases: []
+stage: v0
+description: 유닛 이름과 기능 분류

@@ -1,0 +1,43 @@
+{
+  "properties": {
+    "type": {
+      "enum": [
+        "fixed",
+        "prismatic",
+        "revolute"
+      ],
+      "title": "Type",
+      "type": "string"
+    },
+    "axis": {
+      "anyOf": [
+        {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Axis"
+    }
+  },
+  "required": [
+    "type"
+  ],
+  "title": "S20Out",
+  "type": "object"
+}

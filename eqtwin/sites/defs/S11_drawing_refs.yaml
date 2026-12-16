@@ -1,0 +1,21 @@
+id: S11
+number: 11
+slug: drawing_refs
+name: 도면 간 참조
+group: B
+scope: equipment
+requires:
+- sheets
+- ref_texts
+output: S11Out
+resolvers:
+- rule
+- llm
+accept_threshold: 0.8
+validator: null
+scorer: eqtwin.score.site_scorers:list_f1('refs')
+prompt: S11_drawing_refs_v1.md
+human_required: false
+aliases: []
+stage: v0
+description: 도번 참조, 상세·단면 표기를 도착 도면·뷰에 연결

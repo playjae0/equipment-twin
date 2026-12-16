@@ -1,0 +1,81 @@
+{
+  "$defs": {
+    "ViewItem": {
+      "properties": {
+        "view_id": {
+          "title": "View Id",
+          "type": "string"
+        },
+        "bbox": {
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Bbox",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "front",
+            "top",
+            "side_left",
+            "side_right",
+            "rear",
+            "bottom",
+            "detail",
+            "section",
+            "iso",
+            "unknown"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        }
+      },
+      "required": [
+        "view_id",
+        "bbox",
+        "kind"
+      ],
+      "title": "ViewItem",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "views": {
+      "items": {
+        "$ref": "#/$defs/ViewItem"
+      },
+      "title": "Views",
+      "type": "array"
+    }
+  },
+  "required": [
+    "views"
+  ],
+  "title": "S02Out",
+  "type": "object"
+}

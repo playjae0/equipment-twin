@@ -1,0 +1,20 @@
+id: S12
+number: 12
+slug: repeat_units
+name: 반복 유닛
+group: B
+scope: sheet
+requires:
+- units
+- shape_signatures
+output: S12Out
+resolvers:
+- rule
+accept_threshold: 0.9
+validator: null
+scorer: eqtwin.score.site_scorers:list_f1('groups')
+prompt: null
+human_required: false
+aliases: []
+stage: v0
+description: 같은 형상 유닛의 반복 수와 간격

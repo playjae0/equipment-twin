@@ -1,0 +1,22 @@
+id: S25
+number: 25
+slug: tag_mapping
+name: 태그↔유닛·축
+group: F
+scope: equipment
+requires:
+- tags
+- spec
+output: S25Out
+resolvers:
+- rule
+- llm
+- human
+accept_threshold: 0.8
+validator: null
+scorer: eqtwin.score.site_scorers:list_f1('mappings')
+prompt: S25_tag_mapping_v1.md
+human_required: false
+aliases: []
+stage: later
+description: 설비 데이터 태그를 유닛·축·역할에 연결

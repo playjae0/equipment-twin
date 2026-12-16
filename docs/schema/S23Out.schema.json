@@ -1,0 +1,50 @@
+{
+  "$defs": {
+    "PatchOp": {
+      "properties": {
+        "op": {
+          "enum": [
+            "add",
+            "remove",
+            "replace"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "value": {
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "op",
+        "path"
+      ],
+      "title": "PatchOp",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "patch": {
+      "items": {
+        "$ref": "#/$defs/PatchOp"
+      },
+      "title": "Patch",
+      "type": "array"
+    },
+    "rationale": {
+      "default": "",
+      "title": "Rationale",
+      "type": "string"
+    }
+  },
+  "required": [
+    "patch"
+  ],
+  "title": "S23Out",
+  "type": "object"
+}

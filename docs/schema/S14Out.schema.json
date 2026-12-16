@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "DimLink": {
+      "properties": {
+        "dim_id": {
+          "title": "Dim Id",
+          "type": "string"
+        },
+        "unit_key": {
+          "title": "Unit Key",
+          "type": "string"
+        },
+        "param": {
+          "title": "Param",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dim_id",
+        "unit_key",
+        "param"
+      ],
+      "title": "DimLink",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "links": {
+      "items": {
+        "$ref": "#/$defs/DimLink"
+      },
+      "title": "Links",
+      "type": "array"
+    }
+  },
+  "required": [
+    "links"
+  ],
+  "title": "S14Out",
+  "type": "object"
+}

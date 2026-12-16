@@ -1,0 +1,22 @@
+id: S20
+number: 20
+slug: joint_kind
+name: 운동 축 종류·방향
+group: D
+scope: unit
+requires:
+- unit_key
+- function_class
+- bom_rows
+output: S20Out
+resolvers:
+- llm
+- human
+accept_threshold: 0.8
+validator: eqtwin.sites.validators:unit_axis
+scorer: eqtwin.score.site_scorers:joint
+prompt: S20_joint_kind_v1.md
+human_required: true
+aliases: []
+stage: v0
+description: 관절 종류(fixed·prismatic·revolute)와 축 방향

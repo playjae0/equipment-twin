@@ -1,0 +1,40 @@
+{
+  "$defs": {
+    "Shape": {
+      "description": "kind별 params\nbox: size [dx, dy, dz] (유닛 원점 = 바닥면 최소 모서리)\ncylinder: radius, height, axis ('X'|'Y'|'Z')\nextrude: profile [[x,y],...] (XY 평면), height (Z 방향)\nrevolve: profile [[r,z],...] (Z축 회전)\nlibrary: library_id, lib_params",
+      "properties": {
+        "kind": {
+          "enum": [
+            "box",
+            "cylinder",
+            "extrude",
+            "revolve",
+            "library"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Shape",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "shape": {
+      "$ref": "#/$defs/Shape"
+    }
+  },
+  "required": [
+    "shape"
+  ],
+  "title": "S13Out",
+  "type": "object"
+}

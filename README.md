@@ -1,8 +1,37 @@
 # equipment-twin
 
-사내 2D CAD 도면(DWG/DXF)을 해석하여 설비 단위 3D 모델과 설비 명세를 생성하고, 상태 시각화용 디지털 트윈의 기준 데이터로 사용하는 시스템.
+사내 2D CAD 도면(DWG/DXF)을 해석하여 설비 명세(JSON)와 설비 단위 3D 모델(glTF)을 생성하는 시스템. 생성한 모델은 설비 상태 시각화용 디지털 트윈의 기준 데이터로 사용한다.
 
-- 실행 계획: `docs/plan/01_실행계획서_v2.md`
-- 판정 기준: `docs/plan/02_판정기준_v1.md`
-- 회차 브리프 양식: `docs/plan/03_회차브리프_양식_v2.md`
-- 진행 현황: `STATUS.md`
+## 현재 상태
+
+| 항목 | 내용 |
+|---|---|
+| 진행 회차 | R1 골격·데이터 계약 (R1~R9 연속 진행, 회차별 결과는 `STATUS.md`) |
+| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 25개 정의·적재·실행 정책, 설정, CLI(`selftest`, `sites`, `schema`), CI |
+| 아직 없는 것 | mock 도면(R2), DXF 파서(R3), 3D 생성·대조(R4), 규칙 판단(R5), LLM 연결(R6), 진단 루프(R7), 작업대 화면(R8), 반입 zip·일괄 실행(R9) |
+| 최종 형태 | zip을 회사 PC에 풀고 `pip install -r requirements.txt` → `python run.py ui`로 `http://127.0.0.1:8000` 작업대, `python run.py batch`로 여러 도면 일괄 실행 (R9 완성 예정) |
+
+## 빠른 시작
+
+```
+python -m venv .venv
+.venv\Scripts\activate            (Linux: source .venv/bin/activate)
+pip install -r requirements-dev.txt
+python run.py selftest
+python run.py sites list
+python -m pytest -q
+```
+
+## 문서
+
+| 목적 | 문서 |
+|---|---|
+| 처음 보는 사람 | 이 README → `STATUS.md` → `docs/handoff/01_아키텍처.md` |
+| 구조 | `docs/handoff/01_아키텍처.md` |
+| 판단 자리 목록·추가 방법 | `docs/handoff/02_판단자리.md`, `docs/sites/CHANGELOG.md` |
+| 개발·시험 | `docs/handoff/03_개발_시험.md` |
+| 왜 이렇게 정했는지 | `docs/handoff/04_결정기록.md` |
+| 용어 | `docs/handoff/05_용어집.md` |
+| 사내 설치·실행 | `docs/handoff/06_사내_안내서.md` (R9 완성) |
+| 실행 계획·회차 기준 | `docs/plan/01_실행계획서_v3.md`, `docs/plan/02_판정기준_v1.md`, `docs/plan/03_회차브리프_양식_v3.md` |
+| 데이터 계약(JSON schema) | `docs/schema/` |

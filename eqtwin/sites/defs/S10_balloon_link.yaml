@@ -1,0 +1,22 @@
+id: S10
+number: 10
+slug: balloon_link
+name: 풍선↔부품표
+group: B
+scope: sheet
+requires:
+- leaders
+- units
+- bom_rows
+output: S10Out
+resolvers:
+- rule
+- llm
+accept_threshold: 0.8
+validator: null
+scorer: eqtwin.score.site_scorers:list_f1('links')
+prompt: S10_balloon_link_v1.md
+human_required: false
+aliases: []
+stage: v0
+description: 풍선 번호를 유닛과 부품표 행에 연결
