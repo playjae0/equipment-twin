@@ -32,7 +32,7 @@ def main() -> int:
                 n += 1
     (OUT / "SOURCE.txt").write_text(f"ezdxf {VERSION} sdist integration_tests/data, MIT License\n{url}\n",
                                     encoding="utf-8")
-    print(f"{n}개 → {OUT}")
+    print(f"{n} files -> {OUT}")
     return 0
 
 
