@@ -4,7 +4,7 @@
 | 항목 | 값 |
 |---|---|
 | 기준 문서 | docs/plan/01_실행계획서_v3.md(v3.1), docs/plan/02_판정기준_v1.md |
-| 현재 회차 | R9 반입 패키지 (R8 종료) |
+| 현재 회차 | 밖 작업 종료(R9, G3 충족). 다음: 사내 S1 (`docs/handoff/06_사내_안내서.md` 9장) |
 | 진행 방식 | R1~R9 연속 진행, 기준 충족 시 자동 병합, 게이트에서도 멈추지 않음. 회차는 하나씩 순서대로(병합 전 다음 가지 금지), 병합 직후 가지 삭제(실행계획서 9.1) |
 | 활성 판단 자리 | 25 / 상한 30 |
 
@@ -21,6 +21,7 @@
 | R6 LLM 어댑터·판단 통로 | claude/r6-llm | #8 | 충족 | LLM 19자리 왕복 2,863/2,863 성공, 형식·계약 오류 재요청 회복 260/268, replay 40/40 일치(누락 0), 오류 20%에서 틀린 값 285건 중 사람 큐 100·채택 165 기록 | 높은 신뢰도 오답은 채택 정책으로 못 거름 → R7 대조·진단, 실제 LLM 정확도는 사내 S1 |
 | R7 진단 루프 (G2) | claude/r7-diag | #9 | 충족 | 오류 주입 70건 × 6구성 루프 종료 420/420, 악화 패치 되돌림 24/24, oracle 회복률 rule_oracle·llm_oracle 70/70, 통과 후 재대조 미달 0, 주체별 전체 통로 rule·llm·human 각 40/40 완료 | 규칙은 유닛을 새로 만들지 않음(missing_unit → LLM·사람), 실도면 진단 정확도는 사내 S2 |
 | R8 작업대 화면 | claude/r8-ui | #10 | 충족 | 화면 조작 점검 F01~F14 14/14, 화면 = CLI 40/40(파일 5종 바이트 일치), 사람 큐 640건 답 → 명세 반영 640/640·큐 0, 명세 편집 40/40, 관절 자세 화면 = CLI 40/40(최대 차 3.9e-06) | 실제 브라우저 표시(WebGL·SVG)는 사내 첫 실행 점검표 B |
+| R9 반입 패키지 (G3) | claude/r9-pack | #11 | 충족 | 반입 zip 2.3 MB·파일 228개, selftest(mock 1건 end-to-end) 통과, 일괄 실행 mock 10/10 OK + 빈·깨진 폴더 코드 기록, 강제 예외 격리, 반출 요약 누출 0/813, 검사기 거절 4/4, CI test·package 12조합 | 실제 AutoCAD·ODA 변환과 새 가상환경 설치(미러·wheel)는 사내 S1 |
 
 ## R1 판정표
 
@@ -58,8 +59,10 @@ R2 중 수정: 같은 프로세스 안에서 2회 생성 비교는 일치했으�
 ## 남은 일
 | 회차 | 내용 |
 |---|---|
-| R9 | 실행계획서 9.2 (반입 zip, DWG 변환 래퍼, selftest mock 1건, batch, export-summary, 사내 안내서 완성, G3) |
-| S1~S3, V1~V2 | 사내 시험, 실시간 연결 (R9 이후) |
+| S1 설치·변환 | 사내 안내서 9장: 설치, selftest, DWG 1개 변환(accoreconsole 스크립트 확인), llm ping, 작업대 점검표 B |
+| S2 실도면 1대 | pipeline → 작업대 사람 큐·수정 → 진단 루프, 반출 요약 1대 |
+| S3 일괄 | 설비 5~10대 batch → 반출 요약, 프롬프트 v2 대상 자리 |
+| V1~V2 | 가상 신호 화면, 사내 데이터 연결 (S3 이후) |
 
 ## R3 판정표
 
@@ -261,6 +264,30 @@ R8 중 수정: 설정 `sites.resolver_override`가 R1부터 설정·문서에 �
 
 해석: 작업대와 CLI가 같은 실행·저장 함수를 쓰므로 화면 결과 = CLI 결과는 구조로 보장되고 측정으로 확인했다(40/40). 사람이 작업대에서 한 일은 human_answers.json·edits.json 두 파일로 남아 CLI로 그대로 재현되고, 명세의 출처(provenance)에 `human:edit`·자리 출처로 기록된다. 실제 브라우저 표시(WebGL 3D, SVG 도면, 마우스 조작)는 이 환경에서 브라우저 자동화 도구 설치가 허용되지 않아 자동 확인하지 못했다(D-063). 화면 로직은 node 시험으로, 표시 계산(도면 선·3D mesh·행렬)은 서버 시험으로 확인했으며, 브라우저 표시는 사내 첫 실행 때 점검표 B(9항목)로 확인한다.
 
+## R9 판정표 (게이트 G3)
+
+R9 중 수정: 읽을 수 있는 시트가 하나도 없는 폴더에서 `context.equipment_id([])`가 IndexError를 내 요약이 실패했다 → 빈 문자열을 돌려주게 고쳤다(폴더는 DXF_SKIPPED·PIPELINE_ERROR로 기록). 패키지 점검의 누출 검사가 처음에 날짜 `2026-12-16`(mock 표제란 날짜 = 반출 요약 작성 날짜)을 누출로 잡아 실패했다 → 날짜 모양 글자는 도면 고유 글자가 아니므로 금지 목록에서 뺐다. selftest가 mock 생성기를 쓰므로 "eqtwin 안 mock import 금지" 시험의 허용 대상에 selftest.py를 넣었다(D-071). 첫 CI에서 package 작업이 두 가지로 실패했다: (1) Windows pip이 requirements-lock.txt를 로캘 인코딩(cp1252, 한글 Windows는 cp949)으로 읽어 한글 주석에서 UnicodeDecodeError → 주석을 영문으로 바꾸고 requirements 파일 ASCII 시험 추가(회사 PC에서도 같은 오류가 났을 문제), (2) `--work` 상대 경로로 가상환경 python을 못 찾음 → 절대 경로로.
+
+| 기준 항목 | 목표 | 측정값 | 측정 조건 | 근거 파일 | 판정 |
+|---|---|---|---|---|---|
+| selftest 통과 (mock 1건 end-to-end) | CI 6조합 | 로컬 통과(FAIL 0, WARN 2: DWG 도구·LLM 미설정), end-to-end 0.3 s. CI test·package 작업 각 6조합 | test 작업은 개발 설치, package 작업은 zip을 풀어 새 가상환경에 `requirements-lock.txt`만 설치 | eqtwin/selftest.py, .github/workflows/ci.yml | 충족 |
+| 반입 zip selftest (G3) | 통과 | zip 2,370 KB·파일 228개, MANIFEST 일치, selftest 통과, 파일 1개 변조 시 무결성 FAIL | `tools/make_package.py` → `tools/package_smoke.py` | docs/reports/r9_package_smoke.json, tests/test_r9_pack.py | 충족 |
+| 일괄 실행 10건 완료 | 10/10 | mock 10대 OK 10/10(D0 smoke, D1 측정 각각), 빈 폴더 NO_DRAWINGS, 깨진 폴더 DXF_SKIPPED·PIPELINE_ERROR, 설비 12대 전부 기록, 4.5~5.2 s | M1·M2 × seed 0~4 + 빈·깨진 폴더, `--llm mock --fixture auto` | docs/reports/r9_package_smoke.json, docs/reports/r9_export_example.md | 충족 |
+| 건별 실패가 전체를 멈추지 않음 | 확인 | 설비 1대 강제 예외(KeyError) → EXCEPTION·error.txt 기록, 나머지 2/2 OK, `--resume`으로 예외 설비만 재실행 후 3/3 OK | monkeypatch로 run_bundle 예외 | tests/test_r9_pack.py | 충족 |
+| 요약 보고서에 도면 문자열·좌표·이미지 없음 | 검사 시험 | 누출 0건 / 금지 글자 813개(묶음·시트 이름, 레이블 글자 값), 시험에서는 DXF TEXT·MTEXT 글자 추가. 검사기 거절 4/4(도면 글자, 경로 키, 좌표 목록, 주소). batch.json에 원문을 심어도 요약에 옮겨지지 않음 | 요약은 숫자·코드만 골라 새로 만들고 검사기가 다시 확인, 위반 시 쓰지 않음 | eqtwin/batch/export.py, tests/test_r9_pack.py | 충족 |
+| DWG 변환 래퍼 | 동작 | 명령 3형식, 코드 5종(OK·TOOL_MISSING·FAILED·NO_OUTPUT·TIMEOUT), DWG 폴더 결과 = DXF 폴더 결과(유닛·대조·채택·큐 일치) | 가짜 변환기(converter: command). 실제 AutoCAD는 이 환경에 없음 | tests/test_r9_pack.py | 충족 (실제 accoreconsole은 사내 S1) |
+| 작업대 기능 점검표 통과 (G3) | 통과 | R8 점검표 A F01~F14 14/14 유지(test_r8_ui 회귀 통과) | - | tests/test_r8_ui.py | 충족 |
+| 단위 시험 | 전부 통과 | 211 passed (R9 신규 22) | Python 3.11 로컬, CI 6조합 | tests/ | 충족 |
+| 관련 문서 갱신 | README, STATUS, 인계 문서 | 사내 안내서 v1.0(설치·DWG·LLM·작업대·일괄·반출·코드·S1~S3·문제 해결), 아키텍처 v5, 개발·시험 v5(6.4), 결정 D-064~D-071, 용어 9개 | - | docs/handoff/ | 충족 |
+
+| 반출 요약 예시 (mock D1 10대 + 빈·깨진 폴더, LLM mock 오류율 0.3) | 값 |
+|---|---|
+| 설비 | 12대, 명세까지 완료 10, 결과 코드 OK 10·HUMAN_PENDING 5·DXF_SKIPPED 1·PIPELINE_ERROR 1·NO_DRAWINGS 1 |
+| 자리 | 21자리 기록, 틀린 자리 S08(불일치 15/80, 평균 점수 0.81), 나머지 정답 대조 1.0 |
+| 크기 | export_summary.json 약 10 KB, md 표 4개 |
+
+해석: 회사 PC에서 할 일(zip 풀기 → lock 파일 설치 → selftest → 일괄 실행 → 반출 요약)을 CI package 작업이 매 PR 그대로 따라 하므로, 반입 후 설치 단계에서 막힐 위험은 사내 미러·wheel 확보와 실제 AutoCAD 호출 두 가지로 좁혀졌다. 반출 요약은 허용 목록 방식이라 실도면 글자를 미리 몰라도 새어 나가지 않는다. 남은 확인은 사내 S1: accoreconsole 기본 스크립트가 사내 AutoCAD 버전·언어에서 DXF를 만드는지, 사내 LLM 응답 형식·정답률, 작업대 브라우저 표시(점검표 B).
+
 ## 알려진 한계
 | 항목 | 내용 |
 |---|---|
@@ -281,6 +308,9 @@ R8 중 수정: 설정 `sites.resolver_override`가 R1부터 설정·문서에 �
 | library 형상 | 표준품 라이브러리가 없어 build 시 GeomError |
 | 운동 정보 | 도면에 운동 축·스트로크가 없는 경우가 많아 S17·S20·S21은 사람 확인 필수 |
 | 작업대 | 실제 브라우저 표시는 자동 시험 밖(사내 점검표 B). 도면은 선·치수·글자만(해치·선 종류·색 없음), 유닛 추가·삭제는 화면에 없음(edits.json 직접 작성 시 적용), 1명 1설비 전제 |
+| DWG 변환 | accoreconsole 기본 스크립트(DXFOUT)는 AutoCAD 버전·언어에 따라 응답 순서가 다를 수 있어 사내 S1에서 확인. 맞지 않으면 `dwg.accore_script` 또는 ODA·DXF 직접 투입 |
+| 설치 | lock 파일은 Windows·Python 3.10 기준 해석. 사내 미러가 없으면 같은 OS·Python 버전 wheel 묶음 반입 필요(사내 안내서 2.2) |
+| 반출 요약 | 숫자·코드만. 틀린 자리의 이유(어떤 글자를 잘못 읽었는지)는 요약에 없으므로 사내에서 원인을 메모로 정리(도면 글자 없이) |
 | 콘솔 출력 | 콘솔 인코딩으로 표현할 수 없는 글자는 ?로 바뀐다(영문 Windows cp1252). 한글 Windows(cp949)에서는 한글이 정상 표시된다. 파일 출력은 모두 UTF-8 |
 
 ## 적용 기본값 (실행계획서 9.4)
@@ -290,4 +320,4 @@ R8 중 수정: 설정 `sites.resolver_override`가 R1부터 설정·문서에 �
 | 실행 환경 | Windows·Linux, Python 3.10~3.12 (3.11 권장), git 없음(zip 반입) |
 | DWG 변환 | 기본 AutoCAD accoreconsole, 대안 ODA, DXF 직접 투입 |
 | 사내 LLM 접속 | 기본 OpenAI 형식, 예비 원시 HTTP, tool calling 없음 전제 |
-| 최종 실행 | `python run.py ui` (localhost:8000, R8 동작), `python run.py batch` (R9) |
+| 최종 실행 | `python run.py ui` (localhost:8000), `python run.py batch <폴더> --export <폴더>`, `python run.py export-summary` (R9 동작) |

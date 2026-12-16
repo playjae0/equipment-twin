@@ -62,6 +62,8 @@ class SheetData:
 
 
 def equipment_id(stems: List[str]) -> str:
+    if not stems:
+        return ""                      # 읽은 도면이 없을 때(전부 건너뜀)
     parts = [s.split("-") for s in stems]
     common = []
     for xs in zip(*parts):

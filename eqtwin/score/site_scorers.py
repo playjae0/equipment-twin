@@ -240,3 +240,18 @@ _BY_SITE = {
 
 def by_site(site_id: str):
     return _BY_SITE.get(site_id, exact)
+
+
+def score_labeled(site: str, pred, truth: dict, lab: dict, scope: str, ctx: dict | None = None) -> float:
+    """정답 레이블(labels.json 형식) 기준 자리 점수. S03은 뷰 그룹 bbox(ctx["view_groups"]), S18은 난이도별 허용 오차."""
+    if pred is None:
+        return 0.0
+    if site == "S03":
+        units = lab["sites"]["S07"][scope]["units"]
+        tb = {(v, u["unit_key"]): bb for u in units for v, bb in u["view_bbox"].items()}
+        gb = {x["gid"]: x["bbox"] for lst in (ctx or {}).get("view_groups", {}).values() for x in lst}
+        return pairs_bbox(pred, truth, pred_bbox=gb, truth_bbox=tb)
+    if site == "S18":
+        tol = 5.0 if (lab.get("meta") or {}).get("difficulty", "d0") == "d0" else 10.0
+        return position_tol(tol)(pred, truth)
+    return by_site(site)(pred, truth)
