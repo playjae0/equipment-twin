@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 Point2 = Tuple[float, float]
 BBox2 = Tuple[float, float, float, float]  # xmin, ymin, xmax, ymax
@@ -97,9 +97,16 @@ class DrawingIR(BaseModel):
     texts: List[Text] = Field(default_factory=list)
     tables: List[Table] = Field(default_factory=list)
     leaders: List[Leader] = Field(default_factory=list)
+    _index_cache: Optional[Dict[str, Entity]] = PrivateAttr(default=None)
 
     def entity(self, eid: str) -> Entity:
-        for e in self.entities:
-            if e.id == eid:
-                return e
-        raise KeyError(eid)
+        e = self.entity_index().get(eid)
+        if e is None:
+            raise KeyError(eid)
+        return e
+
+    def entity_index(self) -> Dict[str, Entity]:
+        """id → Entity. 처음 호출할 때 만들고, entities 개수가 바뀌면 다시 만든다."""
+        if self._index_cache is None or len(self._index_cache) != len(self.entities):
+            self._index_cache = {e.id: e for e in self.entities}
+        return self._index_cache

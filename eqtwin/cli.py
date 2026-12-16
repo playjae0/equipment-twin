@@ -70,6 +70,27 @@ def cmd_mock(args) -> int:
                 t[1] += b
         print("합계", " ".join(f"{k}={a}/{b}({100 * a / max(b, 1):.1f}%)" for k, (a, b) in total.items()))
         return 0 if dirs and all(a == b for a, b in total.values()) else 1
+    if args.action == "eval-verify":
+        import logging
+        from mock.eval_verify import eval_all
+        from mock.inject import ERROR_TYPES
+        logging.getLogger("ezdxf").setLevel(logging.ERROR)
+        kinds_inj = ERROR_TYPES if args.inject == "all" else ([] if args.inject == "none" else [args.inject])
+        rep = eval_all(out, kinds_inj)
+        t, j = rep["truth"], rep["joints"]
+        print(f"정답 명세: 묶음 {rep['bundles']}, 도면 {t['sheets_ok']}/{t['sheets']} 통과, 뷰 {t['views']}, "
+              f"뷰 IoU 최소 {t['min_view_iou']:.6f}, 유닛 IoU 최소 {t['min_unit_iou']:.6f}, "
+              f"오검출 {len(t['false_flags'])}")
+        print(f"관절 동반 이동: {j['ok']}/{j['checked']}")
+        for k, e in rep["inject"].items():
+            print(f"오류 주입 {k}: 검출 {e['detected']}/{e['n']}, 위치 특정 {e['localized']}/{e['n']}")
+        if args.report:
+            Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+            print(f"보고 → {args.report}")
+        ok = (rep["bundles"] > 0 and t["sheets_ok"] == t["sheets"] and t["min_view_iou"] >= 0.95
+              and j["ok"] == j["checked"] and all(e["detected"] == e["n"] for e in rep["inject"].values()))
+        return 0 if ok else 1
     if args.action == "gen":
         n = 0
         for k in kinds:
@@ -124,6 +145,26 @@ def cmd_parse(args) -> int:
     return 0 if files and not fails else 1
 
 
+def cmd_build(args) -> int:
+    """설비 명세 JSON → glb(노드 계층·관절) + 관절 표 JSON (+ PNG 미리보기)."""
+    from .geom.build import Assembly
+    from .spec.schema import EquipmentSpec
+    spec = EquipmentSpec.model_validate_json(Path(args.spec).read_text(encoding="utf-8"))
+    asm = Assembly(spec, args.root)
+    for j in args.joint or []:
+        uid, q = j.split("=")
+        asm.set_joint(uid, float(q))
+    out = Path(args.out)
+    asm.export_glb(out)
+    lo, hi = asm.bounds()
+    print(f"[OK] {spec.equipment.id} 인스턴스 {len(asm.order)}, 관절 {len(asm.joint_table()['joints'])}, "
+          f"크기 {hi[0] - lo[0]:.0f} x {hi[1] - lo[1]:.0f} x {hi[2] - lo[2]:.0f} mm → {out}")
+    if args.png:
+        from .geom.preview import render_assembly
+        render_assembly(asm, out.with_suffix(".png"), title=spec.equipment.id)
+    return 0
+
+
 def _safe_console() -> None:
     """콘솔 인코딩(cp949, cp1252 등)으로 표현할 수 없는 글자가 있어도 출력이 멈추지 않게 한다."""
     for stream in (sys.stdout, sys.stderr):
@@ -145,8 +186,10 @@ def main(argv=None) -> int:
     sc.set_defaults(fn=cmd_schema)
     st = sub.add_parser("selftest", help="설치 확인")
     st.set_defaults(fn=cmd_selftest)
-    mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)")
-    mk.add_argument("action", choices=["gen", "check", "eval-parse"])
+    mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)")
+    mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify"])
+    mk.add_argument("--inject", default="all", help="eval-verify 오류 주입: all | none | 종류 1개")
+    mk.add_argument("--report", help="eval-verify 보고 JSON 경로")
     mk.add_argument("--kind", default="all", choices=["all", "m1", "m2"])
     mk.add_argument("--difficulty", default="all", choices=["all", "d0", "d1"])
     mk.add_argument("--seeds", default="0-9")
@@ -157,6 +200,13 @@ def main(argv=None) -> int:
     pa.add_argument("--out", help="IR JSON·PNG 출력 폴더")
     pa.add_argument("--png", action="store_true", help="IR을 PNG로도 출력")
     pa.set_defaults(fn=cmd_parse)
+    bd = sub.add_parser("build", help="설비 명세 JSON → glb + 관절 표")
+    bd.add_argument("spec")
+    bd.add_argument("--out", required=True, help="glb 경로")
+    bd.add_argument("--root", help="이 유닛 하위 트리만 (조립도 기준)")
+    bd.add_argument("--joint", action="append", help="관절 값 U02=500 (여러 번)")
+    bd.add_argument("--png", action="store_true", help="3D 미리보기 PNG")
+    bd.set_defaults(fn=cmd_build)
     args = p.parse_args(argv)
     return args.fn(args)
 
