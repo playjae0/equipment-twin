@@ -9,11 +9,13 @@ requires:
 - spec
 output: S22Out
 resolvers:
+- rule
 - llm
+- human
 accept_threshold: 0.6
-validator: null
+validator: eqtwin.diag.rules:validate_s22
 scorer: eqtwin.score.site_scorers:list_f1('causes')
-prompt: S22_diff_diagnosis_v1.md
+prompt: S22_diff_diagnosis_v2.md
 human_required: false
 aliases: []
 stage: v0

@@ -96,6 +96,8 @@ def cmd_mock(args) -> int:
         return _eval_sites(out, args)
     if args.action == "eval-llm":
         return _eval_llm(out, args)
+    if args.action == "eval-diag":
+        return _eval_diag(out, args)
     if args.action == "gen":
         n = 0
         for k in kinds:
@@ -267,6 +269,38 @@ def _eval_llm(out: Path, args) -> int:
     return 0 if ok else 1
 
 
+def _eval_diag(out: Path, args) -> int:
+    """R7 진단 루프 측정: 오류 7종 × M1·M2 × seed 5, 구성별(규칙·oracle·오류 주입 mock)."""
+    import logging
+    from mock import eval_diag as E
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    cfgs = [c for c in args.configs.split(",") if c] if args.configs else list(E.CONFIGS)
+    bundles = [b for b in args.bundles.split(",") if b] if args.bundles else E.DEFAULT_BUNDLES
+    rep = E.run(out, cfgs, bundles, seed=args.seed)
+    print(f"묶음 {len(bundles)} × 오류 {len(rep['types'])}종, 반복 상한 {rep['max_iter']}")
+    print(f"  {'구성':<12}{'n':>4}{'종료':>5}{'통과':>5}{'회복률':>8}{'정답일치':>8}{'이관':>5}{'시도':>5}{'채택':>5}"
+          f"{'악화':>5}{'되돌림':>7}{'평균반복':>8}{'초':>7}")
+    for c, s in rep["summary"].items():
+        print(f"  {c:<12}{s['n']:>4}{s['terminated']:>5}{s['pass']:>5}{s['recovery_rate']:>8.3f}{s['truth_match']:>8}"
+              f"{s['handoff']:>5}{s['attempts']:>5}{s['accepted']:>5}{s['worse_patches']:>5}{s['worse_rolled_back']:>7}"
+              f"{s['mean_iterations']:>8}{s['seconds']:>7}")
+    for k, v in rep["criteria"].items():
+        print(f"  [{'OK' if v else 'FAIL'}] {k}")
+    if args.paths:
+        pr = E.subject_paths(out, bundles if args.bundles else None, seed=args.seed)
+        rep["paths"] = pr
+        print(f"주체별 전체 통로 (묶음 {len(pr['bundles'])})")
+        print(f"  {'주체':<8}{'n':>4}{'완료':>5}{'명세':>5}{'유닛':>6}{'채택':>7}{'사람큐':>7}{'예외':>5}")
+        for m, e in pr["modes"].items():
+            print(f"  {m:<8}{e['n']:>4}{e['finished']:>5}{e['spec']:>5}{e['units']:>6}{e['accepted']:>7}"
+                  f"{e['human_queue']:>7}{len(e['exceptions']):>5}")
+    if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
+        print(f"보고 → {args.report}")
+    return 0 if rep["ok"] else 1
+
+
 def cmd_pipeline(args) -> int:
     """도면 묶음(DXF 폴더) → 판단 자리 → 설비 명세 JSON + glb + 호출 기록 + 사람 확인 큐 + 보고."""
     import logging
@@ -291,13 +325,18 @@ def cmd_pipeline(args) -> int:
     except Exception as e:  # noqa: BLE001
         print(f"[FAIL] LLM 설정: {e}")
         return 1
+    dcfg = cfg.get("diag", {}) or {}
     res = Pipeline(default_runner(fixture, llm=resolver,
-                                  rule_fallback=bool(cfg["llm"].get("rule_fallback", False)))).run(files)
+                                  rule_fallback=bool(cfg["llm"].get("rule_fallback", False))),
+                   diag=bool(args.diag or dcfg.get("enabled", False)),
+                   max_iter=int(args.max_iter or dcfg.get("max_iter", 5))).run(files)
     if resolver is not None:
         (out / "llm").mkdir(exist_ok=True)
         (out / "llm" / "trace.json").write_text(json.dumps(resolver.trace, ensure_ascii=False, indent=1),
                                                 encoding="utf-8")
     summ = res.summary()
+    if res.diag is not None:
+        (out / "diag.json").write_text(json.dumps(res.diag, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
     (out / "report.json").write_text(json.dumps({"summary": summ, "verify": res.verify,
                                                  "issues": [i.model_dump() for i in res.issues]},
                                                 ensure_ascii=False, indent=1), encoding="utf-8")
@@ -314,6 +353,10 @@ def cmd_pipeline(args) -> int:
     print(f"[{'OK' if summ['error'] is None else 'FAIL'}] {summ['equipment']} 도면 {len(summ['sheets'])}, "
           f"유닛 {summ['units']}, 자리 호출 {summ['site_calls']} (채택 {summ['accepted']}, 임시값 {summ['provisional']}), "
           f"사람 확인 {summ['human_queue']}, 자기 대조 {summ['verify_ok']}/{summ['verify_sheets']} → {out}")
+    if summ.get("diag"):
+        d = summ["diag"]
+        print(f"    진단 루프: {d['status']} ({d['reason']}), 반복 {d['iterations']}, 결함 {d['initial_defect']} → "
+              f"{d['final_defect']}, 채택 {d['accepted']}, 되돌림 {d['rolled_back']}")
     if summ["error"]:
         print(f"    {summ['error']}")
     return 0 if summ["error"] is None and res.spec is not None else 1
@@ -392,7 +435,11 @@ def main(argv=None) -> int:
     st.set_defaults(fn=cmd_selftest)
     mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)"
                                      "·판단 자리 채점(eval-sites)")
-    mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites", "eval-llm"])
+    mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites", "eval-llm",
+                                           "eval-diag"])
+    mk.add_argument("--configs", help="eval-diag 구성 (쉼표: rule,rule_oracle,llm_oracle,rule_mock20,llm_mock20,llm_mock50)")
+    mk.add_argument("--bundles", help="eval-diag 묶음 이름 (쉼표, 기본 m1·m2 d0 s000~004)")
+    mk.add_argument("--paths", action="store_true", help="eval-diag: 주체별(rule·llm·human) 전체 통로도 측정 (G2)")
     mk.add_argument("--error-rate", type=float, default=0.2, help="eval-llm MockClient 오류 비율")
     mk.add_argument("--seed", type=int, default=0, help="eval-llm MockClient 시드")
     mk.add_argument("--inject", default="all", help="eval-verify 오류 주입: all | none | 종류 1개")
@@ -410,6 +457,8 @@ def main(argv=None) -> int:
     pl.add_argument("--llm", choices=["none", "mock", "openai", "rawhttp", "replay"],
                     help="LLM 클라이언트 (기본: 설정 llm.client). mock은 --fixture 정답을 oracle로 쓴다")
     pl.add_argument("--replay", help="--llm replay일 때 기록 파일 (llm/calls.jsonl)")
+    pl.add_argument("--diag", action="store_true", help="자기 대조 불통 시 진단 루프(S22~S24) 실행 → diag.json")
+    pl.add_argument("--max-iter", type=int, default=None, help="진단 루프 반복 상한 (기본 설정 diag.max_iter)")
     pl.set_defaults(fn=cmd_pipeline)
     lm = sub.add_parser("llm", help="LLM 연결 확인(ping)·프롬프트 파일 확인(prompts)·프롬프트 보기(show)")
     lm.add_argument("action", choices=["ping", "prompts", "show"])

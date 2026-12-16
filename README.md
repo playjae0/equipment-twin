@@ -6,9 +6,9 @@
 
 | 항목 | 내용 |
 |---|---|
-| 진행 회차 | R7 진단 루프 (R1~R9 연속 진행, 회차별 결과는 `STATUS.md`) |
-| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 25개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), 명세 → 3D(glb, 노드 계층·관절), 투영 대조(유닛별 IoU·mm 오차), 오류 주입 7종, 규칙 판단 19자리, 전체 통로(DXF 폴더 → 판단 자리 → 명세 → glb → 자기 대조, 미채택은 사람 확인 큐), 자리별 채점(단독·전체 통로), LLM 어댑터(OpenAI 형식·원시 HTTP·Mock·Replay, JSON 약속 규약·재요청, 프롬프트 19자리, 호출 기록·재생), CLI(`selftest`, `sites`, `schema`, `mock`, `parse`, `build`, `pipeline`, `llm`), CI |
-| 아직 없는 것 | 진단 루프(R7), 작업대 화면(R8), 반입 zip·일괄 실행(R9). 실제 사내 LLM 정확도는 사내 S1에서 측정 |
+| 진행 회차 | R8 작업대 화면 (R1~R9 연속 진행, 회차별 결과는 `STATUS.md`) |
+| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 25개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), 명세 → 3D(glb, 노드 계층·관절), 투영 대조(유닛별 IoU·mm 오차), 오류 주입 7종, 규칙 판단 19자리, 전체 통로(DXF 폴더 → 판단 자리 → 명세 → glb → 자기 대조, 미채택은 사람 확인 큐), 자리별 채점(단독·전체 통로), LLM 어댑터(OpenAI 형식·원시 HTTP·Mock·Replay, JSON 약속 규약·재요청, 프롬프트 19자리, 호출 기록·재생), 진단 루프(대조 → 원인 S22 → 수정안 S23 → 재대조, 개선 시 채택·아니면 되돌림, 반복 상한·이관 S24), CLI(`selftest`, `sites`, `schema`, `mock`, `parse`, `build`, `pipeline`, `llm`), CI |
+| 아직 없는 것 | 작업대 화면(R8), 반입 zip·일괄 실행(R9). 실제 사내 LLM 정확도는 사내 S1에서 측정 |
 | 최종 형태 | zip을 회사 PC에 풀고 `pip install -r requirements.txt` → `python run.py ui`로 `http://127.0.0.1:8000` 작업대, `python run.py batch`로 여러 도면 일괄 실행 (R9 완성 예정) |
 
 ## 빠른 시작
@@ -32,6 +32,8 @@ python run.py llm ping --client mock                           # LLM 연결 확�
 python run.py pipeline mock/out/m1_d0_s000 --out out/m1l --llm mock --fixture mock/out/m1_d0_s000/labels.json --fixture-sites ""
 python run.py pipeline mock/out/m1_d0_s000 --out out/m1r --llm replay --replay out/m1l/llm/calls.jsonl   # 기록 재생
 python run.py mock eval-llm --report out/r6.json              # LLM 통로 측정 (약 2분)
+python run.py pipeline mock/out/m1_d0_s000 --out out/m1d --diag    # 자기 대조 실패 시 진단 루프 → diag.json
+python run.py mock eval-diag --paths --report out/r7.json     # 진단 루프·주체별 통로 측정 (약 8분)
 python -m pytest -q
 ```
 
@@ -48,3 +50,12 @@ python -m pytest -q
 | 사내 설치·실행 | `docs/handoff/06_사내_안내서.md` (R9 완성) |
 | 실행 계획·회차 기준 | `docs/plan/01_실행계획서_v3.md`, `docs/plan/02_판정기준_v1.md`, `docs/plan/03_회차브리프_양식_v3.md` |
 | 데이터 계약(JSON schema) | `docs/schema/` |
+
+## 작업 규칙 (브랜치·병합)
+
+| 항목 | 규칙 |
+|---|---|
+| 순서 | 회차는 하나씩. 현재 회차 PR이 병합되기 전에는 다음 회차 브랜치를 만들지 않음 |
+| 이름 | `claude/rNN-짧은설명` (예: `claude/r7-diag`), 회차당 브랜치·PR 1개 |
+| 병합 | 완료 기준 충족 + CI 6조합 통과 후 squash 병합. main 직접 push 금지 |
+| 정리 | 병합 직후 브랜치를 로컬·원격 모두 삭제(저장소 설정 "Automatically delete head branches" 권장) |

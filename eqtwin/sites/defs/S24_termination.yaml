@@ -7,6 +7,7 @@ scope: run
 requires:
 - metrics_history
 - iteration
+- max_iter
 output: S24Out
 resolvers:
 - rule

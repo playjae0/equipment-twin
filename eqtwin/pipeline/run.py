@@ -45,6 +45,7 @@ class PipelineResult:
     outcomes: List[SiteOutcome] = field(default_factory=list)
     issues: List[OpenIssue] = field(default_factory=list)
     verify: List[dict] = field(default_factory=list)
+    diag: Optional[dict] = None
     validation: List[str] = field(default_factory=list)
     skipped: List[str] = field(default_factory=list)
     seconds: float = 0.0
@@ -62,14 +63,18 @@ class PipelineResult:
             "verify_ok": sum(1 for v in self.verify if v.get("ok")),
             "verify_sheets": len(self.verify),
             "min_view_iou": min((v.get("min_view_iou", 0.0) for v in self.verify if not v.get("error")), default=None),
+            "diag": None if self.diag is None else {k: self.diag[k] for k in (
+                "status", "reason", "iterations", "initial_defect", "final_defect", "accepted", "rolled_back")},
             "validation_errors": self.validation, "skipped_sheets": self.skipped, "seconds": round(self.seconds, 2), "error": self.error,
         }
 
 
 class Pipeline:
-    def __init__(self, runner: SiteRunner, verify: bool = True):
+    def __init__(self, runner: SiteRunner, verify: bool = True, diag: bool = False, max_iter: int = 5):
         self.runner = runner
         self.do_verify = verify
+        self.do_diag = diag
+        self.max_iter = max_iter
 
     # ---- 자리 실행 -------------------------------------------------------------------
     def _run(self, res: PipelineResult, site: str, scope: str, ctx: Optional[dict]) -> Optional[dict]:
@@ -157,6 +162,8 @@ class Pipeline:
             res.validation = [f"{i.code} {i.unit}: {i.message}" for i in validate_spec(res.spec).issues] if res.spec else []
             if self.do_verify and res.spec is not None:
                 res.verify = self._self_verify(res)
+                if self.do_diag and not all(v.get("ok") for v in res.verify):
+                    self._diagnose(res)
         except Exception as e:  # 통로는 멈추지 않는다: 오류는 결과에 남긴다
             import traceback
             res.error = f"{type(e).__name__}: {e}"
@@ -285,7 +292,9 @@ class Pipeline:
         return EquipmentSpec(equipment=eq, units=units, open_issues=list(res.issues))
 
     # ---- 자기 대조 -----------------------------------------------------------------
-    def _self_verify(self, res: PipelineResult) -> List[dict]:
+    def _sheet_sources(self, res: PipelineResult) -> List[tuple]:
+        """도면마다 (이름, SheetSrc) 또는 (이름, 오류 문자열)."""
+        from ..diag.report import SheetSrc
         b, bd = res.bundle, res.board
         out = []
         asms = C.assemblies(b, bd)
@@ -298,7 +307,7 @@ class Pipeline:
                 root = next((r for r, m in asms.items() if set(m) == {u["unit_key"].split("@")[0]
                                                                      for u in C.units_of(sd, bd)}), None)
                 if root is None:
-                    out.append({"sheet": sd.stem, "error": "조립도 기준 유닛 없음", "ok": False})
+                    out.append((sd.stem, "조립도 기준 유닛 없음"))
                     continue
             try:
                 si = SheetInput(sheet_no=sd.stem, root_unit=root,
@@ -307,14 +316,45 @@ class Pipeline:
                                 units=S07Out.model_validate(bd.get("S07", sc)),
                                 layer_roles=S05Out.model_validate(bd.get("S05", sc)),
                                 origin=S17Out.model_validate(fr) if (fr and st == "ga") else None)
-                asm = Assembly(res.spec, root)
-                r = compare_sheet(asm, sd.ir, si)
-                d = {"sheet": sd.stem, "ok": r.ok, "min_view_iou": round(r.min_view_iou, 6),
+                out.append((sd.stem, SheetSrc(sd.ir, si)))
+            except (KeyError, ValueError, TypeError) as e:
+                out.append((sd.stem, f"{type(e).__name__}: {e}"))
+        return out
+
+    def _self_verify(self, res: PipelineResult) -> List[dict]:
+        out = []
+        for stem, src in self._sheet_sources(res):
+            if isinstance(src, str):
+                out.append({"sheet": stem, "error": src, "ok": False})
+                continue
+            try:
+                asm = Assembly(res.spec, src.si.root_unit)
+                r = compare_sheet(asm, src.ir, src.si)
+                d = {"sheet": stem, "ok": r.ok, "min_view_iou": round(r.min_view_iou, 6),
                      "flagged": [(u.view, u.key, u.status) for u in r.flagged], "error": r.error}
             except (GeomError, KeyError, ValueError, TypeError) as e:
-                d = {"sheet": sd.stem, "ok": False, "error": f"{type(e).__name__}: {e}"}
+                d = {"sheet": stem, "ok": False, "error": f"{type(e).__name__}: {e}"}
             out.append(d)
         return out
+
+    # ---- 진단 루프(R7) ---------------------------------------------------------------
+    def _diagnose(self, res: PipelineResult) -> None:
+        from ..diag.loop import run_loop
+        srcs = [s for _, s in self._sheet_sources(res) if not isinstance(s, str)]
+        if not srcs:
+            return
+        lr = run_loop(res.spec, srcs, self.runner, max_iter=self.max_iter, scope=f"run:{res.bundle.eq_id}")
+        res.diag = lr.summary()
+        for a in lr.attempts:
+            if a.action == "accepted":
+                paths = ", ".join(o["path"] for o in a.patch[:6]) + (" …" if len(a.patch) > 6 else "")
+                res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", site="S23",
+                                            message=f"진단 루프 {a.iteration}회차 수정({a.s23_by}): {paths}"))
+        if lr.status != "pass":
+            res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", site="S24",
+                                        message=f"진단 루프 사람 이관: {lr.reason}"))
+        res.spec = lr.spec.model_copy(update={"open_issues": list(res.issues)})
+        res.verify = self._self_verify(res)
 
 
 def default_runner(fixture_labels: Optional[Dict] = None, log_path: Optional[Path] = None,

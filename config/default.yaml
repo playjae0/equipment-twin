@@ -39,6 +39,10 @@ dwg:
   oda_path: ""
   out_version: ACAD2018
 
+diag:
+  enabled: false               # true면 pipeline 자기 대조가 불통일 때 진단 루프(S22~S24)를 돈다 (--diag와 같음)
+  max_iter: 5                  # 반복 상한. 넘으면 사람 이관(handoff)
+
 sites:
   resolver_override: {}        # 예: {S20: [human]}
 
