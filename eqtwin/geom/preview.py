@@ -1,4 +1,4 @@
-"""조립 3D 미리보기 PNG (matplotlib). 확인·캡처용이며 작업대(R8)는 glb를 three.js로 그린다."""
+"""조립 3D 미리보기 PNG (matplotlib). 확인·캡처용이며 작업대(R8)는 /api/model 데이터를 자체 WebGL 뷰어(eqtwin/ui/static/viewer.js)로 그린다."""
 from __future__ import annotations
 
 from pathlib import Path

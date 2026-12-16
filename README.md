@@ -6,9 +6,9 @@
 
 | 항목 | 내용 |
 |---|---|
-| 진행 회차 | R8 작업대 화면 (R1~R9 연속 진행, 회차별 결과는 `STATUS.md`) |
-| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 25개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), 명세 → 3D(glb, 노드 계층·관절), 투영 대조(유닛별 IoU·mm 오차), 오류 주입 7종, 규칙 판단 19자리, 전체 통로(DXF 폴더 → 판단 자리 → 명세 → glb → 자기 대조, 미채택은 사람 확인 큐), 자리별 채점(단독·전체 통로), LLM 어댑터(OpenAI 형식·원시 HTTP·Mock·Replay, JSON 약속 규약·재요청, 프롬프트 19자리, 호출 기록·재생), 진단 루프(대조 → 원인 S22 → 수정안 S23 → 재대조, 개선 시 채택·아니면 되돌림, 반복 상한·이관 S24), CLI(`selftest`, `sites`, `schema`, `mock`, `parse`, `build`, `pipeline`, `llm`), CI |
-| 아직 없는 것 | 작업대 화면(R8), 반입 zip·일괄 실행(R9). 실제 사내 LLM 정확도는 사내 S1에서 측정 |
+| 진행 회차 | R9 반입 패키지 (R1~R9 연속 진행, 회차별 결과는 `STATUS.md`) |
+| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 25개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), 명세 → 3D(glb, 노드 계층·관절), 투영 대조(유닛별 IoU·mm 오차), 오류 주입 7종, 규칙 판단 19자리, 전체 통로(DXF 폴더 → 판단 자리 → 명세 → glb → 자기 대조, 미채택은 사람 확인 큐), 자리별 채점(단독·전체 통로), LLM 어댑터(OpenAI 형식·원시 HTTP·Mock·Replay, JSON 약속 규약·재요청, 프롬프트 19자리, 호출 기록·재생), 진단 루프(대조 → 원인 S22 → 수정안 S23 → 재대조, 개선 시 채택·아니면 되돌림, 반복 상한·이관 S24), 작업대 화면(도면·명세·3D 3분할, 유닛 동시 강조, 사람 확인 큐 답·다시 실행, 명세 편집·되돌리기, 관절 슬라이더, 결과 = CLI), CLI(`selftest`, `sites`, `schema`, `mock`, `parse`, `build`, `pipeline`, `llm`, `ui`), CI |
+| 아직 없는 것 | 반입 zip·DWG 변환·일괄 실행·반출 요약(R9). 실제 사내 LLM 정확도는 사내 S1에서 측정 |
 | 최종 형태 | zip을 회사 PC에 풀고 `pip install -r requirements.txt` → `python run.py ui`로 `http://127.0.0.1:8000` 작업대, `python run.py batch`로 여러 도면 일괄 실행 (R9 완성 예정) |
 
 ## 빠른 시작
@@ -34,6 +34,9 @@ python run.py pipeline mock/out/m1_d0_s000 --out out/m1r --llm replay --replay o
 python run.py mock eval-llm --report out/r6.json              # LLM 통로 측정 (약 2분)
 python run.py pipeline mock/out/m1_d0_s000 --out out/m1d --diag    # 자기 대조 실패 시 진단 루프 → diag.json
 python run.py mock eval-diag --paths --report out/r7.json     # 진단 루프·주체별 통로 측정 (약 8분)
+python run.py ui                                               # 작업대 http://127.0.0.1:8000 (설비 폴더 목록 = mock/out)
+python run.py pipeline mock/out/m1_d0_s000 --out out/m1h --answers runs/ui/m1_d0_s000/human_answers.json --edits runs/ui/m1_d0_s000/edits.json   # 작업대 결과를 CLI로 재현
+python run.py mock eval-ui --captures out/cap --report out/r8.json   # 작업대 점검 (약 1.5분, node가 있으면 화면 조작 시험 포함)
 python -m pytest -q
 ```
 
@@ -48,6 +51,7 @@ python -m pytest -q
 | 왜 이렇게 정했는지 | `docs/handoff/04_결정기록.md` |
 | 용어 | `docs/handoff/05_용어집.md` |
 | 사내 설치·실행 | `docs/handoff/06_사내_안내서.md` (R9 완성) |
+| 작업대 사용법·점검표 | `docs/handoff/07_작업대_점검표.md` |
 | 실행 계획·회차 기준 | `docs/plan/01_실행계획서_v3.md`, `docs/plan/02_판정기준_v1.md`, `docs/plan/03_회차브리프_양식_v3.md` |
 | 데이터 계약(JSON schema) | `docs/schema/` |
 

@@ -17,7 +17,8 @@ from matplotlib.patches import Arc, Circle  # noqa: E402
 from eqtwin.ir.drawing_ir import BBox2, DrawingIR  # noqa: E402
 
 # 한글 글꼴: 회사 PC(Windows)는 맑은 고딕, Linux는 나눔·Noto가 있으면 사용. 없으면 DejaVu(한글은 네모)
-plt.rcParams["font.family"] = ["Malgun Gothic", "NanumGothic", "Noto Sans CJK KR", "DejaVu Sans"]
+plt.rcParams["font.family"] = ["Malgun Gothic", "NanumGothic", "Noto Sans CJK KR", "Noto Sans KR", "AppleGothic",
+                                "WenQuanYi Zen Hei", "DejaVu Sans"]
 import logging  # noqa: E402
 import warnings  # noqa: E402
 

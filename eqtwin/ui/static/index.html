@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>eqtwin 작업대</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header id="top">
+  <span class="brand">eqtwin 작업대</span>
+  <select id="folderSel" title="설비 폴더 (DXF가 든 폴더)"></select>
+  <input id="folderPath" size="40" placeholder="설비 DXF 폴더 경로">
+  <label>LLM <select id="optLlm">
+    <option value="">설정값</option><option value="none">none</option><option value="mock">mock</option>
+    <option value="openai">openai</option><option value="rawhttp">rawhttp</option></select></label>
+  <label title="mock 폴더의 labels.json으로 S08·S20을 채움 (시험용)"><input type="checkbox" id="optFixture"> 정답 레이블</label>
+  <label title="자기 대조 불통 시 진단 루프(S22~S24)"><input type="checkbox" id="optDiag"> 진단 루프</label>
+  <label title="작업 폴더에 남은 사람 답·수정을 이어서 씀"><input type="checkbox" id="optResume" checked> 이어서</label>
+  <button id="btnOpen">열기·실행</button>
+  <button id="btnRerun" title="사람 답을 반영해 자리부터 다시 실행">다시 실행(사람 답 반영)</button>
+  <span id="files"></span>
+</header>
+<div id="summary">설비 폴더를 고르고 [열기·실행]을 누르세요.</div>
+<main>
+  <section id="paneDrawing">
+    <div class="paneHead">도면 <span id="sheetTabs"></span>
+      <button id="btnFit" title="도면 전체 보기">전체</button></div>
+    <div id="svgWrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  </section>
+  <section id="paneSpec">
+    <div class="paneHead">
+      <button class="tab on" data-tab="units">유닛</button>
+      <button class="tab" data-tab="queue">사람 확인 큐 <span id="qCount"></span></button>
+      <button class="tab" data-tab="issues">문제·대조 <span id="iCount"></span></button>
+    </div>
+    <div id="tabUnits" class="tabBody">
+      <div id="unitList"></div>
+      <div id="unitDetail" class="detail">
+        <div class="detailHead"><b id="unitTitle">유닛을 고르세요</b>
+          <button id="btnApply">수정 적용</button><button id="btnUndo">마지막 수정 되돌리기</button></div>
+        <div class="hint">고칠 수 있는 필드: name, function_class, parent, attach(pos·rot), shape, joint, repeat, tags, bom_items. 적용하면 명세 검사·자기 대조·3D를 다시 계산합니다.</div>
+        <textarea id="unitJson" spellcheck="false"></textarea>
+        <div id="unitMsg" class="msg"></div>
+        <div id="unitProv" class="small"></div>
+      </div>
+    </div>
+    <div id="tabQueue" class="tabBody hidden">
+      <div id="queueList"></div>
+      <div id="queueDetail" class="detail">
+        <div class="detailHead"><b id="qTitle">항목을 고르세요</b>
+          <button id="btnAnswer">답 저장</button><button id="btnUnanswer">답 지우기</button></div>
+        <div id="qDesc" class="hint"></div>
+        <textarea id="qJson" spellcheck="false"></textarea>
+        <div id="qMsg" class="msg"></div>
+        <details><summary>자리 입력(context) 미리보기</summary><pre id="qCtx"></pre></details>
+        <details><summary>출력 형식(schema)</summary><pre id="qSchema"></pre></details>
+      </div>
+    </div>
+    <div id="tabIssues" class="tabBody hidden"><div id="issueList"></div></div>
+  </section>
+  <section id="pane3d">
+    <div class="paneHead">3D <button id="btnHome" title="관절 원위치·시점 초기화">원위치</button>
+      <span class="small">끌기: 회전 · 오른쪽 끌기: 이동 · 휠: 확대 · 클릭: 유닛 선택</span></div>
+    <canvas id="gl"></canvas>
+    <div id="joints"></div>
+  </section>
+</main>
+<footer id="status"></footer>
+<script src="/static/viewer.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
