@@ -15,7 +15,7 @@ resolvers:
 - human
 accept_threshold: 0.8
 validator: null
-scorer: eqtwin.score.site_scorers:list_f1('units')
+scorer: eqtwin.score.site_scorers:units_match
 prompt: S07_unit_boundary_v1.md
 human_required: false
 aliases: []

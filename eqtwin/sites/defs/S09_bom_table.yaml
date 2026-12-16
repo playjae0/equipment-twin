@@ -12,7 +12,7 @@ resolvers:
 - llm
 accept_threshold: 0.8
 validator: null
-scorer: eqtwin.score.site_scorers:list_f1('rows')
+scorer: eqtwin.score.site_scorers:bom_cells
 prompt: S09_bom_table_v1.md
 human_required: false
 aliases: []

@@ -15,7 +15,7 @@ resolvers:
 - human
 accept_threshold: 0.8
 validator: eqtwin.sites.validators:range_order
-scorer: eqtwin.score.site_scorers:stroke
+scorer: eqtwin.score.site_scorers:stroke_ends
 prompt: S21_stroke_v1.md
 human_required: true
 aliases: []

@@ -12,7 +12,7 @@ resolvers:
 - rule
 accept_threshold: 0.9
 validator: null
-scorer: eqtwin.score.site_scorers:list_f1('groups')
+scorer: eqtwin.score.site_scorers:groups_match
 prompt: null
 human_required: false
 aliases: []
