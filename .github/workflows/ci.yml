@@ -18,4 +18,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -r requirements-dev.txt
       - run: python run.py selftest
+      - name: public DXF samples (ezdxf test data, MIT)
+        run: python tools/fetch_public_samples.py
+        continue-on-error: true
       - run: python -m pytest -q

@@ -49,7 +49,8 @@ class Dimension(BaseModel):
     id: str
     dimtype: str  # linear, aligned, radius, diameter, angular, ordinate, other
     defpoints: List[Point2] = Field(default_factory=list)
-    measurement: Optional[float] = None
+    measurement: Optional[float] = None       # 표시값 = 도면 길이 × dimlfac (문자 재정의가 숫자면 그 값)
+    geom_measurement: Optional[float] = None  # 도면 좌표상 길이 (축척 판단 S04 근거)
     text: Optional[str] = None
     layer: str = "0"
     block_path: List[str] = Field(default_factory=list)

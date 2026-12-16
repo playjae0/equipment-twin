@@ -6,9 +6,9 @@
 
 | 항목 | 내용 |
 |---|---|
-| 진행 회차 | R3 DXF 파서·도면 IR (R1~R9 연속 진행, 회차별 결과는 `STATUS.md`) |
-| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 25개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), CLI(`selftest`, `sites`, `schema`, `mock`), CI |
-| 아직 없는 것 | DXF 파서(R3), 3D 생성·대조(R4), 규칙 판단(R5), LLM 연결(R6), 진단 루프(R7), 작업대 화면(R8), 반입 zip·일괄 실행(R9) |
+| 진행 회차 | R4 형상 생성·조립·투영 대조 (R1~R9 연속 진행, 회차별 결과는 `STATUS.md`) |
+| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 25개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), CLI(`selftest`, `sites`, `schema`, `mock`, `parse`), CI |
+| 아직 없는 것 | 3D 생성·대조(R4), 규칙 판단(R5), LLM 연결(R6), 진단 루프(R7), 작업대 화면(R8), 반입 zip·일괄 실행(R9) |
 | 최종 형태 | zip을 회사 PC에 풀고 `pip install -r requirements.txt` → `python run.py ui`로 `http://127.0.0.1:8000` 작업대, `python run.py batch`로 여러 도면 일괄 실행 (R9 완성 예정) |
 
 ## 빠른 시작
@@ -21,6 +21,8 @@ python run.py selftest
 python run.py sites list
 python run.py mock gen --seeds 0-2
 python run.py mock check
+python run.py mock eval-parse          # 파서 회수율 측정
+python run.py parse mock/out/m1_d0_s000 --out out/parse --png
 python -m pytest -q
 ```
 
