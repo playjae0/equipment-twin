@@ -22,3 +22,23 @@ jobs:
         run: python tools/fetch_public_samples.py
         continue-on-error: true
       - run: python -m pytest -q
+  package:
+    # 반입 zip을 만들고, 새 가상환경에 requirements-lock.txt만으로 설치해 selftest·일괄 실행·반출 요약 누출 검사를 돌린다
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python tools/make_package.py --out dist
+      - run: python tools/package_smoke.py dist --venv --work pkg_smoke --report pkg_smoke_report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pkg-smoke-${{ matrix.os }}-${{ matrix.python }}
+          path: pkg_smoke_report.json

@@ -40,17 +40,7 @@ def load_bundle(bundle: Path) -> Tuple[dict, C.Bundle]:
 
 
 def _score(site: str, pred: Optional[dict], truth: dict, ctx: dict, lab: dict, scope: str) -> float:
-    if pred is None:
-        return 0.0
-    if site == "S03":
-        units = lab["sites"]["S07"][scope]["units"]
-        tb = {(v, u["unit_key"]): bb for u in units for v, bb in u["view_bbox"].items()}
-        gb = {x["gid"]: x["bbox"] for lst in ctx["view_groups"].values() for x in lst}
-        return SS.pairs_bbox(pred, truth, pred_bbox=gb, truth_bbox=tb)
-    if site == "S18":
-        tol = 5.0 if lab["meta"]["difficulty"] == "d0" else 10.0
-        return SS.position_tol(tol)(pred, truth)
-    return SS.by_site(site)(pred, truth)
+    return SS.score_labeled(site, pred, truth, lab, scope, ctx)
 
 
 def run_one(runner: SiteRunner, site: str, scope: str, ctx: Optional[dict]):

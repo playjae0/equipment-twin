@@ -46,7 +46,7 @@ async function loadFolders() {
   const sel = $("folderSel");
   sel.innerHTML = "";
   sel.appendChild(el("option", { value: "" }, `폴더 목록 (${d.root})`));
-  for (const f of d.folders) sel.appendChild(el("option", { value: f.path }, `${f.name} · DXF ${f.dxf}${f.labels ? " · 정답" : ""}`));
+  for (const f of d.folders) sel.appendChild(el("option", { value: f.path }, `${f.name} · DXF ${f.dxf}${f.dwg ? ` · DWG ${f.dwg}` : ""}${f.labels ? " · 정답" : ""}`));
   sel.onchange = () => { if (sel.value) $("folderPath").value = sel.value; };
 }
 

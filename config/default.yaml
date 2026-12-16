@@ -34,10 +34,14 @@ llm:
     log_path: ""
 
 dwg:
-  converter: accoreconsole     # accoreconsole | oda | none(DXF 직접 투입)
-  accoreconsole_path: ""
+  converter: accoreconsole     # accoreconsole | oda | command | none(DXF 직접 투입). DXF 폴더는 어느 값이든 그대로 읽는다
+  accoreconsole_path: ""       # 비우면 PATH에서 찾는다
+  accore_lang: en-US           # accoreconsole /l 값 (설치 언어팩)
+  accore_script: ""            # 비우면 기본 스크립트(DXFOUT). {out}·{version} 자리
   oda_path: ""
-  out_version: ACAD2018
+  out_version: ACAD2018        # ACAD2018 | ACAD2013 | ACAD2010 | ACAD2007
+  command: []                  # converter: command일 때 명령 목록. {in}·{out}·{out_dir} 자리
+  timeout_s: 180               # 파일 1개 변환 시간 상한
 
 diag:
   enabled: false               # true면 pipeline 자기 대조가 불통일 때 진단 루프(S22~S24)를 돈다 (--diag와 같음)

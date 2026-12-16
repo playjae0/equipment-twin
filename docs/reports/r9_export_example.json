@@ -1,0 +1,687 @@
+{
+ "format": "eqtwin-export-summary/1",
+ "tool_version": "0.9.0",
+ "created": "2026-12-16T14:55Z",
+ "environment": {
+  "python": "3.11",
+  "os": "Linux"
+ },
+ "run": {
+  "llm_client": "mock",
+  "dwg_converter": "accoreconsole",
+  "diag": false,
+  "fixture": true,
+  "seconds_total": 5.2
+ },
+ "counts": {
+  "equipment": 12,
+  "completed": 10,
+  "labeled": 10,
+  "by_code": {
+   "DXF_SKIPPED": 1,
+   "HUMAN_PENDING": 5,
+   "NO_DRAWINGS": 1,
+   "OK": 10,
+   "PIPELINE_ERROR": 1
+  }
+ },
+ "equipment": [
+  {
+   "id": "E001",
+   "codes": [
+    "OK",
+    "HUMAN_PENDING"
+   ],
+   "labeled": true,
+   "sheets": 3,
+   "units": 9,
+   "site_calls": 107,
+   "accepted": 106,
+   "provisional": 1,
+   "human_queue": 1,
+   "open_issues": 1,
+   "verify_ok": 3,
+   "verify_sheets": 3,
+   "min_view_iou": 1.0,
+   "diag_iterations": null,
+   "seconds": 0.2
+  },
+  {
+   "id": "E002",
+   "codes": [
+    "OK",
+    "HUMAN_PENDING"
+   ],
+   "labeled": true,
+   "sheets": 3,
+   "units": 9,
+   "site_calls": 107,
+   "accepted": 106,
+   "provisional": 1,
+   "human_queue": 1,
+   "open_issues": 1,
+   "verify_ok": 3,
+   "verify_sheets": 3,
+   "min_view_iou": 1.0,
+   "diag_iterations": null,
+   "seconds": 0.29
+  },
+  {
+   "id": "E003",
+   "codes": [
+    "OK",
+    "HUMAN_PENDING"
+   ],
+   "labeled": true,
+   "sheets": 3,
+   "units": 9,
+   "site_calls": 107,
+   "accepted": 106,
+   "provisional": 1,
+   "human_queue": 1,
+   "open_issues": 1,
+   "verify_ok": 3,
+   "verify_sheets": 3,
+   "min_view_iou": 1.0,
+   "diag_iterations": null,
+   "seconds": 0.26
+  },
+  {
+   "id": "E004",
+   "codes": [
+    "OK",
+    "HUMAN_PENDING"
+   ],
+   "labeled": true,
+   "sheets": 3,
+   "units": 9,
+   "site_calls": 107,
+   "accepted": 106,
+   "provisional": 1,
+   "human_queue": 1,
+   "open_issues": 1,
+   "verify_ok": 3,
+   "verify_sheets": 3,
+   "min_view_iou": 1.0,
+   "diag_iterations": null,
+   "seconds": 0.31
+  },
+  {
+   "id": "E005",
+   "codes": [
+    "OK",
+    "HUMAN_PENDING"
+   ],
+   "labeled": true,
+   "sheets": 3,
+   "units": 9,
+   "site_calls": 107,
+   "accepted": 106,
+   "provisional": 1,
+   "human_queue": 1,
+   "open_issues": 1,
+   "verify_ok": 3,
+   "verify_sheets": 3,
+   "min_view_iou": 1.0,
+   "diag_iterations": null,
+   "seconds": 0.25
+  },
+  {
+   "id": "E006",
+   "codes": [
+    "OK"
+   ],
+   "labeled": true,
+   "sheets": 2,
+   "units": 7,
+   "site_calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human_queue": 0,
+   "open_issues": 0,
+   "verify_ok": 2,
+   "verify_sheets": 2,
+   "min_view_iou": 1.0,
+   "diag_iterations": null,
+   "seconds": 0.52
+  },
+  {
+   "id": "E007",
+   "codes": [
+    "OK"
+   ],
+   "labeled": true,
+   "sheets": 2,
+   "units": 7,
+   "site_calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human_queue": 0,
+   "open_issues": 0,
+   "verify_ok": 2,
+   "verify_sheets": 2,
+   "min_view_iou": 1.0,
+   "diag_iterations": null,
+   "seconds": 0.53
+  },
+  {
+   "id": "E008",
+   "codes": [
+    "OK"
+   ],
+   "labeled": true,
+   "sheets": 2,
+   "units": 7,
+   "site_calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human_queue": 0,
+   "open_issues": 0,
+   "verify_ok": 2,
+   "verify_sheets": 2,
+   "min_view_iou": 1.0,
+   "diag_iterations": null,
+   "seconds": 0.73
+  },
+  {
+   "id": "E009",
+   "codes": [
+    "OK"
+   ],
+   "labeled": true,
+   "sheets": 2,
+   "units": 7,
+   "site_calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human_queue": 0,
+   "open_issues": 0,
+   "verify_ok": 2,
+   "verify_sheets": 2,
+   "min_view_iou": 1.0,
+   "diag_iterations": null,
+   "seconds": 0.72
+  },
+  {
+   "id": "E010",
+   "codes": [
+    "OK"
+   ],
+   "labeled": true,
+   "sheets": 2,
+   "units": 7,
+   "site_calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human_queue": 0,
+   "open_issues": 0,
+   "verify_ok": 2,
+   "verify_sheets": 2,
+   "min_view_iou": 1.0,
+   "diag_iterations": null,
+   "seconds": 1.28
+  },
+  {
+   "id": "E011",
+   "codes": [
+    "DXF_SKIPPED",
+    "PIPELINE_ERROR"
+   ],
+   "labeled": false,
+   "sheets": 0,
+   "units": 0,
+   "site_calls": 0,
+   "accepted": 0,
+   "provisional": 0,
+   "human_queue": 0,
+   "open_issues": 1,
+   "verify_ok": 0,
+   "verify_sheets": 0,
+   "min_view_iou": null,
+   "diag_iterations": null,
+   "seconds": 0.05
+  },
+  {
+   "id": "E012",
+   "codes": [
+    "NO_DRAWINGS"
+   ],
+   "labeled": false,
+   "sheets": 0,
+   "units": 0,
+   "site_calls": 0,
+   "accepted": 0,
+   "provisional": 0,
+   "human_queue": 0,
+   "open_issues": 0,
+   "verify_ok": 0,
+   "verify_sheets": 0,
+   "min_view_iou": null,
+   "diag_iterations": null,
+   "seconds": 0.0
+  }
+ ],
+ "sites": {
+  "S01": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S02": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S03": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S04": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.936
+  },
+  "S05": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S06": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S07": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S08": {
+   "calls": 80,
+   "accepted": 75,
+   "provisional": 5,
+   "human": 5,
+   "by_resolver": {
+    "llm": 80,
+    "human": 5
+   },
+   "llm": {
+    "LLM_OK": 80
+   },
+   "score": {
+    "n": 80,
+    "correct": 65,
+    "wrong": 15,
+    "missing": 0,
+    "mean": 0.8125
+   },
+   "conf_mean": 0.9119
+  },
+  "S09": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S10": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.91
+  },
+  "S11": {
+   "calls": 10,
+   "accepted": 10,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 10
+   },
+   "llm": {},
+   "score": {
+    "n": 10,
+    "correct": 10,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S12": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S13": {
+   "calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 80
+   },
+   "llm": {},
+   "score": {
+    "n": 80,
+    "correct": 80,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.9125
+  },
+  "S14": {
+   "calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 80
+   },
+   "llm": {},
+   "score": {
+    "n": 80,
+    "correct": 80,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.9
+  },
+  "S15": {
+   "calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 80
+   },
+   "llm": {},
+   "score": {
+    "n": 80,
+    "correct": 80,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.85
+  },
+  "S16": {
+   "calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 80
+   },
+   "llm": {},
+   "score": {
+    "n": 80,
+    "correct": 80,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.9
+  },
+  "S17": {
+   "calls": 10,
+   "accepted": 10,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 10
+   },
+   "llm": {},
+   "score": {
+    "n": 10,
+    "correct": 10,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S18": {
+   "calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 80
+   },
+   "llm": {},
+   "score": {
+    "n": 80,
+    "correct": 80,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S19": {
+   "calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 80
+   },
+   "llm": {},
+   "score": {
+    "n": 80,
+    "correct": 80,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.8656
+  },
+  "S20": {
+   "calls": 80,
+   "accepted": 80,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "llm": 80
+   },
+   "llm": {
+    "LLM_OK": 80
+   },
+   "score": {
+    "n": 80,
+    "correct": 80,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.95
+  },
+  "S21": {
+   "calls": 25,
+   "accepted": 25,
+   "provisional": 0,
+   "human": 0,
+   "by_resolver": {
+    "rule": 25
+   },
+   "llm": {},
+   "score": {
+    "n": 25,
+    "correct": 25,
+    "wrong": 0,
+    "missing": 0,
+    "mean": 1.0
+   },
+   "conf_mean": 0.86
+  }
+ },
+ "wrong_sites": [
+  {
+   "site": "S08",
+   "wrong": 15,
+   "missing": 0,
+   "equipment": [
+    "E001",
+    "E002",
+    "E003",
+    "E004",
+    "E005",
+    "E006",
+    "E007",
+    "E008",
+    "E009",
+    "E010"
+   ]
+  }
+ ],
+ "errors": {
+  "by_code": {
+   "DXF_SKIPPED": 1,
+   "HUMAN_PENDING": 5,
+   "NO_DRAWINGS": 1,
+   "PIPELINE_ERROR": 1
+  },
+  "exceptions": {}
+ },
+ "totals": {
+  "sheets": 25,
+  "units": 80,
+  "site_calls": 935,
+  "accepted": 930,
+  "provisional": 5,
+  "human_queue": 5,
+  "verify_ok": 25,
+  "verify_sheets": 25
+ }
+}

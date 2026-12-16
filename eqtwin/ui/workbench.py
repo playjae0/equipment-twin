@@ -423,7 +423,7 @@ def default_drawings_root(cfg: dict) -> Path:
 
 
 def list_folders(root: Path, limit: int = 500) -> List[dict]:
-    """DXF가 든 하위 폴더 목록(설비 1대 = 폴더 1개)."""
+    """DXF 또는 DWG가 든 하위 폴더 목록(설비 1대 = 폴더 1개). DWG는 열 때 변환한다."""
     root = Path(root)
     if not root.is_dir():
         return []
@@ -431,8 +431,9 @@ def list_folders(root: Path, limit: int = 500) -> List[dict]:
     for p in sorted(root.iterdir()):
         if p.is_dir():
             n = sum(1 for f in p.iterdir() if f.suffix.lower() == ".dxf")
-            if n:
-                out.append({"name": p.name, "path": str(p), "dxf": n, "labels": (p / "labels.json").exists()})
+            m = sum(1 for f in p.iterdir() if f.suffix.lower() == ".dwg")
+            if n or m:
+                out.append({"name": p.name, "path": str(p), "dxf": n, "dwg": m, "labels": (p / "labels.json").exists()})
         if len(out) >= limit:
             break
     return out

@@ -40,6 +40,7 @@ class Session:
     resolver: object = None
     answers: Dict[str, dict] = field(default_factory=dict)
     edits: List[dict] = field(default_factory=list)
+    convert: Optional[dict] = None       # DWG 변환 결과(있을 때만, eqtwin.io.dwg.ConvertReport.to_dict)
 
 
 def dxf_files(src: Path) -> List[Path]:
@@ -57,12 +58,21 @@ def load_json_file(path: Optional[Path], default):
 
 def run_bundle(src: Path, cfg: dict, opts: RunOptions, answers: Optional[Dict[str, dict]] = None,
                edits: Optional[Sequence[dict]] = None, out: Optional[Path] = None) -> Session:
-    """DXF 폴더 → 자리 실행(사람 답 반영) → 명세(사람 수정 반영) → 자기 대조 → (설정 시) 진단 루프."""
+    """도면 폴더 → (DWG면 DXF 변환) → 자리 실행(사람 답 반영) → 명세(사람 수정 반영) → 자기 대조 → (설정 시) 진단 루프.
+
+    DWG 변환 결과는 out/dxf에 둔다(out이 없으면 임시 폴더).
+    """
     import logging
+    import tempfile
     logging.getLogger("ezdxf").setLevel(logging.ERROR)
     from ..cli import _llm_resolver
-    files = dxf_files(src)
+    from ..io.dwg import prepare_drawings
+    work = Path(out) if out is not None else Path(tempfile.mkdtemp(prefix="eqtwin_dxf_"))
+    dxf_dir, conv = prepare_drawings(Path(src), work, cfg.get("dwg") or {})
+    files = dxf_files(dxf_dir)
     if not files:
+        if conv is not None:
+            raise FileNotFoundError(f"DXF 없음 (DWG 변환 {conv.codes()}): {src}")
         raise FileNotFoundError(f"DXF 없음: {src}")
     lab = load_json_file(Path(opts.fixture), None) if opts.fixture else None
     fixture = None
@@ -80,7 +90,8 @@ def run_bundle(src: Path, cfg: dict, opts: RunOptions, answers: Optional[Dict[st
                     max_iter=int(opts.max_iter or dcfg.get("max_iter", 5)))
     edits = list(edits or [])
     res = pipe.run(files, edits=edits)
-    return Session(Path(src), files, opts, pipe, res, resolver, answers, edits)
+    return Session(Path(src), files, opts, pipe, res, resolver, answers, edits,
+                   conv.to_dict() if conv is not None else None)
 
 
 def write_outputs(ses: Session, out: Path) -> dict:

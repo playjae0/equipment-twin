@@ -66,11 +66,11 @@ def test_cli_mock_gen_and_check(tmp_path, capsys):
 
 
 def test_eqtwin_does_not_import_mock():
-    """정답 생성 코드가 판단 경로에 섞이지 않게: eqtwin 안에서 mock import는 cli.py만 허용."""
+    """정답 생성 코드가 판단 경로에 섞이지 않게: eqtwin 안에서 mock import는 진입점 cli.py·selftest.py만 허용."""
     root = Path(__file__).resolve().parent.parent / "eqtwin"
     bad = []
     for p in root.rglob("*.py"):
-        if p.name == "cli.py":
+        if p.name in ("cli.py", "selftest.py"):
             continue
         for line in p.read_text(encoding="utf-8").splitlines():
             s = line.strip()

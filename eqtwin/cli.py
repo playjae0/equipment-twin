@@ -39,16 +39,65 @@ def cmd_schema(args) -> int:
 
 
 def cmd_selftest(args) -> int:
-    """설치 확인. 회차가 진행되면서 확인 항목이 늘어난다."""
-    from .sites.registry import SiteRegistry
+    """설치 확인: 패키지·설정·판단 자리·프롬프트·작업대 파일·반입 묶음 무결성·DWG·LLM 설정·mock 1건 end-to-end."""
+    from .selftest import run
+    return run(args.config, e2e=not args.quick, report=args.report)
+
+
+def cmd_dwg(args) -> int:
+    """DWG → DXF 변환(설정 dwg.*). 폴더 또는 파일 1개."""
+    from .io.dwg import convert_folder
     cfg = load_config(args.config)
-    reg = SiteRegistry.load()
-    checks = [("config", bool(cfg)), ("판단 자리 25개", len(reg) == 25)]
-    ok = True
-    for name, passed in checks:
-        print(f"[{'OK' if passed else 'FAIL'}] {name}")
-        ok &= passed
-    return 0 if ok else 1
+    dcfg = dict(cfg.get("dwg") or {})
+    if args.converter:
+        dcfg["converter"] = args.converter
+    rep = convert_folder(Path(args.path), Path(args.out), dcfg)
+    for it in rep.items:
+        print(f"[{'OK' if it.code == 'DWG_OK' else 'FAIL'}] {it.src} → {it.dst} {it.code} {it.seconds} s")
+        if it.code != "DWG_OK" and it.detail:
+            print("    " + it.detail.strip().replace("\n", " ")[-300:])
+    print(f"합계 {len(rep.items)}, 성공 {rep.ok}, {rep.codes()}")
+    return 0 if rep.items and rep.ok == len(rep.items) else 1
+
+
+def cmd_batch(args) -> int:
+    """기준 폴더 아래 설비 폴더 전부 → 설비마다 pipeline 결과 + batch.json. 설비 1대 실패는 기록하고 계속."""
+    from datetime import datetime
+
+    from .batch.run import BATCH_FILE, run_batch
+    from .pipeline.session import RunOptions
+    cfg = load_config(args.config)
+    out = Path(args.out) if args.out else ROOT / cfg.get("run_dir", "runs") / "batch" / datetime.now().strftime(
+        "%Y%m%d_%H%M%S")
+    opts = RunOptions(llm=args.llm, diag=True if args.diag else None, max_iter=args.max_iter)
+    only = [x for x in args.only.split(",") if x] if args.only else None
+    rep = run_batch(Path(args.root), out, cfg, opts, fixture_auto=args.fixture == "auto", limit=args.limit,
+                    only=only, resume=args.resume)
+    c = rep["counts"]
+    print(f"설비 {c['equipment']}, 명세까지 완료 {c['completed']}, 코드 {c['by_code']}, {rep['seconds']} s → "
+          f"{out / BATCH_FILE}")
+    if args.export:
+        return _export(out, Path(args.export))
+    return 0 if c["equipment"] > 0 else 1
+
+
+def _export(batch_dir: Path, out: Path) -> int:
+    from .batch.export import EXPORT_JSON, EXPORT_MD, export_summary
+    s, bad = export_summary(batch_dir, out)
+    if bad:
+        print(f"[FAIL] 반출 요약 검사 위반 {len(bad)}건 — 파일을 쓰지 않음")
+        for b in bad[:20]:
+            print("    " + b)
+        return 1
+    print(f"[OK] 반출 요약: 설비 {s['counts']['equipment']}, 자리 {len(s['sites'])}, 틀린 자리 {len(s['wrong_sites'])}, "
+          f"검사 위반 0 → {out / EXPORT_JSON}, {out / EXPORT_MD}")
+    return 0
+
+
+def cmd_export_summary(args) -> int:
+    """batch.json → 반출용 요약(숫자·코드만). 검사 위반이 있으면 쓰지 않는다."""
+    bd = Path(args.batch_dir)
+    return _export(bd, Path(args.out) if args.out else bd / "export")
 
 
 def cmd_mock(args) -> int:
@@ -456,8 +505,31 @@ def main(argv=None) -> int:
     sc = sub.add_parser("schema", help="JSON schema 파일 출력")
     sc.add_argument("--out", default=str(ROOT / "docs" / "schema"))
     sc.set_defaults(fn=cmd_schema)
-    st = sub.add_parser("selftest", help="설치 확인")
+    st = sub.add_parser("selftest", help="설치 확인 (mock 1건 end-to-end 포함)")
+    st.add_argument("--quick", action="store_true", help="mock end-to-end 생략")
+    st.add_argument("--report", help="결과 JSON 경로")
     st.set_defaults(fn=cmd_selftest)
+    dw = sub.add_parser("dwg", help="DWG → DXF 변환 (설정 dwg.converter)")
+    dw.add_argument("path", help="DWG 파일 또는 폴더")
+    dw.add_argument("--out", required=True, help="DXF 출력 폴더")
+    dw.add_argument("--converter", choices=["accoreconsole", "oda", "command", "none"], help="기본: 설정 dwg.converter")
+    dw.set_defaults(fn=cmd_dwg)
+    bt = sub.add_parser("batch", help="여러 설비 폴더 일괄 실행 → batch.json (설비 1대 실패는 기록하고 계속)")
+    bt.add_argument("root", help="설비 폴더들이 든 기준 폴더 (설비 1대 = DXF·DWG 폴더 1개)")
+    bt.add_argument("--out", help="출력 폴더 (기본 <run_dir>/batch/<날짜_시각>)")
+    bt.add_argument("--llm", choices=["none", "mock", "openai", "rawhttp"], help="기본: 설정 llm.client")
+    bt.add_argument("--fixture", choices=["auto"], help="auto: 폴더의 labels.json을 정답 fixture로 (mock 전용)")
+    bt.add_argument("--diag", action="store_true", help="자기 대조 불통 시 진단 루프")
+    bt.add_argument("--max-iter", type=int, default=None)
+    bt.add_argument("--limit", type=int, help="앞에서 N대만")
+    bt.add_argument("--only", help="설비 폴더 이름 (쉼표)")
+    bt.add_argument("--resume", action="store_true", help="이미 끝난 설비는 이전 결과를 다시 씀")
+    bt.add_argument("--export", help="끝난 뒤 반출 요약을 이 폴더에")
+    bt.set_defaults(fn=cmd_batch)
+    ex = sub.add_parser("export-summary", help="batch.json → 반출용 요약(숫자·코드만, 도면 내용 없음)")
+    ex.add_argument("batch_dir", help="batch 출력 폴더 (batch.json이 있는 곳)")
+    ex.add_argument("--out", help="기본 <batch_dir>/export")
+    ex.set_defaults(fn=cmd_export_summary)
     mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)"
                                      "·판단 자리 채점(eval-sites)")
     mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites", "eval-llm",
