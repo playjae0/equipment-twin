@@ -1,0 +1,57 @@
+{
+  "$defs": {
+    "RepeatGroup": {
+      "properties": {
+        "template": {
+          "title": "Template",
+          "type": "string"
+        },
+        "instances": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Instances",
+          "type": "array"
+        },
+        "pitch": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Pitch",
+          "type": "array"
+        }
+      },
+      "required": [
+        "template",
+        "instances",
+        "pitch"
+      ],
+      "title": "RepeatGroup",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "groups": {
+      "items": {
+        "$ref": "#/$defs/RepeatGroup"
+      },
+      "title": "Groups",
+      "type": "array"
+    }
+  },
+  "required": [
+    "groups"
+  ],
+  "title": "S12Out",
+  "type": "object"
+}

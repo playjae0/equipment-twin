@@ -1,0 +1,48 @@
+{
+  "properties": {
+    "pos": {
+      "maxItems": 3,
+      "minItems": 3,
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "title": "Pos",
+      "type": "array"
+    },
+    "rot": {
+      "default": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "maxItems": 3,
+      "minItems": 3,
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "title": "Rot",
+      "type": "array"
+    }
+  },
+  "required": [
+    "pos"
+  ],
+  "title": "S18Out",
+  "type": "object"
+}

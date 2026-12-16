@@ -1,0 +1,35 @@
+# 기본 설정. 사내에서는 config/inhouse.yaml을 만들어 바꿀 값만 적는다 (inhouse.example.yaml 참고).
+run_dir: runs
+
+llm:
+  client: mock            # mock | openai | rawhttp | replay
+  openai:                 # OpenAI 형식 API (사내 기본)
+    base_url: ""
+    model: ""
+    api_key_env: EQTWIN_LLM_KEY   # 키는 파일이 아니라 환경변수로 받는다
+    timeout_s: 120
+    max_retries: 2              # 응답 형식 오류 시 재요청 횟수
+    image_max_px: 1600
+  rawhttp:                # OpenAI 형식이 아닐 때의 예비 방식
+    url: ""
+    headers: {}
+    body_template: {}
+    response_text_path: ""
+  mock:
+    error_rate: 0.0
+    seed: 0
+  replay:
+    log_path: ""
+
+dwg:
+  converter: accoreconsole     # accoreconsole | oda | none(DXF 직접 투입)
+  accoreconsole_path: ""
+  oda_path: ""
+  out_version: ACAD2018
+
+sites:
+  resolver_override: {}        # 예: {S20: [human]}
+
+ui:
+  host: 127.0.0.1
+  port: 8000

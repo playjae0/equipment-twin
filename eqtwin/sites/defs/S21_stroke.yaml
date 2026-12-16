@@ -1,0 +1,23 @@
+id: S21
+number: 21
+slug: stroke
+name: 스트로크·범위
+group: D
+scope: unit
+requires:
+- unit_key
+- joint
+- phantom_positions
+output: S21Out
+resolvers:
+- rule
+- llm
+- human
+accept_threshold: 0.8
+validator: eqtwin.sites.validators:range_order
+scorer: eqtwin.score.site_scorers:stroke
+prompt: S21_stroke_v1.md
+human_required: true
+aliases: []
+stage: v0
+description: 운동 범위와 원점 위치

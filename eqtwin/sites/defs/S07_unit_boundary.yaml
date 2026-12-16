@@ -1,0 +1,23 @@
+id: S07
+number: 7
+slug: unit_boundary
+name: 유닛 경계
+group: B
+scope: sheet
+requires:
+- ir
+- views
+- line_roles
+output: S07Out
+resolvers:
+- rule
+- llm
+- human
+accept_threshold: 0.8
+validator: null
+scorer: eqtwin.score.site_scorers:list_f1('units')
+prompt: S07_unit_boundary_v1.md
+human_required: false
+aliases: []
+stage: v0
+description: 뷰별 엔티티를 유닛 단위로 묶음. 할당하지 못한 엔티티는 사유와 함께 남김

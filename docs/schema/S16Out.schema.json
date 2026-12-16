@@ -1,0 +1,53 @@
+{
+  "$defs": {
+    "FilledValue": {
+      "properties": {
+        "param": {
+          "title": "Param",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "method": {
+          "enum": [
+            "measured",
+            "inferred",
+            "unknown"
+          ],
+          "title": "Method",
+          "type": "string"
+        }
+      },
+      "required": [
+        "param",
+        "method"
+      ],
+      "title": "FilledValue",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "values": {
+      "items": {
+        "$ref": "#/$defs/FilledValue"
+      },
+      "title": "Values",
+      "type": "array"
+    }
+  },
+  "required": [
+    "values"
+  ],
+  "title": "S16Out",
+  "type": "object"
+}

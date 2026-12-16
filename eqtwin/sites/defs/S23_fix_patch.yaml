@@ -1,0 +1,20 @@
+id: S23
+number: 23
+slug: fix_patch
+name: 수정안 생성
+group: E
+scope: run
+requires:
+- causes
+- spec
+output: S23Out
+resolvers:
+- llm
+accept_threshold: 0.6
+validator: null
+scorer: null
+prompt: S23_fix_patch_v1.md
+human_required: false
+aliases: []
+stage: v0
+description: 명세 패치(JSON Patch) 제안

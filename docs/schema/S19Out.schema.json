@@ -1,0 +1,18 @@
+{
+  "properties": {
+    "parent": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent"
+    }
+  },
+  "title": "S19Out",
+  "type": "object"
+}

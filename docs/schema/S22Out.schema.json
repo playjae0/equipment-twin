@@ -1,0 +1,66 @@
+{
+  "$defs": {
+    "Cause": {
+      "properties": {
+        "type": {
+          "enum": [
+            "position",
+            "size",
+            "shape_kind",
+            "missing_unit",
+            "extra_unit",
+            "view_misread",
+            "scale",
+            "hierarchy",
+            "other"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "evidence": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Cause",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "causes": {
+      "items": {
+        "$ref": "#/$defs/Cause"
+      },
+      "title": "Causes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "causes"
+  ],
+  "title": "S22Out",
+  "type": "object"
+}

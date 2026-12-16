@@ -1,0 +1,22 @@
+id: S18
+number: 18
+slug: unit_placement
+name: 유닛 배치
+group: D
+scope: unit
+requires:
+- unit_key
+- correspondence
+- frame
+- view_scales
+output: S18Out
+resolvers:
+- rule
+accept_threshold: 0.9
+validator: null
+scorer: eqtwin.score.site_scorers:position
+prompt: null
+human_required: false
+aliases: []
+stage: v0
+description: 유닛의 3D 위치·방향

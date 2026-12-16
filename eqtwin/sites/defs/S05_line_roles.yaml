@@ -1,0 +1,21 @@
+id: S05
+number: 5
+slug: line_roles
+name: 선 종류 해석
+group: A
+scope: sheet
+requires:
+- layers
+- layer_stats
+output: S05Out
+resolvers:
+- rule
+- llm
+accept_threshold: 0.8
+validator: null
+scorer: eqtwin.score.site_scorers:exact
+prompt: S05_line_roles_v1.md
+human_required: false
+aliases: []
+stage: v0
+description: 레이어·linetype을 외형/숨은선/중심선/가상선/치수/문자/테두리/해치로 분류

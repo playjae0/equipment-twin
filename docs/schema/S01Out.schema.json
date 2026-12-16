@@ -1,0 +1,20 @@
+{
+  "properties": {
+    "sheet_type": {
+      "enum": [
+        "ga",
+        "assembly",
+        "part",
+        "layout",
+        "excluded"
+      ],
+      "title": "Sheet Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "sheet_type"
+  ],
+  "title": "S01Out",
+  "type": "object"
+}

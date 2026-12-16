@@ -1,0 +1,60 @@
+{
+  "$defs": {
+    "DrawingRef": {
+      "properties": {
+        "source_sheet": {
+          "title": "Source Sheet",
+          "type": "string"
+        },
+        "marker": {
+          "title": "Marker",
+          "type": "string"
+        },
+        "target_sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Sheet"
+        },
+        "target_view": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target View"
+        }
+      },
+      "required": [
+        "source_sheet",
+        "marker"
+      ],
+      "title": "DrawingRef",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "refs": {
+      "items": {
+        "$ref": "#/$defs/DrawingRef"
+      },
+      "title": "Refs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "refs"
+  ],
+  "title": "S11Out",
+  "type": "object"
+}

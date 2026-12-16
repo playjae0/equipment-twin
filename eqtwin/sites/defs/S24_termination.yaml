@@ -1,0 +1,20 @@
+id: S24
+number: 24
+slug: termination
+name: 완료 판정
+group: E
+scope: run
+requires:
+- metrics_history
+- iteration
+output: S24Out
+resolvers:
+- rule
+accept_threshold: 0.0
+validator: null
+scorer: eqtwin.score.site_scorers:exact
+prompt: null
+human_required: false
+aliases: []
+stage: v0
+description: 통과·사람 이관·계속 판정

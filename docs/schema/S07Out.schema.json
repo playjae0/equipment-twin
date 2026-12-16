@@ -1,0 +1,91 @@
+{
+  "$defs": {
+    "Unassigned": {
+      "properties": {
+        "entity_id": {
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity_id",
+        "reason"
+      ],
+      "title": "Unassigned",
+      "type": "object"
+    },
+    "UnitRegion": {
+      "properties": {
+        "unit_key": {
+          "title": "Unit Key",
+          "type": "string"
+        },
+        "view_entities": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "View Entities",
+          "type": "object"
+        },
+        "view_bbox": {
+          "additionalProperties": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "View Bbox",
+          "type": "object"
+        }
+      },
+      "required": [
+        "unit_key",
+        "view_entities",
+        "view_bbox"
+      ],
+      "title": "UnitRegion",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "units": {
+      "items": {
+        "$ref": "#/$defs/UnitRegion"
+      },
+      "title": "Units",
+      "type": "array"
+    },
+    "unassigned": {
+      "items": {
+        "$ref": "#/$defs/Unassigned"
+      },
+      "title": "Unassigned",
+      "type": "array"
+    }
+  },
+  "required": [
+    "units"
+  ],
+  "title": "S07Out",
+  "type": "object"
+}

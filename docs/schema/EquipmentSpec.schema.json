@@ -1,0 +1,473 @@
+{
+  "$defs": {
+    "Attach": {
+      "description": "부모 유닛 좌표계 기준 위치(mm)와 회전(deg, XYZ 고정축 순서).",
+      "properties": {
+        "pos": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Pos",
+          "type": "array"
+        },
+        "rot": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Rot",
+          "type": "array"
+        }
+      },
+      "title": "Attach",
+      "type": "object"
+    },
+    "Equipment": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "drawing_refs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Drawing Refs",
+          "type": "array"
+        },
+        "frame": {
+          "$ref": "#/$defs/Frame"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Equipment",
+      "type": "object"
+    },
+    "Frame": {
+      "properties": {
+        "origin": {
+          "default": "base_front_left",
+          "title": "Origin",
+          "type": "string"
+        },
+        "up": {
+          "const": "Z",
+          "default": "Z",
+          "title": "Up",
+          "type": "string"
+        },
+        "unit": {
+          "const": "mm",
+          "default": "mm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "title": "Frame",
+      "type": "object"
+    },
+    "Joint": {
+      "properties": {
+        "type": {
+          "default": "fixed",
+          "enum": [
+            "fixed",
+            "prismatic",
+            "revolute"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "axis": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis"
+        },
+        "range": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Range"
+        },
+        "home": {
+          "default": 0.0,
+          "title": "Home",
+          "type": "number"
+        }
+      },
+      "title": "Joint",
+      "type": "object"
+    },
+    "OpenIssue": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "site": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Site"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "message"
+      ],
+      "title": "OpenIssue",
+      "type": "object"
+    },
+    "Provenance": {
+      "description": "필드 경로 → SiteCall id. 예: {\"shape\": \"S13#00012\"}",
+      "properties": {
+        "fields": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Fields",
+          "type": "object"
+        }
+      },
+      "title": "Provenance",
+      "type": "object"
+    },
+    "Repeat": {
+      "properties": {
+        "count": {
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "pitch": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Pitch",
+          "type": "array"
+        }
+      },
+      "required": [
+        "count",
+        "pitch"
+      ],
+      "title": "Repeat",
+      "type": "object"
+    },
+    "Shape": {
+      "description": "kind별 params\nbox: size [dx, dy, dz] (유닛 원점 = 바닥면 최소 모서리)\ncylinder: radius, height, axis ('X'|'Y'|'Z')\nextrude: profile [[x,y],...] (XY 평면), height (Z 방향)\nrevolve: profile [[r,z],...] (Z축 회전)\nlibrary: library_id, lib_params",
+      "properties": {
+        "kind": {
+          "enum": [
+            "box",
+            "cylinder",
+            "extrude",
+            "revolve",
+            "library"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Shape",
+      "type": "object"
+    },
+    "Tag": {
+      "properties": {
+        "tag": {
+          "title": "Tag",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "position",
+            "state",
+            "alarm",
+            "speed",
+            "other"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "scale": {
+          "default": 1.0,
+          "title": "Scale",
+          "type": "number"
+        },
+        "offset": {
+          "default": 0.0,
+          "title": "Offset",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tag",
+        "role"
+      ],
+      "title": "Tag",
+      "type": "object"
+    },
+    "Unit": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "function_class": {
+          "default": "other",
+          "enum": [
+            "frame",
+            "conveyor",
+            "linear_axis",
+            "rotary_axis",
+            "gripper",
+            "station",
+            "cover",
+            "cabinet",
+            "other"
+          ],
+          "title": "Function Class",
+          "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent"
+        },
+        "attach": {
+          "$ref": "#/$defs/Attach"
+        },
+        "shape": {
+          "$ref": "#/$defs/Shape"
+        },
+        "joint": {
+          "$ref": "#/$defs/Joint"
+        },
+        "repeat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Repeat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "bom_items": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Bom Items",
+          "type": "array"
+        },
+        "tags": {
+          "items": {
+            "$ref": "#/$defs/Tag"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "status": {
+          "default": "draft",
+          "enum": [
+            "draft",
+            "reviewed",
+            "locked"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "shape"
+      ],
+      "title": "Unit",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "equipment": {
+      "$ref": "#/$defs/Equipment"
+    },
+    "units": {
+      "items": {
+        "$ref": "#/$defs/Unit"
+      },
+      "title": "Units",
+      "type": "array"
+    },
+    "open_issues": {
+      "items": {
+        "$ref": "#/$defs/OpenIssue"
+      },
+      "title": "Open Issues",
+      "type": "array"
+    }
+  },
+  "required": [
+    "equipment"
+  ],
+  "title": "EquipmentSpec",
+  "type": "object"
+}

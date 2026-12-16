@@ -1,0 +1,21 @@
+id: S01
+number: 1
+slug: sheet_type
+name: 도면 종류
+group: A
+scope: sheet
+requires:
+- ir_summary
+- title_texts
+output: S01Out
+resolvers:
+- rule
+- llm
+accept_threshold: 0.8
+validator: null
+scorer: eqtwin.score.site_scorers:exact
+prompt: S01_sheet_type_v1.md
+human_required: false
+aliases: []
+stage: v0
+description: 외형도·조립도·부품도·레이아웃·제외(배관·전장도 등) 판정

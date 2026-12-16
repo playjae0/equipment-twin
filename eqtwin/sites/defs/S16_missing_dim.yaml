@@ -1,0 +1,22 @@
+id: S16
+number: 16
+slug: missing_dim
+name: 누락 치수 처리
+group: C
+scope: unit
+requires:
+- unit_key
+- shape
+- view_scales
+output: S16Out
+resolvers:
+- rule
+- human
+accept_threshold: 0.8
+validator: null
+scorer: eqtwin.score.site_scorers:list_f1('values')
+prompt: null
+human_required: false
+aliases: []
+stage: v0
+description: 치수가 없는 파라미터를 실측·추정·미정으로 채움

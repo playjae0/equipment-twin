@@ -1,0 +1,46 @@
+{
+  "$defs": {
+    "CorrPair": {
+      "properties": {
+        "view_a": {
+          "title": "View A",
+          "type": "string"
+        },
+        "group_a": {
+          "title": "Group A",
+          "type": "string"
+        },
+        "view_b": {
+          "title": "View B",
+          "type": "string"
+        },
+        "group_b": {
+          "title": "Group B",
+          "type": "string"
+        }
+      },
+      "required": [
+        "view_a",
+        "group_a",
+        "view_b",
+        "group_b"
+      ],
+      "title": "CorrPair",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "pairs": {
+      "items": {
+        "$ref": "#/$defs/CorrPair"
+      },
+      "title": "Pairs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "pairs"
+  ],
+  "title": "S03Out",
+  "type": "object"
+}

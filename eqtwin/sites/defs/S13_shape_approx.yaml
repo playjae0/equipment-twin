@@ -1,0 +1,21 @@
+id: S13
+number: 13
+slug: shape_approx
+name: 형상 근사 방식
+group: C
+scope: unit
+requires:
+- unit_key
+- view_outlines
+output: S13Out
+resolvers:
+- rule
+- llm
+accept_threshold: 0.8
+validator: null
+scorer: eqtwin.score.site_scorers:exact
+prompt: S13_shape_approx_v1.md
+human_required: false
+aliases: []
+stage: v0
+description: 유닛 형상을 box·cylinder·extrude·revolve·library 중 하나로 근사
