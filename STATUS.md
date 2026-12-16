@@ -21,7 +21,7 @@
 | R6 LLM 어댑터·판단 통로 | claude/r6-llm | #8 | 충족 | LLM 19자리 왕복 2,863/2,863 성공, 형식·계약 오류 재요청 회복 260/268, replay 40/40 일치(누락 0), 오류 20%에서 틀린 값 285건 중 사람 큐 100·채택 165 기록 | 높은 신뢰도 오답은 채택 정책으로 못 거름 → R7 대조·진단, 실제 LLM 정확도는 사내 S1 |
 | R7 진단 루프 (G2) | claude/r7-diag | #9 | 충족 | 오류 주입 70건 × 6구성 루프 종료 420/420, 악화 패치 되돌림 24/24, oracle 회복률 rule_oracle·llm_oracle 70/70, 통과 후 재대조 미달 0, 주체별 전체 통로 rule·llm·human 각 40/40 완료 | 규칙은 유닛을 새로 만들지 않음(missing_unit → LLM·사람), 실도면 진단 정확도는 사내 S2 |
 | R8 작업대 화면 | claude/r8-ui | #10 | 충족 | 화면 조작 점검 F01~F14 14/14, 화면 = CLI 40/40(파일 5종 바이트 일치), 사람 큐 640건 답 → 명세 반영 640/640·큐 0, 명세 편집 40/40, 관절 자세 화면 = CLI 40/40(최대 차 3.9e-06) | 실제 브라우저 표시(WebGL·SVG)는 사내 첫 실행 점검표 B |
-| R9 반입 패키지 (G3) | claude/r9-pack | #11 | 충족 | 반입 zip 2.3 MB·파일 224개, selftest(mock 1건 end-to-end) 통과, 일괄 실행 mock 10/10 OK + 빈·깨진 폴더 코드 기록, 강제 예외 격리, 반출 요약 누출 0/813, 검사기 거절 4/4, CI test·package 12조합 | 실제 AutoCAD·ODA 변환과 새 가상환경 설치(미러·wheel)는 사내 S1 |
+| R9 반입 패키지 (G3) | claude/r9-pack | #11 | 충족 | 반입 zip 2.3 MB·파일 228개, selftest(mock 1건 end-to-end) 통과, 일괄 실행 mock 10/10 OK + 빈·깨진 폴더 코드 기록, 강제 예외 격리, 반출 요약 누출 0/813, 검사기 거절 4/4, CI test·package 12조합 | 실제 AutoCAD·ODA 변환과 새 가상환경 설치(미러·wheel)는 사내 S1 |
 
 ## R1 판정표
 
@@ -271,7 +271,7 @@ R9 중 수정: 읽을 수 있는 시트가 하나도 없는 폴더에서 `contex
 | 기준 항목 | 목표 | 측정값 | 측정 조건 | 근거 파일 | 판정 |
 |---|---|---|---|---|---|
 | selftest 통과 (mock 1건 end-to-end) | CI 6조합 | 로컬 통과(FAIL 0, WARN 2: DWG 도구·LLM 미설정), end-to-end 0.3 s. CI test·package 작업 각 6조합 | test 작업은 개발 설치, package 작업은 zip을 풀어 새 가상환경에 `requirements-lock.txt`만 설치 | eqtwin/selftest.py, .github/workflows/ci.yml | 충족 |
-| 반입 zip selftest (G3) | 통과 | zip 2,353 KB·파일 224개, MANIFEST 일치, selftest 통과, 파일 1개 변조 시 무결성 FAIL | `tools/make_package.py` → `tools/package_smoke.py` | docs/reports/r9_package_smoke.json, tests/test_r9_pack.py | 충족 |
+| 반입 zip selftest (G3) | 통과 | zip 2,370 KB·파일 228개, MANIFEST 일치, selftest 통과, 파일 1개 변조 시 무결성 FAIL | `tools/make_package.py` → `tools/package_smoke.py` | docs/reports/r9_package_smoke.json, tests/test_r9_pack.py | 충족 |
 | 일괄 실행 10건 완료 | 10/10 | mock 10대 OK 10/10(D0 smoke, D1 측정 각각), 빈 폴더 NO_DRAWINGS, 깨진 폴더 DXF_SKIPPED·PIPELINE_ERROR, 설비 12대 전부 기록, 4.5~5.2 s | M1·M2 × seed 0~4 + 빈·깨진 폴더, `--llm mock --fixture auto` | docs/reports/r9_package_smoke.json, docs/reports/r9_export_example.md | 충족 |
 | 건별 실패가 전체를 멈추지 않음 | 확인 | 설비 1대 강제 예외(KeyError) → EXCEPTION·error.txt 기록, 나머지 2/2 OK, `--resume`으로 예외 설비만 재실행 후 3/3 OK | monkeypatch로 run_bundle 예외 | tests/test_r9_pack.py | 충족 |
 | 요약 보고서에 도면 문자열·좌표·이미지 없음 | 검사 시험 | 누출 0건 / 금지 글자 813개(묶음·시트 이름, 레이블 글자 값), 시험에서는 DXF TEXT·MTEXT 글자 추가. 검사기 거절 4/4(도면 글자, 경로 키, 좌표 목록, 주소). batch.json에 원문을 심어도 요약에 옮겨지지 않음 | 요약은 숫자·코드만 골라 새로 만들고 검사기가 다시 확인, 위반 시 쓰지 않음 | eqtwin/batch/export.py, tests/test_r9_pack.py | 충족 |

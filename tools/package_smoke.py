@@ -67,7 +67,7 @@ def main() -> int:
     a = ap.parse_args()
     if Path(a.zip).is_dir():
         a.zip = str(max(Path(a.zip).glob("eqtwin-*.zip"), key=lambda p: p.stat().st_mtime))
-    work = Path(a.work or tempfile.mkdtemp(prefix="eqtwin_pkg_"))
+    work = Path(a.work or tempfile.mkdtemp(prefix="eqtwin_pkg_")).resolve()   # 하위 명령은 cwd=풀린 폴더에서 돌므로 절대 경로로
     work.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(a.zip) as z:
         z.extractall(work)
