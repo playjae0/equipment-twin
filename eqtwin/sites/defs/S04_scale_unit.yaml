@@ -12,7 +12,7 @@ resolvers:
 - rule
 accept_threshold: 0.9
 validator: eqtwin.sites.validators:positive_scales
-scorer: eqtwin.score.site_scorers:exact
+scorer: eqtwin.score.site_scorers:scale_close
 prompt: null
 human_required: false
 aliases: []

@@ -1,0 +1,339 @@
+"""전체 통로(pipeline-1.0): 도면 묶음(DXF) → 판단 자리 → 설비 명세 → 3D 조립 → 자기 대조.
+
+흐름(계획서 3.2): 파싱 → A(도면 이해)·B(유닛 구성) 자리 → C(형상)·D(배치·운동) 자리 → 명세 작성·검사
+→ 3D → 대조. 채택되지 않은 자리는 사람 확인 큐에 올리고, 형식이 맞는 제안이 있으면 임시값으로 쓰며
+open_issues에 남긴다. 어느 자리에서 막혀도 통로는 멈추지 않는다.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Sequence
+
+from ..geom.build import Assembly, GeomError
+from ..io.dxf_parser import parse_dxf
+from ..sites.base import SiteInput
+from ..sites.io_models import S02Out, S04Out, S05Out, S07Out, S17Out
+from ..sites.policy import SiteRunner
+from ..sites.rules.sheet_rules import unit_id_from_item
+from ..spec.schema import (Attach, Equipment, EquipmentSpec, Joint, OpenIssue, Provenance, Repeat, Shape,
+                           Unit)
+from ..spec.validate import validate_spec
+from ..verify.compare import SheetInput, compare_sheet
+from . import context as C
+
+PIPELINE_VERSION = "pipeline-1.0"
+
+
+@dataclass
+class SiteOutcome:
+    site: str
+    scope: str
+    accepted: bool
+    provisional: bool
+    call_id: Optional[str]
+    confidence: Optional[float]
+
+
+@dataclass
+class PipelineResult:
+    bundle: C.Bundle
+    board: C.Board
+    runner: SiteRunner
+    spec: Optional[EquipmentSpec] = None
+    outcomes: List[SiteOutcome] = field(default_factory=list)
+    issues: List[OpenIssue] = field(default_factory=list)
+    verify: List[dict] = field(default_factory=list)
+    validation: List[str] = field(default_factory=list)
+    skipped: List[str] = field(default_factory=list)
+    seconds: float = 0.0
+    error: Optional[str] = None
+
+    def summary(self) -> dict:
+        acc = [o for o in self.outcomes if o.accepted]
+        return {
+            "equipment": self.bundle.eq_id, "sheets": [s.stem for s in self.bundle.sheets],
+            "units": len(self.spec.units) if self.spec else 0,
+            "site_calls": len(self.outcomes), "accepted": len(acc),
+            "provisional": sum(o.provisional for o in self.outcomes),
+            "human_queue": len(self.runner.queue.items),
+            "open_issues": len(self.issues),
+            "verify_ok": sum(1 for v in self.verify if v.get("ok")),
+            "verify_sheets": len(self.verify),
+            "min_view_iou": min((v.get("min_view_iou", 0.0) for v in self.verify if not v.get("error")), default=None),
+            "validation_errors": self.validation, "skipped_sheets": self.skipped, "seconds": round(self.seconds, 2), "error": self.error,
+        }
+
+
+class Pipeline:
+    def __init__(self, runner: SiteRunner, verify: bool = True):
+        self.runner = runner
+        self.do_verify = verify
+
+    # ---- 자리 실행 -------------------------------------------------------------------
+    def _run(self, res: PipelineResult, site: str, scope: str, ctx: Optional[dict]) -> Optional[dict]:
+        if ctx is None:
+            return None
+        try:
+            d = self.runner.run(SiteInput(site_id=site, scope_id=scope, context=ctx))
+        except KeyError as e:
+            res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", site=site, message=f"{scope} 입력 누락 {e}"))
+            return None
+        out, prov, call = None, False, d.call
+        if d.accepted:
+            out = d.output.model_dump(mode="json")
+        else:
+            # 사람 큐에 올라가도, 형식을 통과한 마지막 제안이 있으면 임시값으로 쓴다
+            call = next((c for c in reversed(self.runner.log.calls) if c.site_id == site and c.scope_id == scope
+                         and c.output is not None and not c.errors), d.call)
+            if call is not None and call.output is not None and not call.errors:
+                out = self.runner.reg.output_model(site).model_validate(call.output).model_dump(mode="json")
+                prov = True
+        cid = call.call_id if call is not None else None
+        res.outcomes.append(SiteOutcome(site, scope, d.accepted, prov, cid,
+                                        call.confidence if call is not None else None))
+        if not d.accepted:
+            unit = scope.split(":", 1)[1] if scope.startswith("unit:") else None
+            msg = ("확인 필요(신뢰도 미달, 임시값 사용)" if prov else "답 없음(사람 확인 큐)") + f": {scope}"
+            res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", site=site, unit=unit, message=msg))
+        res.board.put(site, scope, out, cid)
+        return out
+
+    # ---- 유닛 이름 확정 ---------------------------------------------------------------
+    @staticmethod
+    def _rename(board: C.Board, sd: C.SheetData) -> Dict[str, str]:
+        """임시 키(G01…) → 최종 키. 반복 묶음은 대표 id@순번, 그 밖은 풍선 번호에서 U+번호(D-036)."""
+        sc = sd.scope
+        s07 = board.get("S07", sc)
+        if not s07:
+            return {}
+        s10 = board.get("S10", sc) or {"links": []}
+        s12 = board.get("S12", sc) or {"groups": []}
+        ren: Dict[str, str] = {}
+        for gr in s12["groups"]:
+            for i, k in enumerate(gr["instances"]):
+                ren[k] = f"{gr['template']}@{i}"
+        taken = set(ren.values())
+        for l in s10["links"]:
+            k = l.get("unit_key")
+            item = l.get("bom_item") or l.get("balloon")
+            if not k or k in ren or not item:
+                continue
+            uid = unit_id_from_item(item)
+            if uid in taken:
+                continue
+            ren[k] = uid
+            taken.add(uid)
+        s07 = dict(s07, units=[dict(u, unit_key=ren.get(u["unit_key"], u["unit_key"])) for u in s07["units"]])
+        board.data["S07"][sc] = s07
+        board.data.setdefault("S10", {})[sc] = {"links": [dict(l, unit_key=ren.get(l["unit_key"], l["unit_key"]))
+                                                          for l in s10["links"]]}
+        board.data.setdefault("S12", {})[sc] = {"groups": [dict(gr, instances=[ren.get(k, k) for k in gr["instances"]])
+                                                           for gr in s12["groups"]]}
+        return ren
+
+    # ---- 본 흐름 ----------------------------------------------------------------------
+    def run(self, paths: Sequence[Path], fixed: Optional[Dict[str, Dict[str, dict]]] = None) -> PipelineResult:
+        t0 = time.time()
+        sheets, skipped = [], []
+        for p in sorted(paths, key=lambda p: Path(p).stem):
+            try:
+                sheets.append(C.SheetData(Path(p), parse_dxf(Path(p)).ir))
+            except Exception as e:  # 읽지 못한 도면은 건너뛰고 기록한다
+                skipped.append(f"{Path(p).name}: {type(e).__name__}: {e}")
+        b = C.Bundle(sheets)
+        res = PipelineResult(bundle=b, board=C.Board(), runner=self.runner, skipped=skipped)
+        for i, msg in enumerate(skipped):
+            res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", message=f"도면 읽기 실패, 건너뜀: {msg}"))
+        if not sheets:
+            res.error = "읽을 수 있는 도면 없음"
+            res.seconds = time.time() - t0
+            return res
+        try:
+            self._sheet_sites(res)
+            self._equipment_sites(res)
+            res.spec = self._write_spec(res)
+            res.validation = [f"{i.code} {i.unit}: {i.message}" for i in validate_spec(res.spec).issues] if res.spec else []
+            if self.do_verify and res.spec is not None:
+                res.verify = self._self_verify(res)
+        except Exception as e:  # 통로는 멈추지 않는다: 오류는 결과에 남긴다
+            import traceback
+            res.error = f"{type(e).__name__}: {e}"
+            res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", message="통로 오류: " + res.error
+                                        + " | " + traceback.format_exc(limit=3).splitlines()[-1]))
+        res.seconds = time.time() - t0
+        return res
+
+    def _sheet_sites(self, res: PipelineResult) -> None:
+        bd = res.board
+        for sd in res.bundle.sheets:
+            sc = sd.scope
+            self._run(res, "S05", sc, C.ctx_s05(sd, bd))
+            self._run(res, "S02", sc, C.ctx_s02(sd, bd))
+            self._run(res, "S01", sc, C.ctx_s01(sd, bd))
+            self._run(res, "S06", sc, C.ctx_s06(sd, bd))
+            self._run(res, "S04", sc, C.ctx_s04(sd, bd))
+            self._run(res, "S03", sc, C.ctx_s03(sd, bd))
+            self._run(res, "S07", sc, C.ctx_s07(sd, bd))
+            self._run(res, "S09", sc, C.ctx_s09(sd, bd))
+            self._run(res, "S10", sc, C.ctx_s10(sd, bd))
+            self._run(res, "S12", sc, C.ctx_s12(sd, bd))
+            ren = self._rename(bd, sd)
+            left = [u["unit_key"] for u in (bd.get("S07", sc) or {"units": []})["units"] if u["unit_key"] not in ren.values()]
+            for k in left:
+                res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", site="S10",
+                                            message=f"{sc} 유닛 {k}: 풍선·반복 근거가 없어 이름을 정하지 못함"))
+
+    def _equipment_sites(self, res: PipelineResult) -> None:
+        b, bd = res.bundle, res.board
+        self._run(res, "S11", b.eq_scope, C.ctx_s11(b, bd))
+        self._run(res, "S17", b.eq_scope, C.ctx_s17(b, bd))
+        uids = C.unit_ids(b, bd)
+        for uid in uids:
+            self._run(res, "S13", f"unit:{uid}", C.ctx_s13(b, bd, uid))
+        for uid in uids:
+            us = f"unit:{uid}"
+            self._run(res, "S14", us, C.ctx_s14(b, bd, uid))
+            self._run(res, "S16", us, C.ctx_s16(b, bd, uid))
+            self._run(res, "S15", us, C.ctx_s15(b, bd, uid))
+            self._run(res, "S08", us, self._ctx_s08(b, bd, uid))
+            self._run(res, "S20", us, self._ctx_s20(b, bd, uid))
+        for uid in uids:
+            self._run(res, "S19", f"unit:{uid}", C.ctx_s19(b, bd, uid))
+        for uid in uids:
+            self._run(res, "S21", f"unit:{uid}", C.ctx_s21(b, bd, uid))
+        for uid in uids:
+            self._run(res, "S18", f"unit:{uid}", C.ctx_s18(b, bd, uid))
+
+    @staticmethod
+    def _bom_row(b: C.Bundle, bd: C.Board, uid: str) -> Optional[dict]:
+        return C.ctx_s15(b, bd, uid)["bom_row"]
+
+    def _ctx_s08(self, b, bd, uid) -> dict:
+        row = self._bom_row(b, bd, uid)
+        return {"unit_key": uid, "nearby_texts": [], "bom_rows": [row] if row else [], "bom_row": row}
+
+    def _ctx_s20(self, b, bd, uid) -> dict:
+        s08 = bd.get("S08", f"unit:{uid}") or {}
+        row = self._bom_row(b, bd, uid)
+        return {"unit_key": uid, "function_class": s08.get("function_class", "other"),
+                "bom_rows": [row] if row else []}
+
+    # ---- 명세 작성 -----------------------------------------------------------------
+    def _write_spec(self, res: PipelineResult) -> EquipmentSpec:
+        b, bd = res.bundle, res.board
+        ga = C.ga_sheet(b, bd)
+        dims = {d.id: d for d in ga.ir.dimensions} if ga else {}
+        title = (bd.get("S06", ga.scope) if ga else None) or {}
+        eq = Equipment(id=b.eq_id, name=title.get("equipment_name") or title.get("title") or b.eq_id,
+                       drawing_refs=[s.stem for s in b.sheets])
+        units: List[Unit] = []
+        groups = {gr["template"]: gr for gr in (bd.get("S12", ga.scope) or {"groups": []})["groups"]} if ga else {}
+        uids = C.unit_ids(b, bd)
+        for uid in uids:
+            us = f"unit:{uid}"
+            prov: Dict[str, str] = {}
+
+            def cid(site):
+                c = bd.calls.get((site, us))
+                if c:
+                    prov[{"S13": "shape", "S18": "attach", "S19": "parent", "S20": "joint.type", "S21": "joint.range",
+                          "S08": "name", "S15": "shape.library", "S14": "shape.dims", "S16": "shape.filled"}[site]] = c
+            for s in ("S08", "S13", "S14", "S15", "S16", "S18", "S19", "S20", "S21"):
+                cid(s)
+            s13 = bd.get("S13", us)
+            if not s13:
+                res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", site="S13", unit=uid,
+                                            message="형상 없음 → 명세에서 뺌"))
+                continue
+            shape = {"kind": s13["shape"]["kind"], "params": dict(s13["shape"]["params"])}
+            if shape["kind"] == "box":
+                shape["params"]["size"] = list(shape["params"]["size"])
+            for l in (bd.get("S14", us) or {"links": []})["links"]:
+                d = dims.get(l["dim_id"])
+                if d is None or d.measurement is None:
+                    continue
+                v = round(float(d.measurement), 3)
+                p = l["param"]
+                if p.startswith("size[") and shape["kind"] == "box":
+                    shape["params"]["size"][int(p[5])] = v
+                elif p == "radius":
+                    shape["params"]["radius"] = round(v / 2, 3) if d.dimtype == "diameter" else v
+                elif p == "height":
+                    shape["params"]["height"] = v
+            row = self._bom_row(b, bd, uid)
+            s08 = bd.get("S08", us) or {}
+            s20 = bd.get("S20", us) or {"type": "fixed", "axis": None}
+            s21 = bd.get("S21", us)
+            joint = Joint(type=s20["type"], axis=s20.get("axis"),
+                          range=tuple(s21["range"]) if s21 else None, home=(s21 or {}).get("home", 0.0))
+            parent = (bd.get("S19", us) or {}).get("parent")
+            rep = None
+            gr = groups.get(uid)
+            if gr and len(gr["instances"]) > 1:
+                pg = groups.get(parent) if parent else None
+                inherits = pg is not None and len(pg["instances"]) == len(gr["instances"]) and \
+                    all(abs(a - c) <= 0.5 for a, c in zip(pg["pitch"], gr["pitch"]))
+                if not inherits:
+                    rep = Repeat(count=len(gr["instances"]), pitch=tuple(gr["pitch"]))
+            s18 = bd.get("S18", us) or {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0]}
+            confs = [o.confidence for o in res.outcomes if o.scope == us and o.confidence is not None]
+            units.append(Unit(
+                id=uid, name=s08.get("name") or (row or {}).get("name") or uid,
+                function_class=s08.get("function_class", "other"), parent=parent,
+                attach=Attach(pos=tuple(s18["pos"]), rot=tuple(s18.get("rot", (0.0, 0.0, 0.0)))),
+                shape=Shape(**shape), joint=joint, repeat=rep,
+                bom_items=[str(row["item"])] if row else [], provenance=Provenance(fields=prov),
+                confidence=round(min(confs), 3) if confs else None))
+        return EquipmentSpec(equipment=eq, units=units, open_issues=list(res.issues))
+
+    # ---- 자기 대조 -----------------------------------------------------------------
+    def _self_verify(self, res: PipelineResult) -> List[dict]:
+        b, bd = res.bundle, res.board
+        out = []
+        asms = C.assemblies(b, bd)
+        fr = bd.get("S17", b.eq_scope)
+        for sd in b.sheets:
+            sc = sd.scope
+            st = C.sheet_type(b, sd, bd)
+            root = None
+            if st == "assembly":
+                root = next((r for r, m in asms.items() if set(m) == {u["unit_key"].split("@")[0]
+                                                                     for u in C.units_of(sd, bd)}), None)
+                if root is None:
+                    out.append({"sheet": sd.stem, "error": "조립도 기준 유닛 없음", "ok": False})
+                    continue
+            try:
+                si = SheetInput(sheet_no=sd.stem, root_unit=root,
+                                views=S02Out.model_validate(bd.get("S02", sc)).views,
+                                view_scales=S04Out.model_validate(bd.get("S04", sc)).view_scales,
+                                units=S07Out.model_validate(bd.get("S07", sc)),
+                                layer_roles=S05Out.model_validate(bd.get("S05", sc)),
+                                origin=S17Out.model_validate(fr) if (fr and st == "ga") else None)
+                asm = Assembly(res.spec, root)
+                r = compare_sheet(asm, sd.ir, si)
+                d = {"sheet": sd.stem, "ok": r.ok, "min_view_iou": round(r.min_view_iou, 6),
+                     "flagged": [(u.view, u.key, u.status) for u in r.flagged], "error": r.error}
+            except (GeomError, KeyError, ValueError, TypeError) as e:
+                d = {"sheet": sd.stem, "ok": False, "error": f"{type(e).__name__}: {e}"}
+            out.append(d)
+        return out
+
+
+def default_runner(fixture_labels: Optional[Dict] = None, log_path: Optional[Path] = None) -> SiteRunner:
+    """규칙 resolver + (있으면) fixture. LLM 자리(S08, S20)는 R5에서 fixture 또는 사람 큐로 간다."""
+    from ..sites.policy import CallLog
+    from ..sites.registry import SiteRegistry
+    from ..sites.resolvers import FixtureResolver, RuleResolver
+    from ..sites.rules import default_rules
+    reg = SiteRegistry.load()
+    resolvers = {"rule": RuleResolver(default_rules())}
+    overrides = {}
+    if fixture_labels is not None:
+        resolvers["fixture"] = FixtureResolver(fixture_labels)
+        for s in ("S08", "S20"):
+            overrides[s] = ["fixture", "human"]
+    for s in default_rules():
+        overrides.setdefault(s, ["rule", "human"])
+    return SiteRunner(reg, resolvers, log=CallLog(log_path), overrides=overrides)

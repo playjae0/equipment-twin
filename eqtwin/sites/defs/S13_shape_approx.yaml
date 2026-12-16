@@ -13,7 +13,7 @@ resolvers:
 - llm
 accept_threshold: 0.8
 validator: null
-scorer: eqtwin.score.site_scorers:exact
+scorer: eqtwin.score.site_scorers:shape_close
 prompt: S13_shape_approx_v1.md
 human_required: false
 aliases: []

@@ -91,6 +91,8 @@ def cmd_mock(args) -> int:
         ok = (rep["bundles"] > 0 and t["sheets_ok"] == t["sheets"] and t["min_view_iou"] >= 0.95
               and j["ok"] == j["checked"] and all(e["detected"] == e["n"] for e in rep["inject"].values()))
         return 0 if ok else 1
+    if args.action == "eval-sites":
+        return _eval_sites(out, args)
     if args.action == "gen":
         n = 0
         for k in kinds:
@@ -113,6 +115,73 @@ def cmd_mock(args) -> int:
             print(f"    {e}")
     print(f"합계 {len(dirs)}, 통과 {len(dirs) - fails}")
     return 0 if dirs and not fails else 1
+
+
+def _eval_sites(out: Path, args) -> int:
+    """규칙 자리 채점: 자리 단독(앞 자리 정답 고정) + 전체 통로(LLM 자리만 정답 fixture)."""
+    import logging
+    from mock.eval_sites import TARGETS, run_all, run_e2e
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    single = run_all(out)
+    print("자리 단독 채점 (앞 자리는 정답 고정, 규칙만):")
+    print(f"  {'자리':<5}{'n':>5}{'정답률':>9}{'채택률':>9}{'목표':>7}")
+    for r in single["table"]:
+        print(f"  {r['site']:<5}{r['n']:>5}{r['accuracy']:>9.3f}{r['accepted']:>9.3f}{r['target']:>7.2f}")
+    e2e = run_e2e(out)
+    print(f"전체 통로: 묶음 {e2e['bundles']}, 명세 생성 {e2e['completed']}, 명세 검사 통과 {e2e['spec_valid']}, "
+          f"자기 대조 {e2e['verify_ok_sheets']}/{e2e['verify_sheets']}, 위치 오차 최대 D0 {e2e['pos_err_max_d0']} mm "
+          f"D1 {e2e['pos_err_max_d1']} mm, 누락 인스턴스 {e2e['pos_missing']}, {e2e['seconds']} s")
+    met = sum(1 for r in single["table"] if r["met"])
+    print(f"목표 달성 자리 {met}/{len(single['table'])}")
+    rep = {"single": single, "e2e": e2e, "targets": TARGETS, "met": met}
+    if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"보고 → {args.report}")
+    ok = (met == len(single["table"]) and e2e["completed"] == e2e["bundles"] > 0
+          and e2e["pos_err_max_d0"] is not None and e2e["pos_err_max_d0"] <= 5.0)
+    return 0 if ok else 1
+
+
+def cmd_pipeline(args) -> int:
+    """도면 묶음(DXF 폴더) → 판단 자리 → 설비 명세 JSON + glb + 호출 기록 + 사람 확인 큐 + 보고."""
+    import logging
+    from .geom.build import Assembly
+    from .pipeline.run import Pipeline, default_runner
+    from .sites.policy import dump_calls
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    src = Path(args.path)
+    files = sorted(p for p in src.iterdir() if p.suffix.lower() == ".dxf") if src.is_dir() else [src]
+    if not files:
+        print(f"[FAIL] DXF 없음: {src}")
+        return 1
+    fixture = None
+    if args.fixture:
+        lab = json.loads(Path(args.fixture).read_text(encoding="utf-8"))
+        fixture = {(s, sc): v for s in args.fixture_sites.split(",") for sc, v in lab["sites"].get(s, {}).items()}
+    res = Pipeline(default_runner(fixture)).run(files)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    summ = res.summary()
+    (out / "report.json").write_text(json.dumps({"summary": summ, "verify": res.verify,
+                                                 "issues": [i.model_dump() for i in res.issues]},
+                                                ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "calls.jsonl").write_text(dump_calls(res.runner.log.calls), encoding="utf-8")
+    (out / "human_queue.json").write_text(json.dumps(
+        [{"key": k, "site": v.site_id, "scope": v.scope_id} for k, v in res.runner.queue.items.items()],
+        ensure_ascii=False, indent=1), encoding="utf-8")
+    if res.spec is not None:
+        (out / "spec.json").write_text(res.spec.model_dump_json(indent=1), encoding="utf-8")
+        try:
+            Assembly(res.spec, None).export_glb(out / "model.glb")
+        except Exception as e:  # noqa: BLE001
+            summ["error"] = summ["error"] or f"glb: {type(e).__name__}: {e}"
+    print(f"[{'OK' if summ['error'] is None else 'FAIL'}] {summ['equipment']} 도면 {len(summ['sheets'])}, "
+          f"유닛 {summ['units']}, 자리 호출 {summ['site_calls']} (채택 {summ['accepted']}, 임시값 {summ['provisional']}), "
+          f"사람 확인 {summ['human_queue']}, 자기 대조 {summ['verify_ok']}/{summ['verify_sheets']} → {out}")
+    if summ["error"]:
+        print(f"    {summ['error']}")
+    return 0 if summ["error"] is None and res.spec is not None else 1
 
 
 def cmd_parse(args) -> int:
@@ -186,15 +255,22 @@ def main(argv=None) -> int:
     sc.set_defaults(fn=cmd_schema)
     st = sub.add_parser("selftest", help="설치 확인")
     st.set_defaults(fn=cmd_selftest)
-    mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)")
-    mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify"])
+    mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)"
+                                     "·판단 자리 채점(eval-sites)")
+    mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites"])
     mk.add_argument("--inject", default="all", help="eval-verify 오류 주입: all | none | 종류 1개")
-    mk.add_argument("--report", help="eval-verify 보고 JSON 경로")
+    mk.add_argument("--report", help="eval-verify·eval-sites 보고 JSON 경로")
     mk.add_argument("--kind", default="all", choices=["all", "m1", "m2"])
     mk.add_argument("--difficulty", default="all", choices=["all", "d0", "d1"])
     mk.add_argument("--seeds", default="0-9")
     mk.add_argument("--out", default=str(ROOT / "mock" / "out"))
     mk.set_defaults(fn=cmd_mock)
+    pl = sub.add_parser("pipeline", help="DXF 폴더(설비 1대) → 설비 명세·glb·호출 기록·사람 확인 큐")
+    pl.add_argument("path", help="설비 1대의 DXF 폴더")
+    pl.add_argument("--out", required=True, help="출력 폴더")
+    pl.add_argument("--fixture", help="정답 레이블 JSON(mock labels.json). LLM 자리를 정답으로 채울 때만")
+    pl.add_argument("--fixture-sites", default="S08,S20", help="fixture로 채울 자리 (쉼표)")
+    pl.set_defaults(fn=cmd_pipeline)
     pa = sub.add_parser("parse", help="DXF → DrawingIR JSON (파일 또는 폴더)")
     pa.add_argument("path")
     pa.add_argument("--out", help="IR JSON·PNG 출력 폴더")

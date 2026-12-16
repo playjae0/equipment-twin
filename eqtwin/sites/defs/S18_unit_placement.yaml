@@ -14,7 +14,7 @@ resolvers:
 - rule
 accept_threshold: 0.9
 validator: null
-scorer: eqtwin.score.site_scorers:position
+scorer: eqtwin.score.site_scorers:position_tol(5.0)
 prompt: null
 human_required: false
 aliases: []
