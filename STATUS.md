@@ -35,7 +35,7 @@ R2 중 수정: 같은 프로세스 안에서 2회 생성 비교는 일치했으�
 | 기준 항목 | 목표 | 측정값 | 측정 조건 | 근거 파일 | 판정 |
 |---|---|---|---|---|---|
 | 재생성 해시 일치 | 100% | 40/40 (생성 PYTHONHASHSEED=3, 검사 =7, 다른 프로세스) | `python run.py mock gen` → `mock check`, Python 3.11 Linux | mock/build.py `regen_matches_disk` | 충족 |
-| 재생성 해시 일치 (OS·버전 간) | 100% | 40/40 golden 일치는 CI 6조합에서 측정 | ubuntu·windows × 3.10·3.11·3.12 | tests/data/r2_golden.json, tests/test_r2_mock.py | CI 결과로 확정 |
+| 재생성 해시 일치 (OS·버전 간) | 100% | 40/40 × 6조합 (CI f00eb4e 6/6 통과) | ubuntu·windows × 3.10·3.11·3.12 | tests/data/r2_golden.json, tests/test_r2_mock.py | 충족 |
 | ezdxf audit 오류 | 0 | 0 (40묶음, 도면 100장) | `doc.audit()` | mock/build.py `check_bundle` | 충족 |
 | 정답 명세 검사기 통과 | 100% | 40/40 (구조 검사 오류 0, 레이블 3,740건 전부 출력 계약 통과, 레이블이 가리키는 엔티티 전부 존재) | `python run.py mock check` | mock/build.py | 충족 |
 | 종류별 seed 10개 | M1·M2 각 10 | M1 20묶음, M2 20묶음 (D0·D1 각 10) | seed 0~9 | - | 충족 |
