@@ -98,6 +98,8 @@ def cmd_mock(args) -> int:
         return _eval_llm(out, args)
     if args.action == "eval-diag":
         return _eval_diag(out, args)
+    if args.action == "eval-ui":
+        return _eval_ui(out, args)
     if args.action == "gen":
         n = 0
         for k in kinds:
@@ -269,6 +271,35 @@ def _eval_llm(out: Path, args) -> int:
     return 0 if ok else 1
 
 
+def _eval_ui(out: Path, args) -> int:
+    """R8 작업대 점검: 화면 결과 = CLI 결과, 사람 큐 반영, 화면 조작 시험, 캡처."""
+    import logging
+    from mock import eval_ui as E
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    cfg = load_config(args.config)
+    bundles = [b for b in args.bundles.split(",") if b] if args.bundles else None
+    cap = Path(args.captures) if args.captures else None
+    rep = E.run(cfg, out, bundles, capture_dir=cap, smoke=not args.no_smoke)
+    t = rep["total"]
+    print(f"묶음 {t['bundles']}: 화면=CLI 일치 {t['identical']}/{t['bundles']}, 파일별 불일치 {t['file_mismatch']}")
+    print(f"사람 큐 {t['queue_before']} → {t['queue_after']} (정답으로 답 {t['answered']}, 거절 {t['rejected']}, "
+          f"반영 실패 {t['reflect_bad']}, 답했는데 남음 {t['still_queued']})")
+    print(f"명세 편집 {t['edit_ok']}/{t['bundles']}, 관절 자세 화면=CLI {t['pose_ok']}/{t['pose_checked']} "
+          f"(최대 차 {t['pose_max_abs_diff']:.2e}), {t['seconds']}초")
+    sm = rep["smoke"]
+    if "skipped" in sm:
+        print(f"화면 조작 시험: 건너뜀 ({sm['skipped']})")
+    for k, c in rep["checklist"].items():
+        print(f"  {k} [{'OK' if c['ok'] else ('-' if c['ok'] is None else 'FAIL')}] {c['item']}")
+    for k, v in rep["criteria"].items():
+        print(f"  [{'OK' if v else 'FAIL'}] {k}")
+    if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
+        print(f"보고 → {args.report}")
+    return 0 if all(rep["criteria"].values()) else 1
+
+
 def _eval_diag(out: Path, args) -> int:
     """R7 진단 루프 측정: 오류 7종 × M1·M2 × seed 5, 구성별(규칙·oracle·오류 주입 mock)."""
     import logging
@@ -302,57 +333,34 @@ def _eval_diag(out: Path, args) -> int:
 
 
 def cmd_pipeline(args) -> int:
-    """도면 묶음(DXF 폴더) → 판단 자리 → 설비 명세 JSON + glb + 호출 기록 + 사람 확인 큐 + 보고."""
-    import logging
-    from .geom.build import Assembly
-    from .pipeline.run import Pipeline, default_runner
-    from .sites.policy import dump_calls
-    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    """도면 묶음(DXF 폴더) → 판단 자리 → 설비 명세 JSON + glb + 호출 기록 + 사람 확인 큐 + 보고.
+
+    --answers(사람 답)·--edits(사람 명세 수정)는 작업대 화면이 저장한 파일과 같은 형식이다.
+    """
+    from .pipeline.session import RunOptions, load_json_file, run_bundle, write_outputs
     src = Path(args.path)
-    files = sorted(p for p in src.iterdir() if p.suffix.lower() == ".dxf") if src.is_dir() else [src]
-    if not files:
-        print(f"[FAIL] DXF 없음: {src}")
-        return 1
-    fixture = None
-    lab = json.loads(Path(args.fixture).read_text(encoding="utf-8")) if args.fixture else None
-    if lab is not None and args.fixture_sites:
-        fixture = {(s, sc): v for s in args.fixture_sites.split(",") for sc, v in lab["sites"].get(s, {}).items()}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     cfg = load_config(args.config)
+    opts = RunOptions(llm=args.llm, replay=args.replay, fixture=args.fixture, fixture_sites=args.fixture_sites,
+                      diag=True if args.diag else None, max_iter=args.max_iter)
     try:
-        resolver = _llm_resolver(cfg, args.llm, out, args.replay, lab)
+        ses = run_bundle(src, cfg, opts, answers=load_json_file(args.answers, {}),
+                         edits=load_json_file(args.edits, []), out=out)
+    except FileNotFoundError as e:
+        print(f"[FAIL] {e}")
+        return 1
     except Exception as e:  # noqa: BLE001
         print(f"[FAIL] LLM 설정: {e}")
         return 1
-    dcfg = cfg.get("diag", {}) or {}
-    res = Pipeline(default_runner(fixture, llm=resolver,
-                                  rule_fallback=bool(cfg["llm"].get("rule_fallback", False))),
-                   diag=bool(args.diag or dcfg.get("enabled", False)),
-                   max_iter=int(args.max_iter or dcfg.get("max_iter", 5))).run(files)
-    if resolver is not None:
-        (out / "llm").mkdir(exist_ok=True)
-        (out / "llm" / "trace.json").write_text(json.dumps(resolver.trace, ensure_ascii=False, indent=1),
-                                                encoding="utf-8")
-    summ = res.summary()
-    if res.diag is not None:
-        (out / "diag.json").write_text(json.dumps(res.diag, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
-    (out / "report.json").write_text(json.dumps({"summary": summ, "verify": res.verify,
-                                                 "issues": [i.model_dump() for i in res.issues]},
-                                                ensure_ascii=False, indent=1), encoding="utf-8")
-    (out / "calls.jsonl").write_text(dump_calls(res.runner.log.calls), encoding="utf-8")
-    (out / "human_queue.json").write_text(json.dumps(
-        [{"key": k, "site": v.site_id, "scope": v.scope_id} for k, v in res.runner.queue.items.items()],
-        ensure_ascii=False, indent=1), encoding="utf-8")
-    if res.spec is not None:
-        (out / "spec.json").write_text(res.spec.model_dump_json(indent=1), encoding="utf-8")
-        try:
-            Assembly(res.spec, None).export_glb(out / "model.glb")
-        except Exception as e:  # noqa: BLE001
-            summ["error"] = summ["error"] or f"glb: {type(e).__name__}: {e}"
+    res = ses.result
+    summ = write_outputs(ses, out)
     print(f"[{'OK' if summ['error'] is None else 'FAIL'}] {summ['equipment']} 도면 {len(summ['sheets'])}, "
           f"유닛 {summ['units']}, 자리 호출 {summ['site_calls']} (채택 {summ['accepted']}, 임시값 {summ['provisional']}), "
           f"사람 확인 {summ['human_queue']}, 자기 대조 {summ['verify_ok']}/{summ['verify_sheets']} → {out}")
+    if ses.answers or ses.edits:
+        print(f"    사람 답 {len(ses.answers)}건, 사람 명세 수정 {len(ses.edits)}건"
+              + (f" (적용 실패: {res.edit_error})" if res.edit_error else ""))
     if summ.get("diag"):
         d = summ["diag"]
         print(f"    진단 루프: {d['status']} ({d['reason']}), 반복 {d['iterations']}, 결함 {d['initial_defect']} → "
@@ -360,6 +368,23 @@ def cmd_pipeline(args) -> int:
     if summ["error"]:
         print(f"    {summ['error']}")
     return 0 if summ["error"] is None and res.spec is not None else 1
+
+
+def cmd_ui(args) -> int:
+    """작업대 화면(localhost). 도면 | 명세 | 3D, 사람 확인 큐, 명세 수정. 결과는 --work 폴더에 CLI와 같은 파일로."""
+    from .pipeline.session import RunOptions
+    from .ui.app import serve
+    cfg = load_config(args.config)
+    ucfg = cfg.get("ui", {}) or {}
+    work = Path(args.work or ucfg.get("work_dir") or (ROOT / cfg.get("run_dir", "runs") / "ui"))
+    start = Path(args.path) if args.path else None
+    fx = args.fixture
+    if fx == "auto" and start is not None:
+        fx = str(start / "labels.json") if (start / "labels.json").exists() else None
+    opts = RunOptions(llm=args.llm, fixture=fx, diag=True if args.diag else None)
+    serve(cfg, work, args.host or ucfg.get("host", "127.0.0.1"), int(args.port or ucfg.get("port", 8000)),
+          start, opts, open_browser=not args.no_browser)
+    return 0
 
 
 def cmd_parse(args) -> int:
@@ -436,9 +461,11 @@ def main(argv=None) -> int:
     mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)"
                                      "·판단 자리 채점(eval-sites)")
     mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites", "eval-llm",
-                                           "eval-diag"])
+                                           "eval-diag", "eval-ui"])
     mk.add_argument("--configs", help="eval-diag 구성 (쉼표: rule,rule_oracle,llm_oracle,rule_mock20,llm_mock20,llm_mock50)")
     mk.add_argument("--bundles", help="eval-diag 묶음 이름 (쉼표, 기본 m1·m2 d0 s000~004)")
+    mk.add_argument("--captures", help="eval-ui 캡처 PNG 폴더")
+    mk.add_argument("--no-smoke", action="store_true", help="eval-ui: node 화면 조작 시험 생략")
     mk.add_argument("--paths", action="store_true", help="eval-diag: 주체별(rule·llm·human) 전체 통로도 측정 (G2)")
     mk.add_argument("--error-rate", type=float, default=0.2, help="eval-llm MockClient 오류 비율")
     mk.add_argument("--seed", type=int, default=0, help="eval-llm MockClient 시드")
@@ -459,6 +486,8 @@ def main(argv=None) -> int:
     pl.add_argument("--replay", help="--llm replay일 때 기록 파일 (llm/calls.jsonl)")
     pl.add_argument("--diag", action="store_true", help="자기 대조 불통 시 진단 루프(S22~S24) 실행 → diag.json")
     pl.add_argument("--max-iter", type=int, default=None, help="진단 루프 반복 상한 (기본 설정 diag.max_iter)")
+    pl.add_argument("--answers", help="사람 답 JSON (작업대가 저장한 human_answers.json)")
+    pl.add_argument("--edits", help="사람 명세 수정 패치 JSON (작업대가 저장한 edits.json)")
     pl.set_defaults(fn=cmd_pipeline)
     lm = sub.add_parser("llm", help="LLM 연결 확인(ping)·프롬프트 파일 확인(prompts)·프롬프트 보기(show)")
     lm.add_argument("action", choices=["ping", "prompts", "show"])
@@ -471,6 +500,17 @@ def main(argv=None) -> int:
     pa.add_argument("--out", help="IR JSON·PNG 출력 폴더")
     pa.add_argument("--png", action="store_true", help="IR을 PNG로도 출력")
     pa.set_defaults(fn=cmd_parse)
+    ui = sub.add_parser("ui", help="작업대 화면 (localhost): 도면 | 명세 | 3D, 사람 확인 큐, 명세 수정")
+    ui.add_argument("path", nargs="?", help="시작할 때 열 설비 DXF 폴더 (없으면 화면에서 고름)")
+    ui.add_argument("--work", help="작업 폴더 (기본 <run_dir>/ui). 설비마다 하위 폴더에 CLI와 같은 파일 저장")
+    ui.add_argument("--host", help="기본 설정 ui.host (127.0.0.1)")
+    ui.add_argument("--port", type=int, help="기본 설정 ui.port (8000)")
+    ui.add_argument("--llm", choices=["none", "mock", "openai", "rawhttp"], help="기본: 설정 llm.client")
+    ui.add_argument("--fixture", help="정답 레이블 JSON 또는 auto(폴더의 labels.json, mock 전용)")
+    ui.add_argument("--diag", action="store_true", help="자기 대조 불통 시 진단 루프")
+    ui.add_argument("--no-browser", action="store_true", help="브라우저를 자동으로 열지 않음")
+    ui.set_defaults(fn=cmd_ui)
+
     bd = sub.add_parser("build", help="설비 명세 JSON → glb + 관절 표")
     bd.add_argument("spec")
     bd.add_argument("--out", required=True, help="glb 경로")

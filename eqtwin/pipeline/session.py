@@ -1,0 +1,126 @@
+"""설비 1대 실행 묶음: CLI `pipeline`과 작업대 화면(`ui`)이 같은 함수를 지난다.
+
+입력 = DXF 폴더 + 실행 선택(RunOptions) + 사람 답(answers) + 사람 명세 수정(edits).
+같은 입력이면 같은 명세·glb·대조 결과가 나온다(작업대 결과 = CLI 결과의 근거, D-059).
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from .run import Pipeline, PipelineResult, default_runner
+
+ANSWERS_FILE = "human_answers.json"
+EDITS_FILE = "edits.json"
+
+
+@dataclass
+class RunOptions:
+    llm: Optional[str] = None            # None → 설정 llm.client
+    replay: Optional[str] = None         # llm=replay일 때 기록 파일
+    fixture: Optional[str] = None        # 정답 레이블 JSON(mock labels.json)
+    fixture_sites: str = "S08,S20"
+    diag: Optional[bool] = None          # None → 설정 diag.enabled
+    max_iter: Optional[int] = None       # None → 설정 diag.max_iter
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Session:
+    """실행 1회의 결과와, 명세만 다시 계산할 때 쓰는 통로 객체."""
+    src: Path
+    files: List[Path]
+    options: RunOptions
+    pipeline: Pipeline
+    result: PipelineResult
+    resolver: object = None
+    answers: Dict[str, dict] = field(default_factory=dict)
+    edits: List[dict] = field(default_factory=list)
+
+
+def dxf_files(src: Path) -> List[Path]:
+    src = Path(src)
+    if src.is_dir():
+        return sorted(p for p in src.iterdir() if p.suffix.lower() == ".dxf")
+    return [src] if src.suffix.lower() == ".dxf" else []
+
+
+def load_json_file(path: Optional[Path], default):
+    if path is None or not Path(path).exists():
+        return default
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def run_bundle(src: Path, cfg: dict, opts: RunOptions, answers: Optional[Dict[str, dict]] = None,
+               edits: Optional[Sequence[dict]] = None, out: Optional[Path] = None) -> Session:
+    """DXF 폴더 → 자리 실행(사람 답 반영) → 명세(사람 수정 반영) → 자기 대조 → (설정 시) 진단 루프."""
+    import logging
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    from ..cli import _llm_resolver
+    files = dxf_files(src)
+    if not files:
+        raise FileNotFoundError(f"DXF 없음: {src}")
+    lab = load_json_file(Path(opts.fixture), None) if opts.fixture else None
+    fixture = None
+    if lab is not None and opts.fixture_sites:
+        fixture = {(s, sc): v for s in opts.fixture_sites.split(",") if s
+                   for sc, v in lab["sites"].get(s, {}).items()}
+    resolver = _llm_resolver(cfg, opts.llm, out, opts.replay, lab)
+    dcfg = cfg.get("diag", {}) or {}
+    runner = default_runner(fixture, llm=resolver, rule_fallback=bool(cfg["llm"].get("rule_fallback", False)))
+    for s, kinds in ((cfg.get("sites") or {}).get("resolver_override") or {}).items():
+        runner.overrides[s] = list(kinds)
+    answers = dict(answers or {})
+    runner.queue.answers.update(answers)
+    pipe = Pipeline(runner, diag=bool(dcfg.get("enabled", False)) if opts.diag is None else bool(opts.diag),
+                    max_iter=int(opts.max_iter or dcfg.get("max_iter", 5)))
+    edits = list(edits or [])
+    res = pipe.run(files, edits=edits)
+    return Session(Path(src), files, opts, pipe, res, resolver, answers, edits)
+
+
+def write_outputs(ses: Session, out: Path) -> dict:
+    """CLI `pipeline`과 같은 파일을 쓴다. 사람 답·수정이 있으면 human_answers.json·edits.json도."""
+    from ..geom.build import Assembly
+    from ..sites.policy import dump_calls
+    res = ses.result
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    if ses.resolver is not None:
+        (out / "llm").mkdir(exist_ok=True)
+        (out / "llm" / "trace.json").write_text(json.dumps(ses.resolver.trace, ensure_ascii=False, indent=1),
+                                                encoding="utf-8")
+    summ = res.summary()
+    diag_p = out / "diag.json"
+    if res.diag is not None:
+        diag_p.write_text(json.dumps(res.diag, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
+    elif diag_p.exists():
+        diag_p.unlink()
+    (out / "report.json").write_text(json.dumps({"summary": summ, "verify": res.verify,
+                                                 "issues": [i.model_dump() for i in res.issues]},
+                                                ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "calls.jsonl").write_text(dump_calls(res.runner.log.calls), encoding="utf-8")
+    (out / "human_queue.json").write_text(json.dumps(
+        [{"key": k, "site": v.site_id, "scope": v.scope_id} for k, v in res.runner.queue.items.items()],
+        ensure_ascii=False, indent=1), encoding="utf-8")
+    for name, data in ((ANSWERS_FILE, ses.answers), (EDITS_FILE, ses.edits)):
+        p = out / name
+        if data:
+            p.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        elif p.exists():
+            p.unlink()
+    if res.spec is not None:
+        (out / "spec.json").write_text(res.spec.model_dump_json(indent=1), encoding="utf-8")
+        try:
+            Assembly(res.spec, None).export_glb(out / "model.glb")
+        except Exception as e:  # noqa: BLE001
+            summ["error"] = summ["error"] or f"glb: {type(e).__name__}: {e}"
+    return summ
+
+
+def queue_keys(res: PipelineResult) -> List[Tuple[str, str]]:
+    return [(v.site_id, v.scope_id) for v in res.runner.queue.items.values()]

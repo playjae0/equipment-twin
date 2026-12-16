@@ -1,0 +1,494 @@
+// eqtwin 작업대 화면 로직. 서버(eqtwin/ui/app.py)의 /api/* 를 부른다.
+// 모든 계산(명세 검사, 자기 대조, 3D 행렬)은 서버가 CLI와 같은 코드로 한다(D-059). 화면은 그리기와 입력만.
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const S = {
+  state: null, sheets: [], sheet: null, sheetData: {}, spec: null, queue: [], model: null,
+  unit: null, qkey: null, viewer: null, vb: null, q: {},
+};
+
+// ---- 공통 --------------------------------------------------------------------------
+async function api(method, path, body) {
+  const opt = { method, headers: {} };
+  if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  let data = null;
+  try { data = await r.json(); } catch (e) { data = null; }
+  if (!r.ok) {
+    const msg = (data && (data.error || data.detail)) || `${r.status} ${r.statusText}`;
+    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+  return data;
+}
+function status(msg, err) { const f = $("status"); f.textContent = msg || ""; f.className = err ? "err" : ""; }
+function el(tag, attrs, text) {
+  const e = document.createElement(tag);
+  for (const k in attrs || {}) {
+    if (k === "class") e.className = attrs[k]; else if (k.startsWith("on")) e[k] = attrs[k]; else e.setAttribute(k, attrs[k]);
+  }
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function svgEl(tag, attrs) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs || {}) e.setAttribute(k, attrs[k]);
+  return e;
+}
+async function guard(label, fn) {
+  status(label + " …");
+  try { await fn(); status(label + " 완료"); } catch (e) { status(label + " 실패: " + e.message, true); }
+}
+
+// ---- 폴더·실행 -------------------------------------------------------------------------
+async function loadFolders() {
+  const d = await api("GET", "/api/folders");
+  const sel = $("folderSel");
+  sel.innerHTML = "";
+  sel.appendChild(el("option", { value: "" }, `폴더 목록 (${d.root})`));
+  for (const f of d.folders) sel.appendChild(el("option", { value: f.path }, `${f.name} · DXF ${f.dxf}${f.labels ? " · 정답" : ""}`));
+  sel.onchange = () => { if (sel.value) $("folderPath").value = sel.value; };
+}
+
+async function openFolder() {
+  const path = $("folderPath").value.trim();
+  if (!path) { status("설비 폴더 경로가 비었습니다", true); return; }
+  await guard("열기·실행", async () => {
+    S.state = await api("POST", "/api/open", {
+      path, llm: $("optLlm").value || null, fixture: $("optFixture").checked ? "auto" : null,
+      diag: $("optDiag").checked, resume: $("optResume").checked,
+    });
+    S.sheetData = {}; S.unit = null; S.qkey = null; S.q = {};
+    await refreshAll(true);
+  });
+}
+
+async function rerun() {
+  await guard("다시 실행", async () => {
+    S.state = await api("POST", "/api/rerun");
+    S.sheetData = {}; S.q = {};
+    await refreshAll(false);
+  });
+}
+
+async function refreshAll(newSheets) {
+  if (!S.state || !S.state.opened) return;
+  renderSummary();
+  S.sheets = await api("GET", "/api/sheets");
+  if (newSheets || !S.sheets.find((s) => s.stem === S.sheet)) S.sheet = S.sheets.length ? S.sheets[0].stem : null;
+  renderSheetTabs();
+  await Promise.all([loadSheet(), refreshSpec(), refreshQueue(), refreshModel()]);
+  highlight();
+}
+
+function renderSummary() {
+  const st = S.state, s = st.summary || {};
+  const parts = [
+    `설비 ${st.src}`, `유닛 ${s.units ?? "-"}`, `자리 호출 ${s.site_calls ?? "-"} (채택 ${s.accepted ?? "-"})`,
+    `사람 확인 대기 ${s.human_queue ?? "-"}`, `자기 대조 ${s.verify_ok ?? "-"}/${s.verify_sheets ?? "-"} (최소 IoU ${s.min_view_iou ?? "-"})`, `남은 문제 ${s.open_issues ?? "-"}`,
+    `사람 답 ${st.answers} · 명세 수정 ${st.edits}`,
+  ];
+  if (s.diag) parts.push(`진단 ${s.diag.status} (${s.diag.iterations}회)`);
+  if (st.edit_error) parts.push(`수정 적용 실패: ${st.edit_error}`);
+  $("summary").textContent = parts.join("  |  ");
+  const files = $("files");
+  files.innerHTML = "";
+  for (const n of st.files || []) {
+    if (/\.(json|jsonl|glb)$/.test(n)) files.appendChild(el("a", { href: "/api/file/" + encodeURIComponent(n), download: n }, n));
+  }
+}
+
+// ---- 도면(SVG) ----------------------------------------------------------------------
+function renderSheetTabs() {
+  const t = $("sheetTabs");
+  t.innerHTML = "";
+  for (const s of S.sheets) {
+    t.appendChild(el("button", {
+      class: "sheet" + (s.stem === S.sheet ? " on" : ""), title: `${s.type} · 유닛 ${s.units}`,
+      onclick: async () => { S.sheet = s.stem; renderSheetTabs(); await loadSheet(); highlight(); },
+    }, s.stem));
+  }
+}
+
+async function loadSheet() {
+  if (!S.sheet) { $("svg").innerHTML = ""; return; }
+  if (!S.sheetData[S.sheet]) S.sheetData[S.sheet] = await api("GET", "/api/sheet/" + encodeURIComponent(S.sheet));
+  drawSheet(S.sheetData[S.sheet]);
+}
+
+function drawSheet(d) {
+  const svg = $("svg");
+  svg.innerHTML = "";
+  const [x0, y0, x1, y1] = d.extents;
+  const g = svgEl("g", { transform: `scale(1,-1)` }); // DXF는 y가 위, SVG는 아래
+  svg.appendChild(g);
+  for (const v of d.views) {
+    if (!v.bbox) continue;
+    const [a, b, c, e] = v.bbox;
+    g.appendChild(svgEl("rect", { class: "vb", x: a, y: b, width: c - a, height: e - b }));
+  }
+  for (const u of d.units) {
+    for (const bb of u.bboxes) {
+      const r = svgEl("rect", { class: "ubox", x: bb[0], y: bb[1], width: bb[2] - bb[0], height: bb[3] - bb[1] });
+      r.dataset.unit = u.unit; r.dataset.key = u.key;
+      g.appendChild(r);
+    }
+  }
+  for (const e of d.entities) {
+    for (const p of e.p) {
+      const pts = [];
+      for (let i = 0; i < p.length; i += 2) pts.push(p[i] + "," + p[i + 1]);
+      const pl = svgEl("polyline", { points: pts.join(" "), class: e.u ? "u" : "" });
+      if (e.u) pl.dataset.unit = e.u.split("@")[0];
+      pl.dataset.id = e.id;
+      g.appendChild(pl);
+    }
+  }
+  for (const dm of d.dims) {
+    const pts = dm.p.map((p) => p[0] + "," + p[1]).join(" ");
+    g.appendChild(svgEl("polyline", { points: pts, class: "dim" }));
+  }
+  const gt = svgEl("g", {}); // 글자는 뒤집지 않은 좌표계에서 그린다
+  svg.appendChild(gt);
+  for (const t of d.texts) {
+    const tx = svgEl("text", { x: t.x, y: -t.y, "font-size": t.h, class: "dimt",
+      transform: t.r ? `rotate(${-t.r} ${t.x} ${-t.y})` : "" });
+    tx.textContent = t.t;
+    gt.appendChild(tx);
+  }
+  for (const dm of d.dims) {
+    if (!dm.t || !dm.p.length) continue;
+    const p = dm.p[dm.p.length - 1];
+    const tx = svgEl("text", { x: p[0], y: -p[1], "font-size": Math.max((x1 - x0) / 150, 2), class: "dimt" });
+    tx.textContent = dm.t;
+    gt.appendChild(tx);
+  }
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.03;
+  S.vbHome = [x0 - pad, -y1 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad];
+  setViewBox(S.vbHome.slice());
+}
+
+function setViewBox(vb) { S.vb = vb; $("svg").setAttribute("viewBox", vb.join(" ")); }
+
+function svgPoint(evt) {
+  const r = $("svg").getBoundingClientRect(), vb = S.vb;
+  const k = Math.max(vb[2] / r.width, vb[3] / r.height);
+  const ox = vb[0] + (vb[2] - r.width * k) / 2, oy = vb[1] + (vb[3] - r.height * k) / 2;
+  return { x: ox + (evt.clientX - r.left) * k, y: oy + (evt.clientY - r.top) * k, k };
+}
+
+function bindSvg() {
+  const svg = $("svg");
+  let drag = null;
+  svg.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (!S.vb) return;
+    const p = svgPoint(e), f = e.deltaY > 0 ? 1.15 : 1 / 1.15, vb = S.vb;
+    setViewBox([p.x - (p.x - vb[0]) * f, p.y - (p.y - vb[1]) * f, vb[2] * f, vb[3] * f]);
+  }, { passive: false });
+  svg.addEventListener("mousedown", (e) => { drag = { x: e.clientX, y: e.clientY, moved: false }; });
+  window.addEventListener("mousemove", (e) => {
+    if (!drag || !S.vb) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
+    if (!drag.moved) return;
+    const k = svgPoint(e).k;
+    setViewBox([S.vb[0] - dx * k, S.vb[1] - dy * k, S.vb[2], S.vb[3]]);
+    drag.x = e.clientX; drag.y = e.clientY;
+  });
+  window.addEventListener("mouseup", (e) => {
+    if (drag && !drag.moved && e.target.closest && e.target.closest("#svg")) pickSheet(e);
+    drag = null;
+  });
+}
+
+// 클릭 위치를 품는 유닛 상자 중 가장 작은 것을 고른다
+function pickSheet(e) {
+  const d = S.sheetData[S.sheet];
+  if (!d) return;
+  const p = svgPoint(e), x = p.x, y = -p.y;
+  let best = null, area = Infinity;
+  for (const u of d.units) for (const bb of u.bboxes) {
+    if (x >= bb[0] && x <= bb[2] && y >= bb[1] && y <= bb[3]) {
+      const a = (bb[2] - bb[0]) * (bb[3] - bb[1]);
+      if (a < area) { area = a; best = u.unit; }
+    }
+  }
+  selectUnit(best);
+}
+
+// ---- 명세(유닛 목록·편집) ---------------------------------------------------------------
+async function refreshSpec() {
+  S.spec = await api("GET", "/api/spec");
+  renderUnits();
+  renderIssues();
+  if (S.unit) await showUnit(S.unit);
+}
+
+function badge(cls, text, title) { return el("span", { class: "badge " + cls, title: title || "" }, text); }
+
+function renderUnits() {
+  const box = $("unitList");
+  box.innerHTML = "";
+  for (const u of S.spec.units) {
+    const row = el("div", { class: "row" + (u.id === S.unit ? " on" : ""), onclick: () => selectUnit(u.id) });
+    row.dataset.unit = u.id;
+    row.style.paddingLeft = (4 + u.depth * 14) + "px";
+    row.appendChild(el("span", {}, `${u.id} ${u.name || "(이름 없음)"} · ${u.class}`));
+    if (u.joint && u.joint !== "fixed") row.appendChild(badge("b-j", u.joint, "관절"));
+    if (u.queued.length) row.appendChild(badge("b-q", "확인 " + u.queued.join(","), "사람 확인 대기 자리"));
+    if (u.flags.length) row.appendChild(badge("b-f", "대조 " + u.flags.length, u.flags.join("\n")));
+    if (u.human.length) row.appendChild(badge("b-h", "수정 " + u.human.join(","), "사람이 고친 필드"));
+    box.appendChild(row);
+  }
+}
+
+async function showUnit(uid) {
+  const d = await api("GET", "/api/unit/" + encodeURIComponent(uid));
+  $("unitTitle").textContent = uid;
+  $("unitJson").value = JSON.stringify(d.fields, null, 2);
+  const prov = Object.entries(d.provenance || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
+  $("unitProv").textContent = prov ? "출처 " + prov : "";
+}
+
+async function applyEdit() {
+  if (!S.unit) { status("유닛을 먼저 고르세요", true); return; }
+  let value;
+  try { value = JSON.parse($("unitJson").value); } catch (e) { setMsg("unitMsg", "JSON 형식 오류: " + e.message, true); return; }
+  await guard("수정 적용", async () => {
+    try {
+      const r = await api("POST", "/api/edit", { unit: S.unit, value });
+      S.state = r;
+      setMsg("unitMsg", r.ops.length ? `적용 ${r.ops.length}건: ` + r.ops.map((o) => o.path).join(", ") : "바뀐 필드 없음");
+      await afterChange();
+    } catch (e) { setMsg("unitMsg", e.message, true); throw e; }
+  });
+}
+
+async function undoEdit() {
+  await guard("수정 되돌리기", async () => {
+    S.state = await api("POST", "/api/edit/undo");
+    setMsg("unitMsg", "마지막 수정을 되돌렸습니다");
+    await afterChange();
+  });
+}
+
+async function afterChange() {
+  renderSummary();
+  await Promise.all([refreshSpec(), refreshModel()]);
+  highlight();
+}
+
+function setMsg(id, text, err) { const m = $(id); m.textContent = text; m.className = "msg " + (err ? "err" : "ok"); }
+
+// ---- 사람 확인 큐 -----------------------------------------------------------------------
+async function refreshQueue() {
+  S.queue = await api("GET", "/api/queue");
+  const open = S.queue.filter((q) => !q.applied);
+  $("qCount").textContent = `(${open.filter((q) => !q.answered).length}/${open.length})`;
+  const box = $("queueList");
+  box.innerHTML = "";
+  for (const q of S.queue) {
+    const row = el("div", { class: "row" + (q.key === S.qkey ? " on" : ""), onclick: () => showQueue(q.key) });
+    row.appendChild(el("span", {}, `${q.site} ${q.site_name} · ${q.scope}`));
+    if (q.applied) row.appendChild(badge("b-h", "반영됨"));
+    else if (q.answered) row.appendChild(badge("b-h", "답 있음(다시 실행 필요)"));
+    else row.appendChild(badge("b-q", "대기"));
+    box.appendChild(row);
+  }
+  if (S.qkey && !S.queue.find((q) => q.key === S.qkey)) S.qkey = null;
+  if (S.qkey) showQueue(S.qkey);
+}
+
+function showQueue(key) {
+  S.qkey = key;
+  const q = S.queue.find((x) => x.key === key);
+  if (!q) return;
+  for (const r of $("queueList").children) r.classList.toggle("on", r.firstChild.textContent.endsWith(q.scope) && r.firstChild.textContent.startsWith(q.site + " "));
+  $("qTitle").textContent = `${q.site} ${q.site_name} · ${q.scope}`;
+  $("qDesc").textContent = (q.description || "") + (q.provisional && !q.answered ? "  (아래 값은 앞 단계의 잠정 출력)" : "");
+  $("qJson").value = JSON.stringify(q.template, null, 2);
+  $("qCtx").textContent = q.context_preview || "";
+  $("qSchema").textContent = q.schema ? JSON.stringify(q.schema, null, 2) : "";
+  setMsg("qMsg", q.applied ? "다시 실행에서 반영되었습니다" : q.answered ? "저장된 답이 있습니다. [다시 실행]으로 반영하세요" : "");
+  if (q.unit) selectUnit(q.unit, true);
+  else if (q.sheet && q.sheet !== S.sheet && S.sheets.find((s) => s.stem === q.sheet)) {
+    S.sheet = q.sheet; renderSheetTabs(); loadSheet().then(highlight);
+  }
+}
+
+async function saveAnswer() {
+  const q = S.queue.find((x) => x.key === S.qkey);
+  if (!q) { status("큐 항목을 먼저 고르세요", true); return; }
+  let output;
+  try { output = JSON.parse($("qJson").value); } catch (e) { setMsg("qMsg", "JSON 형식 오류: " + e.message, true); return; }
+  await guard("답 저장", async () => {
+    const r = await api("POST", "/api/answer", { key: q.key, output });
+    if (!r.ok) { setMsg("qMsg", "검사 불통: " + r.errors.join(" / "), true); throw new Error("검사 불통"); }
+    setMsg("qMsg", `저장했습니다(사람 답 ${r.answers}건). [다시 실행]으로 반영하세요`);
+    S.state.answers = r.answers; renderSummary();
+    await refreshQueue();
+  });
+}
+
+async function clearAnswer() {
+  const q = S.queue.find((x) => x.key === S.qkey);
+  if (!q) return;
+  await guard("답 지우기", async () => {
+    const r = await api("POST", "/api/unanswer", { key: q.key, output: {} });
+    S.state.answers = r.answers; renderSummary();
+    await refreshQueue();
+  });
+}
+
+// ---- 문제·대조 ------------------------------------------------------------------------
+function renderIssues() {
+  const box = $("issueList");
+  box.innerHTML = "";
+  const sp = S.spec;
+  const vs = sp.verify || [];
+  const bad = vs.filter((v) => !v.ok).length;
+  $("iCount").textContent = `(${(sp.issues || []).length}${bad ? ", 대조 불통 " + bad : ""})`;
+  box.appendChild(el("h4", {}, "자기 대조(도면 투영 vs 3D)"));
+  for (const v of vs) {
+    const row = el("div", { class: "row", onclick: () => {
+      if (S.sheets.find((s) => s.stem === v.sheet)) { S.sheet = v.sheet; renderSheetTabs(); loadSheet().then(highlight); }
+    } });
+    row.appendChild(el("span", {}, `${v.sheet} · ${v.ok ? "통과" : "불통"} · 최소 IoU ${v.min_view_iou ?? "-"}${v.error ? " · 오류 " + v.error : ""}`));
+    if ((v.flagged || []).length) row.appendChild(badge("b-f", `${v.flagged.length}건`, v.flagged.map((f) => f.join(" ")).join("\n")));
+    box.appendChild(row);
+  }
+  if (sp.validation) {
+    box.appendChild(el("h4", {}, "명세 검사"));
+    box.appendChild(el("pre", { class: "small" }, JSON.stringify(sp.validation, null, 1)));
+  }
+  box.appendChild(el("h4", {}, "남은 문제(open_issues)"));
+  for (const i of sp.issues || []) {
+    const row = el("div", { class: "row", onclick: () => { if (i.unit) selectUnit(i.unit); } });
+    row.appendChild(el("span", {}, `[${i.site || "-"}] ${i.unit || ""} ${i.message || i.text || JSON.stringify(i)}`));
+    box.appendChild(row);
+  }
+  if (sp.diag) {
+    box.appendChild(el("h4", {}, "진단 루프"));
+    box.appendChild(el("pre", { class: "small" }, JSON.stringify(sp.diag, null, 1).slice(0, 4000)));
+  }
+}
+
+// ---- 3D ----------------------------------------------------------------------------
+async function refreshModel() {
+  if (!S.viewer) return;
+  S.model = await api("GET", "/api/model");
+  S.viewer.setModel(S.model);
+  renderJoints();
+}
+
+function renderJoints() {
+  const box = $("joints");
+  box.innerHTML = "";
+  const js = S.model.joints || [];
+  if (!js.length) { box.appendChild(el("div", { class: "small" }, "움직이는 관절 없음 (S20 운동 축이 정해지면 슬라이더가 나타납니다)")); return; }
+  for (const j of js) {
+    const lo = j.range ? j.range[0] : (j.type === "revolute" ? -180 : -1000);
+    const hi = j.range ? j.range[1] : (j.type === "revolute" ? 180 : 1000);
+    const row = el("div", { class: "row" });
+    const val = el("span", { class: "small" }, String(j.q));
+    const inp = el("input", { type: "range", min: lo, max: hi, step: (hi - lo) / 200, value: j.q });
+    inp.dataset.unit = j.unit;
+    inp.oninput = () => { val.textContent = inp.value; schedulePose(j.unit, parseFloat(inp.value)); };
+    row.appendChild(el("span", { onclick: () => selectUnit(j.unit) }, `${j.unit} ${j.type} [${lo}, ${hi}]`));
+    row.appendChild(inp);
+    row.appendChild(val);
+    box.appendChild(row);
+  }
+}
+
+let poseTimer = null;
+function schedulePose(uid, v) {
+  S.q[uid] = v;
+  if (poseTimer) return;
+  poseTimer = setTimeout(async () => {
+    poseTimer = null;
+    try {
+      const r = await api("POST", "/api/pose", { q: S.q });
+      S.viewer.setInstances(r.instances.map((it) => ({ key: it.key, m: it.m })));
+    } catch (e) { status("관절 이동 실패: " + e.message, true); }
+  }, 40);
+}
+
+async function homePose() {
+  if (!S.model) return;
+  const q = {};
+  for (const j of S.model.joints || []) q[j.unit] = j.home;
+  S.q = q;
+  if (Object.keys(q).length) {
+    const r = await api("POST", "/api/pose", { q });
+    S.viewer.setInstances(r.instances.map((it) => ({ key: it.key, m: it.m })));
+    for (const inp of $("joints").querySelectorAll("input")) { inp.value = q[inp.dataset.unit]; inp.nextSibling.textContent = inp.value; }
+  }
+  S.viewer.resetView();
+}
+
+// ---- 선택·강조(도면·명세·3D 동시) ------------------------------------------------------
+async function selectUnit(uid, keepTab) {
+  S.unit = uid || null;
+  highlight();
+  for (const r of $("unitList").children) r.classList.toggle("on", r.dataset.unit === S.unit);
+  if (S.unit) {
+    if (!keepTab) switchTab("units");
+    try { await showUnit(S.unit); } catch (e) { status(e.message, true); }
+    const sd = S.sheetData[S.sheet];
+    if (sd && !sd.units.find((u) => u.unit === S.unit)) {
+      // 지금 도면에 없는 유닛이면 그 유닛이 있는 도면으로
+      for (const s of S.sheets) {
+        if (!S.sheetData[s.stem]) S.sheetData[s.stem] = await api("GET", "/api/sheet/" + encodeURIComponent(s.stem));
+        if (S.sheetData[s.stem].units.find((u) => u.unit === S.unit)) { S.sheet = s.stem; renderSheetTabs(); drawSheet(S.sheetData[s.stem]); break; }
+      }
+      highlight();
+    }
+  } else {
+    $("unitTitle").textContent = "유닛을 고르세요"; $("unitJson").value = ""; $("unitProv").textContent = "";
+  }
+}
+
+function highlight() {
+  const uid = S.unit;
+  for (const n of $("svg").querySelectorAll("[data-unit]")) n.classList.toggle("hl", !!uid && n.dataset.unit === uid);
+  if (S.viewer) S.viewer.setHighlight(uid ? [uid] : []);
+}
+
+function switchTab(name) {
+  for (const b of document.querySelectorAll(".tab")) b.classList.toggle("on", b.dataset.tab === name);
+  $("tabUnits").classList.toggle("hidden", name !== "units");
+  $("tabQueue").classList.toggle("hidden", name !== "queue");
+  $("tabIssues").classList.toggle("hidden", name !== "issues");
+}
+
+// ---- 시작 ----------------------------------------------------------------------------
+async function init() {
+  for (const b of document.querySelectorAll(".tab")) b.onclick = () => switchTab(b.dataset.tab);
+  $("btnOpen").onclick = openFolder;
+  $("btnRerun").onclick = rerun;
+  $("btnApply").onclick = applyEdit;
+  $("btnUndo").onclick = undoEdit;
+  $("btnAnswer").onclick = saveAnswer;
+  $("btnUnanswer").onclick = clearAnswer;
+  $("btnFit").onclick = () => { if (S.vbHome) setViewBox(S.vbHome.slice()); };
+  $("btnHome").onclick = () => homePose().catch((e) => status(e.message, true));
+  bindSvg();
+  try {
+    S.viewer = new Viewer($("gl"));
+    S.viewer.onPick = (hit) => selectUnit(hit ? hit.unit : null);
+  } catch (e) { status("3D 뷰어를 켤 수 없습니다: " + e.message, true); }
+  try {
+    await loadFolders();
+    S.state = await api("GET", "/api/state");
+    if (S.state.opened) {
+      $("folderPath").value = S.state.src;
+      await refreshAll(true);
+      status("준비됨");
+    } else status("설비 폴더를 고르세요");
+  } catch (e) { status("초기화 실패: " + e.message, true); }
+}
+
+if (typeof window !== "undefined" && !window.__EQTWIN_TEST__) window.addEventListener("DOMContentLoaded", init);
+if (typeof module !== "undefined") module.exports = { S, init, selectUnit, openFolder, rerun, applyEdit, undoEdit, saveAnswer, clearAnswer, homePose, switchTab, highlight, pickSheet };

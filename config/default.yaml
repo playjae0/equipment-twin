@@ -44,8 +44,10 @@ diag:
   max_iter: 5                  # 반복 상한. 넘으면 사람 이관(handoff)
 
 sites:
-  resolver_override: {}        # 예: {S20: [human]}
+  resolver_override: {}        # 자리별 주체 순서 덮어쓰기. 예: {S20: [human]} (R8부터 pipeline·ui 모두 적용)
 
 ui:
   host: 127.0.0.1
   port: 8000
+  drawings_root: ""            # 작업대 폴더 목록의 기준 폴더(설비 1대 = DXF 폴더 1개). 비우면 mock/out
+  work_dir: ""                 # 작업대 산출물 폴더. 비우면 run_dir/ui

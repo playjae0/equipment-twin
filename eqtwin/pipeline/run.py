@@ -42,6 +42,9 @@ class PipelineResult:
     board: C.Board
     runner: SiteRunner
     spec: Optional[EquipmentSpec] = None
+    base_spec: Optional[EquipmentSpec] = None      # 자리 결과로 쓴 명세(사람 수정·진단 루프 전)
+    site_issues: List[OpenIssue] = field(default_factory=list)
+    edit_error: Optional[str] = None
     outcomes: List[SiteOutcome] = field(default_factory=list)
     issues: List[OpenIssue] = field(default_factory=list)
     verify: List[dict] = field(default_factory=list)
@@ -65,6 +68,7 @@ class PipelineResult:
             "min_view_iou": min((v.get("min_view_iou", 0.0) for v in self.verify if not v.get("error")), default=None),
             "diag": None if self.diag is None else {k: self.diag[k] for k in (
                 "status", "reason", "iterations", "initial_defect", "final_defect", "accepted", "rolled_back")},
+            "edit_error": self.edit_error,
             "validation_errors": self.validation, "skipped_sheets": self.skipped, "seconds": round(self.seconds, 2), "error": self.error,
         }
 
@@ -139,7 +143,7 @@ class Pipeline:
         return ren
 
     # ---- 본 흐름 ----------------------------------------------------------------------
-    def run(self, paths: Sequence[Path], fixed: Optional[Dict[str, Dict[str, dict]]] = None) -> PipelineResult:
+    def run(self, paths: Sequence[Path], edits: Optional[Sequence[dict]] = None) -> PipelineResult:
         t0 = time.time()
         sheets, skipped = [], []
         for p in sorted(paths, key=lambda p: Path(p).stem):
@@ -158,18 +162,43 @@ class Pipeline:
         try:
             self._sheet_sites(res)
             self._equipment_sites(res)
-            res.spec = self._write_spec(res)
-            res.validation = [f"{i.code} {i.unit}: {i.message}" for i in validate_spec(res.spec).issues] if res.spec else []
-            if self.do_verify and res.spec is not None:
-                res.verify = self._self_verify(res)
-                if self.do_diag and not all(v.get("ok") for v in res.verify):
-                    self._diagnose(res)
+            res.base_spec = self._write_spec(res)
+            res.site_issues = list(res.issues)
+            self.finish(res, edits)
         except Exception as e:  # 통로는 멈추지 않는다: 오류는 결과에 남긴다
             import traceback
             res.error = f"{type(e).__name__}: {e}"
             res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", message="통로 오류: " + res.error
                                         + " | " + traceback.format_exc(limit=3).splitlines()[-1]))
         res.seconds = time.time() - t0
+        return res
+
+    def finish(self, res: PipelineResult, edits: Optional[Sequence[dict]] = None) -> PipelineResult:
+        """기본 명세 + 사람 수정(edits) → 명세 검사 → 자기 대조 → (설정 시) 진단 루프.
+
+        자리를 다시 돌리지 않으므로 작업대에서 명세를 고칠 때 이 단계만 다시 한다. CLI(--edits)도 같은 함수를 지난다.
+        """
+        from ..diag.patch import PatchError
+        from ..spec.edit import apply_human_edits
+        res.issues = list(res.site_issues)
+        res.diag, res.verify, res.edit_error = None, [], None
+        spec = res.base_spec
+        if spec is not None and edits:
+            try:
+                spec = apply_human_edits(spec, edits)
+                paths = ", ".join(o["path"] for o in list(edits)[:6]) + (" …" if len(edits) > 6 else "")
+                res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", site="human",
+                                            message=f"사람 명세 수정 {len(edits)}건: {paths}"))
+            except PatchError as e:
+                res.edit_error = str(e)
+                res.issues.append(OpenIssue(id=f"I{len(res.issues) + 1:03d}", site="human",
+                                            message=f"사람 명세 수정 적용 실패(수정 전 명세 사용): {e}"))
+        res.spec = spec.model_copy(update={"open_issues": list(res.issues)}) if spec is not None else None
+        res.validation = [f"{i.code} {i.unit}: {i.message}" for i in validate_spec(res.spec).issues] if res.spec else []
+        if self.do_verify and res.spec is not None:
+            res.verify = self._self_verify(res)
+            if self.do_diag and not all(v.get("ok") for v in res.verify):
+                self._diagnose(res)
         return res
 
     def _sheet_sites(self, res: PipelineResult) -> None:
