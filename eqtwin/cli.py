@@ -5,6 +5,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Optional
 
 from . import __version__
 from .config import ROOT, load_config
@@ -93,6 +94,8 @@ def cmd_mock(args) -> int:
         return 0 if ok else 1
     if args.action == "eval-sites":
         return _eval_sites(out, args)
+    if args.action == "eval-llm":
+        return _eval_llm(out, args)
     if args.action == "gen":
         n = 0
         for k in kinds:
@@ -143,6 +146,127 @@ def _eval_sites(out: Path, args) -> int:
     return 0 if ok else 1
 
 
+def _llm_resolver(cfg: dict, kind: Optional[str], out: Optional[Path], replay: Optional[str], lab: Optional[dict]):
+    """설정 + 명령 인자 → llm resolver (없으면 None). 기록은 <out>/llm/calls.jsonl."""
+    from .llm import build_resolver, make_client
+    kind = kind or cfg["llm"].get("client", "none")
+    oracle = None
+    if kind == "mock" and lab is not None:
+        table = {(s, sc): v for s, d in lab["sites"].items() for sc, v in d.items()}
+        oracle = lambda s, sc: table.get((s, sc))  # noqa: E731
+    rec = None
+    if out is not None and kind not in ("none", "replay"):
+        rec = out / cfg["llm"].get("log_dir", "llm") / "calls.jsonl"
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        if rec.exists():
+            rec.unlink()
+    client = make_client(cfg, oracle, kind, record_path=rec, replay_path=Path(replay) if replay else None)
+    return build_resolver(cfg, client)
+
+
+def cmd_llm(args) -> int:
+    """LLM 연결 확인(ping)·프롬프트 파일 확인(prompts)·프롬프트 보기(show)."""
+    from .llm import LLMError, LLMRequest, Message, extract_json, make_client, parse_envelope
+    from .llm.protocol import PROMPTS_DIR, RETRY_PROMPT, SYSTEM_PROMPT, load_prompt
+    from .sites.registry import SiteRegistry
+    cfg = load_config(args.config)
+    if args.action == "prompts":
+        reg = SiteRegistry.load()
+        bad = 0
+        for name in (SYSTEM_PROMPT, RETRY_PROMPT):
+            ok = (PROMPTS_DIR / name).exists()
+            bad += not ok
+            print(f"[{'OK' if ok else 'FAIL'}] {name}")
+        for sd in reg.all():
+            if not sd.prompt:
+                continue
+            p = PROMPTS_DIR / sd.prompt
+            ok = p.exists() and all(k in p.read_text(encoding="utf-8") for k in ("{{context}}", "{{schema}}"))
+            bad += not ok
+            print(f"[{'OK' if ok else 'FAIL'}] {sd.id} {sd.prompt}")
+        return 1 if bad else 0
+    if args.action == "show":
+        from .llm import LLMResolver
+        reg = SiteRegistry.load()
+        sd = reg.get(args.site_id)
+        if not sd.prompt:
+            print(f"{sd.id}: 프롬프트 없음 (LLM을 쓰지 않는 자리)")
+            return 1
+        r = LLMResolver(None, reg)
+        from .sites.base import SiteInput
+        msgs = r.build(sd, SiteInput(site_id=sd.id, scope_id="(예시)", context={"(입력)": "실행 시 채워짐"}))
+        for m in msgs:
+            print(f"===== {m.role} =====\n{m.text}\n")
+        return 0
+    # ping
+    try:
+        client = make_client(cfg, kind=args.client)
+    except LLMError as e:
+        print(f"[FAIL] {e}")
+        return 1
+    if client is None:
+        print("[FAIL] llm.client가 none (config/inhouse.yaml에 client: openai 등을 적는다)")
+        return 1
+    if args.client == "mock" or (args.client is None and cfg["llm"].get("client") == "mock"):
+        client.oracle = lambda s, sc: {"pong": True}
+    text = ('연결 확인입니다. 아래 형식 그대로 답하세요.\n```json\n{"output": {"pong": true}, "confidence": 1, '
+            '"evidence": ["ping"]}\n```')
+    msgs = [Message("system", load_prompt(SYSTEM_PROMPT).replace("{{threshold}}", "0.80")), Message("user", text)]
+    if args.image:
+        import io
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(2, 2))
+        ax.add_patch(plt.Rectangle((0.2, 0.2), 0.6, 0.4, fill=False))
+        ax.axis("off")
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png")
+        plt.close(fig)
+        msgs[1] = Message("user", text + "\n(첨부 그림: 사각형 1개)", [buf.getvalue()])
+    try:
+        res = client.complete(LLMRequest(msgs, meta={"site_id": "PING", "scope_id": "ping", "attempt": 0}))
+    except LLMError as e:
+        print(f"[FAIL] 호출 실패: {e}")
+        return 1
+    obj, err = extract_json(res.text)
+    out = parse_envelope(obj)[0] if err is None else None
+    ok = isinstance(out, dict) and out.get("pong") is True
+    print(f"[{'OK' if ok else 'FAIL'}] {getattr(client, 'name', '?')} model={res.model or '-'} "
+          f"{res.seconds:.2f} s, JSON 약속 {'준수' if ok else '미준수'}, 그림 {'포함' if args.image else '없음'}")
+    if not ok:
+        print("    응답 앞부분: " + res.text[:300].replace("\n", " "))
+    return 0 if ok else 1
+
+
+def _eval_llm(out: Path, args) -> int:
+    """R6 LLM 통로 측정: A 왕복(오류 0), B 오류 주입, C 기록·replay 일치."""
+    import logging
+    from mock import eval_llm as E
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    rep = E.run(out, args.error_rate, args.seed)
+    a, b, c = rep["A_roundtrip"], rep["B_error_injection"], rep["C_record_replay"]
+    print(f"A 왕복(오류 0): 자리 {a['sites']}, 전부 성공 {'예' if a['all_ok'] else '아니오'}, {a['seconds']} s")
+    for site, r in sorted(a["by_site"].items()):
+        print(f"    {site} n={r['n']} 형식 통과 {r['ok']} 채택 {r['accepted']} 정답 {r['correct']}")
+    print(f"B 오류 {rep['error_rate']:.0%}: 호출 {b['n']}, 정답 채택 {b['totals'].get('accepted_correct', 0)}, "
+          f"사람 확인 {b['totals'].get('to_human', 0)}, 틀린 값 채택 {b['totals'].get('accepted_wrong', 0)}")
+    print(f"    첫 응답 오류 {b['first_response_error']} (형식·계약 {b['format_or_schema_first']} → 재요청 회복 "
+          f"{b['recovered_by_retry']}), 틀린 값 최종 {b['wrong_value_final']} → 사람 큐 {b['wrong_value_to_human']}, "
+          f"채택 {b['wrong_value_accepted']}; 오류가 사람 큐로 간 비율 {b['error_to_human_rate']}")
+    for k, v in b["by_first_kind"].items():
+        print(f"    첫 응답 {k}: {v}")
+    print(f"C 기록·replay: 묶음 {c['bundles']}, 일치 {c['identical']}, replay 누락 {c['replay_misses']}, "
+          f"요청 {c['llm_requests']}, 명세 생성 {c['completed']}, S08·S20 정답률 {c['llm_site_accuracy']}, {c['seconds']} s")
+    if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        slim = dict(rep, C_record_replay={k: v for k, v in c.items()})
+        Path(args.report).write_text(json.dumps(slim, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"보고 → {args.report}")
+    ok = a["all_ok"] and c["bundles"] > 0 and c["identical"] == c["bundles"] and c["replay_misses"] == 0
+    return 0 if ok else 1
+
+
 def cmd_pipeline(args) -> int:
     """도면 묶음(DXF 폴더) → 판단 자리 → 설비 명세 JSON + glb + 호출 기록 + 사람 확인 큐 + 보고."""
     import logging
@@ -156,12 +280,23 @@ def cmd_pipeline(args) -> int:
         print(f"[FAIL] DXF 없음: {src}")
         return 1
     fixture = None
-    if args.fixture:
-        lab = json.loads(Path(args.fixture).read_text(encoding="utf-8"))
+    lab = json.loads(Path(args.fixture).read_text(encoding="utf-8")) if args.fixture else None
+    if lab is not None and args.fixture_sites:
         fixture = {(s, sc): v for s in args.fixture_sites.split(",") for sc, v in lab["sites"].get(s, {}).items()}
-    res = Pipeline(default_runner(fixture)).run(files)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    cfg = load_config(args.config)
+    try:
+        resolver = _llm_resolver(cfg, args.llm, out, args.replay, lab)
+    except Exception as e:  # noqa: BLE001
+        print(f"[FAIL] LLM 설정: {e}")
+        return 1
+    res = Pipeline(default_runner(fixture, llm=resolver,
+                                  rule_fallback=bool(cfg["llm"].get("rule_fallback", False)))).run(files)
+    if resolver is not None:
+        (out / "llm").mkdir(exist_ok=True)
+        (out / "llm" / "trace.json").write_text(json.dumps(resolver.trace, ensure_ascii=False, indent=1),
+                                                encoding="utf-8")
     summ = res.summary()
     (out / "report.json").write_text(json.dumps({"summary": summ, "verify": res.verify,
                                                  "issues": [i.model_dump() for i in res.issues]},
@@ -257,7 +392,9 @@ def main(argv=None) -> int:
     st.set_defaults(fn=cmd_selftest)
     mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)"
                                      "·판단 자리 채점(eval-sites)")
-    mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites"])
+    mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites", "eval-llm"])
+    mk.add_argument("--error-rate", type=float, default=0.2, help="eval-llm MockClient 오류 비율")
+    mk.add_argument("--seed", type=int, default=0, help="eval-llm MockClient 시드")
     mk.add_argument("--inject", default="all", help="eval-verify 오류 주입: all | none | 종류 1개")
     mk.add_argument("--report", help="eval-verify·eval-sites 보고 JSON 경로")
     mk.add_argument("--kind", default="all", choices=["all", "m1", "m2"])
@@ -269,8 +406,17 @@ def main(argv=None) -> int:
     pl.add_argument("path", help="설비 1대의 DXF 폴더")
     pl.add_argument("--out", required=True, help="출력 폴더")
     pl.add_argument("--fixture", help="정답 레이블 JSON(mock labels.json). LLM 자리를 정답으로 채울 때만")
-    pl.add_argument("--fixture-sites", default="S08,S20", help="fixture로 채울 자리 (쉼표)")
+    pl.add_argument("--fixture-sites", default="S08,S20", help="fixture로 채울 자리 (쉼표, 빈 값이면 fixture 안 씀)")
+    pl.add_argument("--llm", choices=["none", "mock", "openai", "rawhttp", "replay"],
+                    help="LLM 클라이언트 (기본: 설정 llm.client). mock은 --fixture 정답을 oracle로 쓴다")
+    pl.add_argument("--replay", help="--llm replay일 때 기록 파일 (llm/calls.jsonl)")
     pl.set_defaults(fn=cmd_pipeline)
+    lm = sub.add_parser("llm", help="LLM 연결 확인(ping)·프롬프트 파일 확인(prompts)·프롬프트 보기(show)")
+    lm.add_argument("action", choices=["ping", "prompts", "show"])
+    lm.add_argument("site_id", nargs="?", help="show: 자리 id")
+    lm.add_argument("--client", choices=["mock", "openai", "rawhttp"], help="기본: 설정 llm.client")
+    lm.add_argument("--image", action="store_true", help="ping에 작은 그림을 붙여 비전 입력도 확인")
+    lm.set_defaults(fn=cmd_llm)
     pa = sub.add_parser("parse", help="DXF → DrawingIR JSON (파일 또는 폴더)")
     pa.add_argument("path")
     pa.add_argument("--out", help="IR JSON·PNG 출력 폴더")

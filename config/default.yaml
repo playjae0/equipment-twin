@@ -2,19 +2,31 @@
 run_dir: runs
 
 llm:
-  client: mock            # mock | openai | rawhttp | replay
+  client: none            # none | mock | openai | rawhttp | replay  (none = LLM 자리는 사람 확인 큐로)
+  max_retries: 2          # 응답 형식·계약 오류 시 재요청 횟수 (JSON 약속 규약)
+  rule_fallback: false    # true면 규칙 자리가 채택 기준 미달일 때 LLM에 다시 묻는다
+  context_max_chars: 60000  # 입력 JSON 글자 상한 (넘으면 긴 목록부터 자름)
+  images:                 # 도면 그림 첨부 (비전 입력)
+    enabled: true
+    max_px: 1600
+    sites: [S01, S02, S05, S07, S10]
+  log_dir: llm            # 호출 기록: <출력 폴더>/llm/calls.jsonl
   openai:                 # OpenAI 형식 API (사내 기본)
     base_url: ""
     model: ""
     api_key_env: EQTWIN_LLM_KEY   # 키는 파일이 아니라 환경변수로 받는다
     timeout_s: 120
-    max_retries: 2              # 응답 형식 오류 시 재요청 횟수
-    image_max_px: 1600
+    temperature: 0.0
+    net_retries: 2              # 네트워크·429·5xx 재시도 횟수
+    verify_tls: true            # 사내 인증서 문제 시 인증서 파일 경로를 적는다 (false는 권하지 않음)
+    extra_body: {}              # 사내 API가 요구하는 추가 필드
   rawhttp:                # OpenAI 형식이 아닐 때의 예비 방식
     url: ""
     headers: {}
     body_template: {}
-    response_text_path: ""
+    response_text_path: ""      # 응답 JSON에서 글자를 꺼낼 경로, 예: choices.0.message.content
+    api_key_env: EQTWIN_LLM_KEY # headers 안 "{{api_key}}" 자리에 들어간다
+    timeout_s: 120
   mock:
     error_rate: 0.0
     seed: 0

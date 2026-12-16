@@ -211,14 +211,10 @@ class Pipeline:
         return C.ctx_s15(b, bd, uid)["bom_row"]
 
     def _ctx_s08(self, b, bd, uid) -> dict:
-        row = self._bom_row(b, bd, uid)
-        return {"unit_key": uid, "nearby_texts": [], "bom_rows": [row] if row else [], "bom_row": row}
+        return C.ctx_s08(b, bd, uid)
 
     def _ctx_s20(self, b, bd, uid) -> dict:
-        s08 = bd.get("S08", f"unit:{uid}") or {}
-        row = self._bom_row(b, bd, uid)
-        return {"unit_key": uid, "function_class": s08.get("function_class", "other"),
-                "bom_rows": [row] if row else []}
+        return C.ctx_s20(b, bd, uid)
 
     # ---- 명세 작성 -----------------------------------------------------------------
     def _write_spec(self, res: PipelineResult) -> EquipmentSpec:
@@ -321,8 +317,13 @@ class Pipeline:
         return out
 
 
-def default_runner(fixture_labels: Optional[Dict] = None, log_path: Optional[Path] = None) -> SiteRunner:
-    """규칙 resolver + (있으면) fixture. LLM 자리(S08, S20)는 R5에서 fixture 또는 사람 큐로 간다."""
+def default_runner(fixture_labels: Optional[Dict] = None, log_path: Optional[Path] = None,
+                   llm=None, rule_fallback: bool = False) -> SiteRunner:
+    """규칙 resolver + (있으면) fixture + (있으면) llm resolver.
+
+    LLM 자리(S08 이름·기능, S20 관절 종류): fixture > llm > 사람 확인 큐 순서.
+    규칙 자리: 규칙 → (rule_fallback이면) llm → 사람 확인 큐. llm은 프롬프트 파일이 있는 자리만 답한다.
+    """
     from ..sites.policy import CallLog
     from ..sites.registry import SiteRegistry
     from ..sites.resolvers import FixtureResolver, RuleResolver
@@ -330,10 +331,12 @@ def default_runner(fixture_labels: Optional[Dict] = None, log_path: Optional[Pat
     reg = SiteRegistry.load()
     resolvers = {"rule": RuleResolver(default_rules())}
     overrides = {}
+    if llm is not None:
+        resolvers["llm"] = llm
+    for s in ("S08", "S20"):
+        overrides[s] = (["fixture"] if fixture_labels is not None else []) + (["llm"] if llm is not None else []) + ["human"]
     if fixture_labels is not None:
         resolvers["fixture"] = FixtureResolver(fixture_labels)
-        for s in ("S08", "S20"):
-            overrides[s] = ["fixture", "human"]
     for s in default_rules():
-        overrides.setdefault(s, ["rule", "human"])
+        overrides.setdefault(s, ["rule"] + (["llm"] if llm is not None and rule_fallback else []) + ["human"])
     return SiteRunner(reg, resolvers, log=CallLog(log_path), overrides=overrides)

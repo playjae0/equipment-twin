@@ -559,3 +559,15 @@ def ctx_s21(b: Bundle, board: Board, uid: str) -> Optional[dict]:
         # 수직 축이 부모 아래로 매달림: 위쪽이 원위치, 행정은 아래(−)로
         hanging = me[0][2] < pb[0][2] - 0.5 * (me[1][2] - me[0][2]) and me[1][2] <= pb[1][2] + 0.5
     return {"unit_key": uid, "joint": j, "phantom_positions": [], "notes": sorted(set(notes)), "hanging": hanging}
+
+
+def ctx_s08(b: Bundle, board: Board, uid: str) -> dict:
+    row = ctx_s15(b, board, uid)["bom_row"]
+    return {"unit_key": uid, "nearby_texts": [], "bom_rows": [row] if row else [], "bom_row": row}
+
+
+def ctx_s20(b: Bundle, board: Board, uid: str) -> dict:
+    s08 = board.get("S08", f"unit:{uid}") or {}
+    row = ctx_s15(b, board, uid)["bom_row"]
+    return {"unit_key": uid, "function_class": s08.get("function_class", "other"),
+            "bom_rows": [row] if row else []}

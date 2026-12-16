@@ -105,6 +105,7 @@ def single_site(bundle: Path, runner: Optional[SiteRunner] = None, sites: Option
     for uid in C.unit_ids(b, board):
         us = f"unit:{uid}"
         for site, fn in (("S13", C.ctx_s13), ("S14", C.ctx_s14), ("S15", C.ctx_s15), ("S16", C.ctx_s16),
+                         ("S08", C.ctx_s08), ("S20", C.ctx_s20),
                          ("S18", C.ctx_s18), ("S19", C.ctx_s19), ("S21", C.ctx_s21)):
             if site in sel:
                 add(site, us, fn(b, board, uid))
