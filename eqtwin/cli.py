@@ -57,6 +57,19 @@ def cmd_mock(args) -> int:
     out = Path(args.out)
     kinds = list(GENERATORS) if args.kind == "all" else [args.kind]
     diffs = list(DIFFICULTIES) if args.difficulty == "all" else [args.difficulty]
+    if args.action == "eval-parse":
+        from mock.eval_parse import eval_bundle
+        dirs = sorted(p for p in out.iterdir() if (p / "manifest.json").exists())
+        total: dict = {}
+        for d in dirs:
+            r = eval_bundle(d)
+            print(d.name, " ".join(f"{k}={a}/{b}" for k, (a, b) in r.items()))
+            for k, (a, b) in r.items():
+                t = total.setdefault(k, [0, 0])
+                t[0] += a
+                t[1] += b
+        print("합계", " ".join(f"{k}={a}/{b}({100 * a / max(b, 1):.1f}%)" for k, (a, b) in total.items()))
+        return 0 if dirs and all(a == b for a, b in total.values()) else 1
     if args.action == "gen":
         n = 0
         for k in kinds:
@@ -81,6 +94,36 @@ def cmd_mock(args) -> int:
     return 0 if dirs and not fails else 1
 
 
+def cmd_parse(args) -> int:
+    """DXF 파일(또는 폴더) → DrawingIR JSON, 선택적으로 PNG."""
+    from .io.dxf_parser import parse_dxf
+    import logging
+
+    from .io.render import render_ir
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)  # 손상 파일 복구 안내는 warnings 수로만 표시
+    src = Path(args.path)
+    files = sorted(p for p in src.rglob("*") if p.suffix.lower() == ".dxf") if src.is_dir() else [src]
+    out = Path(args.out) if args.out else None
+    fails = 0
+    for f in files:
+        try:
+            r = parse_dxf(f)
+        except Exception as ex:  # noqa: BLE001
+            fails += 1
+            print(f"[FAIL] {f.name}: {type(ex).__name__} {ex}")
+            continue
+        ir = r.ir
+        print(f"[OK] {f.name} entities={len(ir.entities)} dims={len(ir.dimensions)} texts={len(ir.texts)} "
+              f"tables={len(ir.tables)} leaders={len(ir.leaders)} inserts={len(ir.blocks)} warnings={len(r.warnings)}")
+        if out:
+            out.mkdir(parents=True, exist_ok=True)
+            (out / f"{f.stem}.ir.json").write_text(ir.model_dump_json(indent=1), encoding="utf-8")
+            if args.png:
+                render_ir(ir, out / f"{f.stem}.png")
+    print(f"합계 {len(files)}, 실패 {fails}")
+    return 0 if files and not fails else 1
+
+
 def _safe_console() -> None:
     """콘솔 인코딩(cp949, cp1252 등)으로 표현할 수 없는 글자가 있어도 출력이 멈추지 않게 한다."""
     for stream in (sys.stdout, sys.stderr):
@@ -102,13 +145,18 @@ def main(argv=None) -> int:
     sc.set_defaults(fn=cmd_schema)
     st = sub.add_parser("selftest", help="설치 확인")
     st.set_defaults(fn=cmd_selftest)
-    mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)")
-    mk.add_argument("action", choices=["gen", "check"])
+    mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)")
+    mk.add_argument("action", choices=["gen", "check", "eval-parse"])
     mk.add_argument("--kind", default="all", choices=["all", "m1", "m2"])
     mk.add_argument("--difficulty", default="all", choices=["all", "d0", "d1"])
     mk.add_argument("--seeds", default="0-9")
     mk.add_argument("--out", default=str(ROOT / "mock" / "out"))
     mk.set_defaults(fn=cmd_mock)
+    pa = sub.add_parser("parse", help="DXF → DrawingIR JSON (파일 또는 폴더)")
+    pa.add_argument("path")
+    pa.add_argument("--out", help="IR JSON·PNG 출력 폴더")
+    pa.add_argument("--png", action="store_true", help="IR을 PNG로도 출력")
+    pa.set_defaults(fn=cmd_parse)
     args = p.parse_args(argv)
     return args.fn(args)
 

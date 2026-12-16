@@ -119,6 +119,18 @@
           "default": null,
           "title": "Measurement"
         },
+        "geom_measurement": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Geom Measurement"
+        },
         "text": {
           "anyOf": [
             {
