@@ -50,7 +50,15 @@ def cmd_selftest(args) -> int:
     return 0 if ok else 1
 
 
+def _safe_console() -> None:
+    """콘솔 인코딩(cp949, cp1252 등)으로 표현할 수 없는 글자가 있어도 출력이 멈추지 않게 한다."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+
 def main(argv=None) -> int:
+    _safe_console()
     p = argparse.ArgumentParser(prog="run.py", description=f"eqtwin {__version__}")
     p.add_argument("--config", help="덮어쓸 설정 파일 (예: config/inhouse.yaml)")
     sub = p.add_subparsers(dest="cmd", required=True)
