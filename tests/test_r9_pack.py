@@ -339,3 +339,9 @@ def test_lock_file_pins_requirements():
     lock = {l.split("==")[0].strip().lower().replace("_", "-") for l in
             (ROOT / "requirements-lock.txt").read_text(encoding="utf-8").splitlines() if "==" in l}
     assert {r.replace("_", "-").split("[")[0] for r in req} <= lock
+
+
+def test_requirements_ascii():
+    """Windows pip은 requirements 파일을 로캘 인코딩(cp1252·cp949)으로 읽으므로 ASCII만 허용."""
+    for name in ("requirements.txt", "requirements-dev.txt", "requirements-lock.txt"):
+        (ROOT / name).read_bytes().decode("ascii")

@@ -266,7 +266,7 @@ R8 중 수정: 설정 `sites.resolver_override`가 R1부터 설정·문서에 �
 
 ## R9 판정표 (게이트 G3)
 
-R9 중 수정: 읽을 수 있는 시트가 하나도 없는 폴더에서 `context.equipment_id([])`가 IndexError를 내 요약이 실패했다 → 빈 문자열을 돌려주게 고쳤다(폴더는 DXF_SKIPPED·PIPELINE_ERROR로 기록). 패키지 점검의 누출 검사가 처음에 날짜 `2026-12-16`(mock 표제란 날짜 = 반출 요약 작성 날짜)을 누출로 잡아 실패했다 → 날짜 모양 글자는 도면 고유 글자가 아니므로 금지 목록에서 뺐다. selftest가 mock 생성기를 쓰므로 "eqtwin 안 mock import 금지" 시험의 허용 대상에 selftest.py를 넣었다(D-071).
+R9 중 수정: 읽을 수 있는 시트가 하나도 없는 폴더에서 `context.equipment_id([])`가 IndexError를 내 요약이 실패했다 → 빈 문자열을 돌려주게 고쳤다(폴더는 DXF_SKIPPED·PIPELINE_ERROR로 기록). 패키지 점검의 누출 검사가 처음에 날짜 `2026-12-16`(mock 표제란 날짜 = 반출 요약 작성 날짜)을 누출로 잡아 실패했다 → 날짜 모양 글자는 도면 고유 글자가 아니므로 금지 목록에서 뺐다. selftest가 mock 생성기를 쓰므로 "eqtwin 안 mock import 금지" 시험의 허용 대상에 selftest.py를 넣었다(D-071). 첫 CI에서 package 작업이 두 가지로 실패했다: (1) Windows pip이 requirements-lock.txt를 로캘 인코딩(cp1252, 한글 Windows는 cp949)으로 읽어 한글 주석에서 UnicodeDecodeError → 주석을 영문으로 바꾸고 requirements 파일 ASCII 시험 추가(회사 PC에서도 같은 오류가 났을 문제), (2) `--work` 상대 경로로 가상환경 python을 못 찾음 → 절대 경로로.
 
 | 기준 항목 | 목표 | 측정값 | 측정 조건 | 근거 파일 | 판정 |
 |---|---|---|---|---|---|
@@ -277,7 +277,7 @@ R9 중 수정: 읽을 수 있는 시트가 하나도 없는 폴더에서 `contex
 | 요약 보고서에 도면 문자열·좌표·이미지 없음 | 검사 시험 | 누출 0건 / 금지 글자 813개(묶음·시트 이름, 레이블 글자 값), 시험에서는 DXF TEXT·MTEXT 글자 추가. 검사기 거절 4/4(도면 글자, 경로 키, 좌표 목록, 주소). batch.json에 원문을 심어도 요약에 옮겨지지 않음 | 요약은 숫자·코드만 골라 새로 만들고 검사기가 다시 확인, 위반 시 쓰지 않음 | eqtwin/batch/export.py, tests/test_r9_pack.py | 충족 |
 | DWG 변환 래퍼 | 동작 | 명령 3형식, 코드 5종(OK·TOOL_MISSING·FAILED·NO_OUTPUT·TIMEOUT), DWG 폴더 결과 = DXF 폴더 결과(유닛·대조·채택·큐 일치) | 가짜 변환기(converter: command). 실제 AutoCAD는 이 환경에 없음 | tests/test_r9_pack.py | 충족 (실제 accoreconsole은 사내 S1) |
 | 작업대 기능 점검표 통과 (G3) | 통과 | R8 점검표 A F01~F14 14/14 유지(test_r8_ui 회귀 통과) | - | tests/test_r8_ui.py | 충족 |
-| 단위 시험 | 전부 통과 | 210 passed (R9 신규 21) | Python 3.11 로컬, CI 6조합 | tests/ | 충족 |
+| 단위 시험 | 전부 통과 | 211 passed (R9 신규 22) | Python 3.11 로컬, CI 6조합 | tests/ | 충족 |
 | 관련 문서 갱신 | README, STATUS, 인계 문서 | 사내 안내서 v1.0(설치·DWG·LLM·작업대·일괄·반출·코드·S1~S3·문제 해결), 아키텍처 v5, 개발·시험 v5(6.4), 결정 D-064~D-071, 용어 9개 | - | docs/handoff/ | 충족 |
 
 | 반출 요약 예시 (mock D1 10대 + 빈·깨진 폴더, LLM mock 오류율 0.3) | 값 |

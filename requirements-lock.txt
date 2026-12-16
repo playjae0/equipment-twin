@@ -1,5 +1,5 @@
-# 고정 버전 (R9). Windows·Linux × Python 3.10~3.12에서 CI package 작업으로 설치·selftest 확인.
-# 회사 PC: python -m pip install -r requirements-lock.txt   (범위 지정판은 requirements.txt)
+# Pinned versions (R9). Installed and selftested by the CI package job on Windows/Linux x Python 3.10-3.12.
+# Company PC: python -m pip install -r requirements-lock.txt  (ranges: requirements.txt). Keep this file ASCII: pip reads it in the locale encoding on Windows.
 annotated-doc==0.0.6
 annotated-types==0.8.0
 anyio==4.16.0
