@@ -32,8 +32,8 @@ def _files(b: Path):
 
 
 def test_rule_set_covers_planned_sites():
-    """R5 규칙 자리 = LLM 전용 자리(S08, S20)와 진단·태그 자리(S22~S25)를 뺀 19개."""
-    assert sorted(default_rules()) == sorted(RULE_SITES)
+    """R5 규칙 자리 = LLM 전용 자리(S08, S20)와 진단·태그 자리(S22~S25)를 뺀 19개. R7에서 S22~S24 규칙 추가."""
+    assert sorted(default_rules()) == sorted(RULE_SITES + ["S22", "S23", "S24"])
     assert set(TARGETS) == set(RULE_SITES)
     for s in RULE_SITES:
         assert REG.get(s).scorer and REG.scorer(s)

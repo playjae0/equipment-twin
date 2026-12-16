@@ -9,6 +9,11 @@ from . import unit_rules as ur
 RULES_VERSION = sr.RULES_VERSION
 
 
+def _diag_rules() -> Dict[str, Callable]:
+    from eqtwin.diag.rules import diag_rules
+    return diag_rules()
+
+
 def default_rules() -> Dict[str, Callable]:
     return {
         "S01": sr.s01_sheet_type, "S02": sr.s02_view_split, "S03": sr.s03_view_correspondence,
@@ -18,4 +23,5 @@ def default_rules() -> Dict[str, Callable]:
         "S14": ur.s14_dim_link, "S15": ur.s15_std_part, "S16": ur.s16_missing_dim,
         "S17": ur.s17_equipment_frame, "S18": ur.s18_unit_placement, "S19": ur.s19_parent_child,
         "S21": ur.s21_stroke,
+        **_diag_rules(),
     }

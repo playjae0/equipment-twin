@@ -7,13 +7,16 @@ scope: run
 requires:
 - causes
 - spec
+- compare_report
 output: S23Out
 resolvers:
+- rule
 - llm
+- human
 accept_threshold: 0.6
-validator: null
+validator: eqtwin.diag.rules:validate_s23
 scorer: null
-prompt: S23_fix_patch_v1.md
+prompt: S23_fix_patch_v2.md
 human_required: false
 aliases: []
 stage: v0

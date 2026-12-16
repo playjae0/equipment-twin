@@ -146,15 +146,22 @@ def summarize(items: List[dict]) -> dict:
 
 # ---- A: 정답이 없는 자리(S22·S23·S25) 합성 왕복 -------------------------------------------
 def synth_cases() -> List[Tuple[str, str, dict, dict]]:
-    spec = {"equipment": {"id": "EQ"}, "units": [{"id": "U01", "name": "BASE FRAME"},
-                                                  {"id": "U02", "name": "X AXIS"},
-                                                  {"id": "U03", "name": "GRIPPER"}]}
-    report = {"sheet": "M1-0000-001", "views": {"front": {"iou": 0.91}},
-              "units": [{"unit": "U02", "view": "front", "iou": 0.62, "center_dx_mm": 120.0, "center_dy_mm": 0.0,
-                         "size_dx_mm": 0.0, "size_dy_mm": 0.0}]}
+    box = {"kind": "box", "params": {"size": [200.0, 200.0, 200.0]}}
+    spec = {"equipment": {"id": "EQ", "name": "SYNTH"},
+            "units": [{"id": "U01", "name": "BASE FRAME", "shape": box},
+                      {"id": "U02", "name": "X AXIS", "parent": "U01", "attach": {"pos": [1200.0, 0.0, 500.0]},
+                       "shape": box},
+                      {"id": "U03", "name": "GRIPPER", "parent": "U02", "shape": box}]}
+    report = {"ok": False, "defect": 1.2, "sheets": [{"sheet": "M1-0000-001", "root_unit": None, "ok": False}],
+              "flags": [{"sheet": "M1-0000-001", "view": "V1", "view_kind": "front", "key": "U02",
+                         "status": "mismatch", "iou": 0.62, "dc_mm": 120.0, "dsize_mm": 0.0,
+                         "d_lo": {"X": 120.0, "Z": 0.0}, "d_hi": {"X": 120.0, "Z": 0.0}}],
+              "units": {"U02": {"d_center": {"X": 120.0, "Z": 0.0}, "d_size": {"X": 0.0, "Z": 0.0}}},
+              "missing_in": {}, "extra_in": {}, "ok_in": {"U01": ["M1-0000-001"]},
+              "spec_units": ["U01", "U02", "U03"]}
     s22 = {"causes": [{"type": "position", "unit": "U02",
                        "evidence": ["front 뷰 중심 X 120 mm 차이, 크기 차 0"], "note": ""}]}
-    s23 = {"patch": [{"op": "replace", "path": "/units/1/attach/pos/0", "value": 1320.0}],
+    s23 = {"patch": [{"op": "replace", "path": "/units/U02/attach/pos", "value": [1320.0, 0.0, 500.0]}],
            "rationale": "U02 X 위치를 120 mm 옮긴다"}
     tags = [{"tag": "X_POS", "address": "D100"}, {"tag": "GRIP_CLOSE", "address": "M20"},
             {"tag": "LINE_ALARM", "address": "M99"}]
@@ -163,7 +170,7 @@ def synth_cases() -> List[Tuple[str, str, dict, dict]]:
                         {"tag": "LINE_ALARM", "unit": None, "role": "alarm"}]}
     causes = s22["causes"]
     return [("S22", "eq:EQ", {"compare_report": report, "spec": spec}, s22),
-            ("S23", "eq:EQ", {"causes": causes, "spec": spec}, s23),
+            ("S23", "eq:EQ", {"causes": causes, "spec": spec, "compare_report": report}, s23),
             ("S25", "eq:EQ", {"tags": tags, "spec": spec}, s25)]
 
 
