@@ -50,6 +50,37 @@ def cmd_selftest(args) -> int:
     return 0 if ok else 1
 
 
+def cmd_mock(args) -> int:
+    """mock 도면 묶음 생성·검사. 결과 한 줄 = 묶음 1개."""
+    from mock.build import (DIFFICULTIES, GENERATORS, check_bundle, parse_seeds,
+                            regen_matches_disk, write_bundle)
+    out = Path(args.out)
+    kinds = list(GENERATORS) if args.kind == "all" else [args.kind]
+    diffs = list(DIFFICULTIES) if args.difficulty == "all" else [args.difficulty]
+    if args.action == "gen":
+        n = 0
+        for k in kinds:
+            for dfc in diffs:
+                for seed in parse_seeds(args.seeds):
+                    write_bundle(out, k, dfc, seed)
+                    n += 1
+        print(f"{n}개 묶음 → {out}")
+        return 0
+    dirs = sorted(p for p in out.iterdir() if (p / "manifest.json").exists())
+    fails = 0
+    for d in dirs:
+        r = check_bundle(d)
+        r["regen"] = regen_matches_disk(d)
+        ok = r["ok"] and r["regen"]
+        fails += 0 if ok else 1
+        print(f"[{'OK' if ok else 'FAIL'}] {r['bundle']} audit={r['audit_errors']} "
+              f"labels={r['labels']} entities={r['entities']} regen={r['regen']}")
+        for e in r["errors"][:5]:
+            print(f"    {e}")
+    print(f"합계 {len(dirs)}, 통과 {len(dirs) - fails}")
+    return 0 if dirs and not fails else 1
+
+
 def _safe_console() -> None:
     """콘솔 인코딩(cp949, cp1252 등)으로 표현할 수 없는 글자가 있어도 출력이 멈추지 않게 한다."""
     for stream in (sys.stdout, sys.stderr):
@@ -71,6 +102,13 @@ def main(argv=None) -> int:
     sc.set_defaults(fn=cmd_schema)
     st = sub.add_parser("selftest", help="설치 확인")
     st.set_defaults(fn=cmd_selftest)
+    mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)")
+    mk.add_argument("action", choices=["gen", "check"])
+    mk.add_argument("--kind", default="all", choices=["all", "m1", "m2"])
+    mk.add_argument("--difficulty", default="all", choices=["all", "d0", "d1"])
+    mk.add_argument("--seeds", default="0-9")
+    mk.add_argument("--out", default=str(ROOT / "mock" / "out"))
+    mk.set_defaults(fn=cmd_mock)
     args = p.parse_args(argv)
     return args.fn(args)
 
