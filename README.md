@@ -6,9 +6,9 @@
 
 | 항목 | 내용 |
 |---|---|
-| 진행 회차 | R6 LLM 연결 (R1~R9 연속 진행, 회차별 결과는 `STATUS.md`) |
-| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 25개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), 명세 → 3D(glb, 노드 계층·관절), 투영 대조(유닛별 IoU·mm 오차), 오류 주입 7종, 규칙 판단 19자리, 전체 통로(DXF 폴더 → 판단 자리 → 명세 → glb → 자기 대조, 미채택은 사람 확인 큐), 자리별 채점(단독·전체 통로), CLI(`selftest`, `sites`, `schema`, `mock`, `parse`, `build`, `pipeline`), CI |
-| 아직 없는 것 | LLM 연결(R6, 그 전까지 S08·S20은 사람 확인 큐), 진단 루프(R7), 작업대 화면(R8), 반입 zip·일괄 실행(R9) |
+| 진행 회차 | R7 진단 루프 (R1~R9 연속 진행, 회차별 결과는 `STATUS.md`) |
+| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 25개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), 명세 → 3D(glb, 노드 계층·관절), 투영 대조(유닛별 IoU·mm 오차), 오류 주입 7종, 규칙 판단 19자리, 전체 통로(DXF 폴더 → 판단 자리 → 명세 → glb → 자기 대조, 미채택은 사람 확인 큐), 자리별 채점(단독·전체 통로), LLM 어댑터(OpenAI 형식·원시 HTTP·Mock·Replay, JSON 약속 규약·재요청, 프롬프트 19자리, 호출 기록·재생), CLI(`selftest`, `sites`, `schema`, `mock`, `parse`, `build`, `pipeline`, `llm`), CI |
+| 아직 없는 것 | 진단 루프(R7), 작업대 화면(R8), 반입 zip·일괄 실행(R9). 실제 사내 LLM 정확도는 사내 S1에서 측정 |
 | 최종 형태 | zip을 회사 PC에 풀고 `pip install -r requirements.txt` → `python run.py ui`로 `http://127.0.0.1:8000` 작업대, `python run.py batch`로 여러 도면 일괄 실행 (R9 완성 예정) |
 
 ## 빠른 시작
@@ -27,6 +27,11 @@ python run.py build mock/out/m1_d0_s000/spec.json --out out/m1.glb --png
 python run.py mock eval-verify          # 3D 대조·오류 주입 측정 (약 1분)
 python run.py pipeline mock/out/m1_d0_s000 --out out/m1      # 설비 1대 전체 통로 → spec.json, model.glb, calls.jsonl, human_queue.json
 python run.py mock eval-sites --report out/r5.json            # 판단 자리 채점 (약 30초)
+python run.py llm prompts                                      # 프롬프트 파일 확인
+python run.py llm ping --client mock                           # LLM 연결 확인 (사내: --config config/inhouse.yaml llm ping --image)
+python run.py pipeline mock/out/m1_d0_s000 --out out/m1l --llm mock --fixture mock/out/m1_d0_s000/labels.json --fixture-sites ""
+python run.py pipeline mock/out/m1_d0_s000 --out out/m1r --llm replay --replay out/m1l/llm/calls.jsonl   # 기록 재생
+python run.py mock eval-llm --report out/r6.json              # LLM 통로 측정 (약 2분)
 python -m pytest -q
 ```
 
