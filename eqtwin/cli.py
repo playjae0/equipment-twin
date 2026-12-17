@@ -118,9 +118,87 @@ def _export(batch_dir: Path, out: Path) -> int:
 
 
 def cmd_export_summary(args) -> int:
-    """batch.json → 반출용 요약(숫자·코드만). 검사 위반이 있으면 쓰지 않는다."""
+    """batch.json 또는 bench.json(agent-bench) → 반출용 요약(숫자·코드만). 검사 위반이 있으면 쓰지 않는다."""
     bd = Path(args.batch_dir)
-    return _export(bd, Path(args.out) if args.out else bd / "export")
+    out = Path(args.out) if args.out else bd / "export"
+    from .agent.bench import BENCH_FILE
+    if (bd / BENCH_FILE).exists():
+        return _export_bench(bd, out)
+    if not (bd / "batch.json").exists():
+        print(f"[FAIL] {bd}에 batch.json·bench.json이 없음 — batch 또는 agent-bench의 --out 폴더를 주세요")
+        return 1
+    return _export(bd, out)
+
+
+def _export_bench(bench_dir: Path, out: Path) -> int:
+    from .agent.bench import SUMMARY_JSON, SUMMARY_MD, export_bench
+    s, bad = export_bench(bench_dir, out)
+    if bad:
+        print(f"[FAIL] 반출 요약 검사 위반 {len(bad)}건 — 파일을 쓰지 않음")
+        for b in bad[:20]:
+            print("    " + b)
+        return 1
+    a = s["aggregate"]
+    print(f"[OK] 반출 요약(agent-bench): 설비 {a['equipment']}, 대조 통과 {a['pass']}, 검사 위반 0 → "
+          f"{out / SUMMARY_JSON}, {out / SUMMARY_MD}")
+    return 0
+
+
+def cmd_agent_bench(args) -> int:
+    """여러 설비 폴더에 LLM 에이전트를 사람 개입 없이 돌려 숫자를 모음 → bench.json(사내 보관) [+ --export 반출 요약]."""
+    import logging
+    from datetime import datetime
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    from .agent.bench import BENCH_FILE, lines, run_bench
+    from .llm import LLMError, RecordingClient, make_client
+    cfg = load_config(args.config)
+    ag = cfg.setdefault("agent", {})
+    if args.max_steps:
+        ag["max_steps"] = args.max_steps
+    if args.max_minutes:
+        ag["max_minutes"] = args.max_minutes
+    kind = args.llm or cfg["llm"].get("client", "none")
+    if kind in ("none", "", None):
+        print("[FAIL] llm.client가 none. config/inhouse.yaml에 client: openai 를 적거나(사내) --llm script 로 통로만 확인(mock 모음)")
+        return 1
+    if kind in ("mock", "replay"):
+        print(f"[FAIL] agent-bench는 --llm {kind}을 받지 않음(openai·rawhttp·script). 한 대 다시 보기는 python run.py agent --llm replay")
+        return 1
+    root = Path(args.root)
+    if not root.is_dir():
+        print(f"[FAIL] 폴더가 아님: {root} (설비 폴더들이 든 상위 폴더 또는 설비 폴더 1개)")
+        return 1
+    if kind == "script":
+        from mock.agent_script import ScriptedAgent
+        faults = [x for x in (args.faults or "").split(",") if x]
+
+        def factory(src: Path, rec: Path):
+            tp = src / "truth.json"
+            if not tp.exists():
+                raise LLMError(f"script는 truth.json이 있는 mock 모음에서만(python run.py mock agent-sets): {src.name}")
+            return RecordingClient(ScriptedAgent(json.loads(tp.read_text(encoding="utf-8")), faults), rec)
+    else:
+        def factory(src: Path, rec: Path):
+            return make_client(cfg, None, kind, rec)
+    out = Path(args.out) if args.out else ROOT / cfg.get("run_dir", "runs") / "bench" / datetime.now().strftime("%Y%m%d_%H%M%S")
+    only = [x for x in args.only.split(",") if x] if args.only else None
+
+    def show(i, n, it):
+        r = it.get("result") or {}
+        print(f"  [{i}/{n}] {it['alias']} {' '.join(it['codes'])} 단계 {r.get('stage', '-')} 도구 {r.get('steps', '-')} "
+              f"대조 {r.get('score', '-')} LLM {r.get('llm_calls', '-')}회 {it['seconds']} s", flush=True)
+    rep = run_bench(root, out, cfg, factory, kind, instructions=list(args.instr or []), only=only, limit=args.limit,
+                    on_item=show)
+    if rep["aggregate"]["equipment"] == 0:
+        print(f"[FAIL] 설비 폴더 0개: {root} 아래에 하위 폴더가 없음 (설비 1대 = 도면이 바로 든 폴더 1개)")
+        return 1
+    for ln in lines(rep):
+        print(ln)
+    print(f"결과: {out / BENCH_FILE} (사내 보관: 폴더 경로 포함, 반출 금지). 설비별 과정: {out}/E001/agent/ …")
+    print(f"반출: python run.py export-summary {out} → bench_summary.json·.md(숫자·코드만)")
+    if args.export:
+        return _export_bench(out, Path(args.export))
+    return 0
 
 
 def cmd_mock(args) -> int:
@@ -799,8 +877,8 @@ def main(argv=None) -> int:
     bt.add_argument("--prep", choices=["auto"], help="auto: 설비마다 도면 조사 → 제안대로 고른 도면·범위로 실행 "
                                                      "(폴더에 다른 설비 도면·메모가 섞였을 때)")
     bt.set_defaults(fn=cmd_batch)
-    ex = sub.add_parser("export-summary", help="batch.json → 반출용 요약(숫자·코드만, 도면 내용 없음)")
-    ex.add_argument("batch_dir", help="batch 출력 폴더 (batch.json이 있는 곳)")
+    ex = sub.add_parser("export-summary", help="batch.json 또는 bench.json(agent-bench) → 반출용 요약(숫자·코드만, 도면 내용 없음)")
+    ex.add_argument("batch_dir", help="batch 또는 agent-bench 출력 폴더 (batch.json·bench.json이 있는 곳)")
     ex.add_argument("--out", help="기본 <batch_dir>/export")
     ex.set_defaults(fn=cmd_export_summary)
     mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)"
@@ -882,6 +960,19 @@ def main(argv=None) -> int:
     pa.add_argument("--out", help="IR JSON·PNG 출력 폴더")
     pa.add_argument("--png", action="store_true", help="IR을 PNG로도 출력")
     pa.set_defaults(fn=cmd_parse)
+    ab = sub.add_parser("agent-bench", help="여러 설비 폴더에 LLM 에이전트를 무개입으로 돌려 숫자 모음(사내 품질 판정) → bench.json")
+    ab.add_argument("root", help="설비 폴더들이 든 상위 폴더(또는 설비 폴더 1개). 설비 폴더에 instr.txt(지시)·expect.json({\"units\": N}) 선택")
+    ab.add_argument("--out", default=None, help="결과 폴더(기본 runs/bench/<시각>)")
+    ab.add_argument("--llm", default=None, choices=["openai", "rawhttp", "script"], help="기본 = 설정 llm.client. script = mock 대본(통로 확인)")
+    ab.add_argument("--instr", action="append", default=None, help="모든 설비에 줄 지시(여러 번 가능, 지시 횟수로 셈)")
+    ab.add_argument("--max-steps", type=int, default=None)
+    ab.add_argument("--max-minutes", type=float, default=None)
+    ab.add_argument("--only", default=None, help="이 이름의 설비 폴더만(쉼표)")
+    ab.add_argument("--limit", type=int, default=None)
+    ab.add_argument("--faults", default=None, help="script 오류 주입: format,wrong_box,wrong_shape,give_up")
+    ab.add_argument("--export", default=None, help="끝나면 이 폴더에 반출 요약까지")
+    ab.set_defaults(fn=cmd_agent_bench)
+
     ui = sub.add_parser("ui", help="작업대 화면 (localhost): 도면 | 명세 | 3D, 사람 확인 큐, 명세 수정")
     ui.add_argument("path", nargs="?", help="시작할 때 열 설비 DXF 폴더 (없으면 화면에서 고름)")
     ui.add_argument("--work", help="작업 폴더 (기본 <run_dir>/ui). 설비마다 하위 폴더에 CLI와 같은 파일 저장")

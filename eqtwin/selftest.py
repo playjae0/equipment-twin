@@ -169,7 +169,13 @@ def _agent(cfg: dict) -> Check:
         res = run_agent(dxf_files(s["dir"]), cfg, ScriptedAgent(s["truth"]), out)
         ok = res.end == "done" and (out / "model.glb").exists() and (out / "agent" / "trace.jsonl").exists()
         score = res.verify.get("score") if res.verify else None
-    return ("OK" if ok else "FAIL"), "에이전트 통로(대본)", f"끝 {res.end}, 도구 {len(res.steps)}회, 대조 {score}"
+        # agent-bench 통로와 반출 검사(같은 단품 1건)
+        from .agent.bench import export_bench, run_bench
+        rep = run_bench(s["dir"], Path(td) / "b", cfg, lambda src, rec: ScriptedAgent(s["truth"]), "script")
+        _, bad = export_bench(Path(td) / "b", Path(td) / "x")
+        ok = ok and rep["aggregate"]["pass"] == 1 and not bad
+    return ("OK" if ok else "FAIL"), "에이전트 통로(대본)·agent-bench 반출 검사", \
+        f"끝 {res.end}, 도구 {len(res.steps)}회, 대조 {score}, bench 통과 {rep['aggregate']['pass']}/1, 반출 위반 {len(bad)}"
 
 
 def run(config: str | None = None, e2e: bool = True, report: str | None = None,
