@@ -14,15 +14,19 @@
   <input type="file" id="dirInput" class="hidden" webkitdirectory multiple>
   <select id="folderSel" title="설비 폴더 (DWG·DXF가 든 폴더, 올린 폴더 포함)"></select>
   <input id="folderPath" size="40" placeholder="설비 폴더 경로 (DWG·DXF가 바로 든 폴더)">
+  <label title="LLM 작업자 = LLM이 도구를 불러 도면을 3D로 만듦(기본) · 판단 자리 = 규칙 우선 이전 방식">방식 <select id="optMode">
+    <option value="agent">LLM 작업자</option><option value="sites">판단 자리(이전 방식)</option></select></label>
   <label>LLM <select id="optLlm">
     <option value="">설정값</option><option value="none">none</option><option value="mock">mock</option>
-    <option value="openai">openai</option><option value="rawhttp">rawhttp</option></select></label>
-  <label title="mock 폴더의 labels.json으로 S08·S20을 채움 (시험용)"><input type="checkbox" id="optFixture"> 정답 레이블</label>
-  <label title="자기 대조 불통 시 진단 루프(S22~S24)"><input type="checkbox" id="optDiag"> 진단 루프</label>
-  <label title="작업 폴더에 남은 사람 답·수정을 이어서 씀"><input type="checkbox" id="optResume" checked> 이어서</label>
-  <button id="btnSurvey" title="폴더 안 도면을 DXF로 바꾸고 종류·처리 가능 여부를 검사해 3D로 만들 도면을 고릅니다">도면 검사하기</button>
-  <button id="btnOpen" title="고른 도면(없으면 폴더 도면 전부)으로 판단을 돌려 명세와 3D를 만듭니다">3D 만들기 시작</button>
-  <button id="btnRerun" title="저장한 사람 답·명세 수정을 반영해 명세와 3D를 다시 만듭니다">답 반영해 다시 만들기</button>
+    <option value="openai">openai</option><option value="rawhttp">rawhttp</option><option value="script">script(시험용)</option></select></label>
+  <label class="sitesOnly" title="mock 폴더의 labels.json으로 S08·S20을 채움 (시험용)"><input type="checkbox" id="optFixture"> 정답 레이블</label>
+  <label class="sitesOnly" title="자기 대조 불통 시 진단 루프(S22~S24)"><input type="checkbox" id="optDiag"> 진단 루프</label>
+  <label class="sitesOnly" title="작업 폴더에 남은 사람 답·수정을 이어서 씀"><input type="checkbox" id="optResume" checked> 이어서</label>
+  <button id="btnAgent" class="agentOnly" title="LLM이 도면을 보고 도구를 하나씩 불러 3D를 만듭니다. 과정은 가운데 [LLM 작업 과정] 탭에 실시간으로 보입니다">LLM에게 3D 맡기기</button>
+  <button id="btnAgentStop" class="agentOnly" title="LLM 작업을 지금 단계에서 멈춥니다. 그때까지 만든 명세로 3D와 보고를 남깁니다">LLM 작업 멈추기</button>
+  <button id="btnSurvey" class="sitesOnly" title="폴더 안 도면을 DXF로 바꾸고 종류·처리 가능 여부를 검사해 3D로 만들 도면을 고릅니다">도면 검사하기</button>
+  <button id="btnOpen" class="sitesOnly" title="고른 도면(없으면 폴더 도면 전부)으로 판단을 돌려 명세와 3D를 만듭니다">3D 만들기 시작</button>
+  <button id="btnRerun" class="sitesOnly" title="저장한 사람 답·명세 수정을 반영해 명세와 3D를 다시 만듭니다">답 반영해 다시 만들기</button>
   <span id="files"></span>
 </header>
 <div id="flowBar">
@@ -45,14 +49,16 @@
         <option value="unknown">모름</option></select>
       <select id="boxUnit" class="hidden" title="상자가 가리킬 유닛(S07)"></select>
       <span id="boxHint" class="small"></span></div>
-    <div id="svgWrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div id="svgWrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+      <img id="agentImg" class="hidden" alt="LLM이 본 그림"></div>
   </section>
   <section id="paneSpec">
     <div class="paneHead">
-      <button class="tab" data-tab="pick" title="[도면 검사하기] 결과: 도면별 종류·변환·처리 가능 여부와 고르기">도면 검사 결과 <span id="pCount"></span></button>
-      <button class="tab on" data-tab="units" title="만든 유닛(부품) 목록과 명세 수정">유닛</button>
-      <button class="tab" data-tab="queue" title="규칙·LLM이 확신하지 못해 사람 답을 기다리는 항목">사람 확인 큐 <span id="qCount"></span></button>
-      <button class="tab" data-tab="issues" title="남은 문제와 도면-3D 자기 대조 결과">문제·대조 <span id="iCount"></span></button>
+      <button class="tab agentOnly" data-tab="agent" title="LLM이 부른 도구·이유·결과·그림·대조 점수와 보고, 지시 칸">LLM 작업 과정 <span id="aCount"></span></button>
+      <button class="tab sitesOnly" data-tab="pick" title="[도면 검사하기] 결과: 도면별 종류·변환·처리 가능 여부와 고르기">도면 검사 결과 <span id="pCount"></span></button>
+      <button class="tab on sitesOnly" data-tab="units" title="만든 유닛(부품) 목록과 명세 수정">유닛</button>
+      <button class="tab sitesOnly" data-tab="queue" title="규칙·LLM이 확신하지 못해 사람 답을 기다리는 항목">사람 확인 큐 <span id="qCount"></span></button>
+      <button class="tab sitesOnly" data-tab="issues" title="남은 문제와 도면-3D 자기 대조 결과">문제·대조 <span id="iCount"></span></button>
     </div>
     <div id="tabPick" class="tabBody hidden">
       <div id="pickHead" class="hint">[도면 고르기]를 누르면 폴더 안 도면마다 처리 가능성(자동 가능 · 영역 지정 필요 · 3D화 어려움)과 이유를 보여 줍니다.</div>
@@ -61,6 +67,19 @@
         <button id="btnPickSave" title="체크한 도면·범위를 저장(prep.json)하고 그것만으로 3D를 만듭니다">고른 도면으로 3D 만들기</button>
         <button id="btnPickClear" title="저장한 고르기(prep.json)를 지워 다음 실행에 폴더 도면 전부를 씁니다">도면 선택 지우기</button></div>
       <div id="pickMsg" class="msg"></div>
+    </div>
+    <div id="tabAgent" class="tabBody hidden">
+      <div id="agentHead" class="hint">[LLM에게 3D 맡기기]를 누르면 LLM이 도면을 보고 도구를 하나씩 부릅니다. 단계마다 무엇을 왜 했는지가 여기에 쌓입니다.</div>
+      <div id="agentSteps"></div>
+      <div id="agentReport" class="card hidden"></div>
+      <div class="detailHead"><textarea id="agentInstr" rows="2" spellcheck="false"
+        placeholder="LLM에게 지시(한국어 문장). 예: 유닛은 프레임·모터·레일 3개로 나눠 / 오른쪽 아래 표는 무시해 / 모터는 원기둥으로"></textarea></div>
+      <div class="detailHead">
+        <button id="btnAgentInstr" title="일하는 중이면 다음 단계부터 지시를 따릅니다. 끝난 뒤면 다음 [지시 반영해 이어서 하기]에 씁니다">지시 보내기</button>
+        <button id="btnAgentCont" title="지금까지의 작업 상태에서 지시를 반영해 LLM이 이어서 일합니다(지시는 계속 쌓임)">지시 반영해 이어서 하기</button>
+        <button id="btnAgentRestart" title="작업 상태를 비우고 처음부터 다시 맡깁니다(쓴 지시는 그대로 씀)">처음부터 다시 맡기기</button></div>
+      <div id="agentMsg" class="msg"></div>
+      <div id="agentFiles" class="small"></div>
     </div>
     <div id="tabUnits" class="tabBody">
       <div id="unitList"></div>

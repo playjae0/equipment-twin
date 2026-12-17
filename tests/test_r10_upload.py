@@ -119,7 +119,7 @@ def client(ucfg, tmp_path):
     from eqtwin.ui.app import create_app
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return TestClient(create_app(ucfg, tmp_path / "ui"))
+        return TestClient(create_app({**ucfg, "agent": {**(ucfg.get("agent") or {}), "mode": "sites"}}, tmp_path / "ui"))
 
 
 def _put(c, folder, name, data):
@@ -192,7 +192,7 @@ def upload_smoke(cfg: dict, a: Path, b: Path, work: Path, nounit: Optional[Path]
     import uvicorn
     from eqtwin.ui.app import create_app
     node = shutil.which("node")
-    srv = uvicorn.Server(uvicorn.Config(create_app(cfg, work), host="127.0.0.1", port=_free_port(),
+    srv = uvicorn.Server(uvicorn.Config(create_app({**cfg, "agent": {**(cfg.get("agent") or {}), "mode": "sites"}}, work), host="127.0.0.1", port=_free_port(),
                                        log_level="warning"))
     t = threading.Thread(target=srv.run, daemon=True)
     t.start()

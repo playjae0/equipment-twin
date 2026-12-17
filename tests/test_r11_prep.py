@@ -206,7 +206,7 @@ def test_workbench_survey_queue_and_prep(d2, tmp_path):
 def test_api_routes(d2, tmp_path):
     from fastapi.testclient import TestClient
     from eqtwin.ui.app import create_app
-    c = TestClient(create_app(load_config(None), tmp_path / "ui"))
+    c = TestClient(create_app({**load_config(None), "agent": {**(load_config(None).get("agent") or {}), "mode": "sites"}}, tmp_path / "ui"))
     r = c.post("/api/survey", json={"path": str(d2[0]), "llm": "none"})
     assert r.status_code == 200 and r.json()["counts"]["selected"] == 3
     prep = r.json()["prep"]

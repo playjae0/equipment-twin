@@ -147,7 +147,7 @@ def js_smoke(cfg: dict, bundle: Path, work: Path, timeout: int = 300) -> dict:
     import uvicorn
     from eqtwin.ui.app import create_app
     cfg = dict(cfg, ui=dict(cfg.get("ui") or {}, drawings_root=str(bundle.parent)))  # 폴더 목록 = 묶음 폴더
-    app = create_app(cfg, work)
+    app = create_app({**cfg, "agent": {**(cfg.get("agent") or {}), "mode": "sites"}}, work)
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]

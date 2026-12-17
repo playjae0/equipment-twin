@@ -59,6 +59,8 @@ function makeDocument(htmlPath) {
   doc.root = new Elem("body", doc);
   doc.createElement = (t) => new Elem(t, doc);
   doc.createElementNS = (_ns, t) => new Elem(t, doc);
+  doc.createTextNode = (t) => { const e = new Elem("#text", doc); e.textContent = t; return e; };
+  doc.body = doc.root;
   // index.html의 id를 모두 만든다(없는 id를 app.js가 찾으면 오류)
   for (const m of html.matchAll(/<(\w+)[^>]*\sid="([\w-]+)"[^>]*>/g)) {
     const e = new Elem(m[1], doc); e.setAttribute("id", m[2]);

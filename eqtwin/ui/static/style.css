@@ -72,3 +72,18 @@ footer#status.err { background: #8a1f1f; }
 #flowWhy:empty { display: none; }
 .flowHl { outline: 3px solid #f0a400 !important; outline-offset: 1px; box-shadow: 0 0 6px #f0a400; }
 svg.flowHl { outline-offset: -3px; }
+
+/* R20 LLM 작업 과정 */
+body.mode-agent .sitesOnly, body.mode-sites .agentOnly { display: none !important; }
+#agentSteps { overflow: auto; flex: 1; min-height: 80px; border-bottom: 1px solid #ccd; }
+.astep { padding: 3px 6px; border-bottom: 1px solid #eef; cursor: pointer; }
+.astep.on { background: #ffe7dc; }
+.astep .why { color: #345; }
+.astep .res { color: #667; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.astep.err { background: #fff4f4; }
+.astep img { height: 48px; margin: 2px 4px 0 0; border: 1px solid #ccd; vertical-align: top; }
+.astep .instr { color: #8a4b00; font-size: 11px; }
+#agentReport { max-height: 30%; overflow: auto; }
+#agentInstr { min-height: 44px; flex: 1; font-family: inherit; font-size: 13px; }
+#agentImg { width: 100%; height: 100%; object-fit: contain; display: block; background: #fff; }
+#btnAgent { background: #f0a400; font-weight: bold; }

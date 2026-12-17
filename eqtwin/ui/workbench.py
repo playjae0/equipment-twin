@@ -596,25 +596,7 @@ class Workbench:
         if self.res.spec is not None and not self.res.spec.units:
             # 유닛 0개(NO_UNITS): 빈 3D. 이유는 요약(summary.no_units)에 있다
             return {"meshes": {}, "instances": [], "bounds": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]], "joints": []}
-        asm = self._assembly()
-        meshes = {}
-        inst = []
-        cidx = {u.id: i for i, u in enumerate(asm.spec.units)}   # 유닛 색 번호(raster.py와 같은 순서)
-        for key in asm.order:
-            n = asm.nodes[key]
-            uid = n.unit.id
-            if uid not in meshes:
-                m = asm.local_mesh(key)
-                meshes[uid] = {"v": [_r(x) for x in m.vertices.reshape(-1)], "f": [int(i) for i in m.faces.reshape(-1)],
-                               "class": n.unit.function_class, "color_index": cidx.get(uid, 0)}
-            inst.append({"key": key, "unit": uid, "m": [_r(x, 5) for x in n.world.reshape(-1)]})
-        lo, hi = asm.bounds()
-        joints = []
-        for uid, j in asm.joint_table()["joints"].items():
-            joints.append({"unit": uid, "type": j["type"], "axis": j["axis"], "range": j["range"], "home": j["home"],
-                           "q": self.q.get(uid, j["home"])})
-        return {"meshes": meshes, "instances": inst, "bounds": [[_r(x) for x in lo], [_r(x) for x in hi]],
-                "joints": joints}
+        return model_payload(self._assembly(), self.q)
 
     def pose(self, q: Dict[str, float]) -> dict:
         """관절 값 → 인스턴스 world 행렬(CLI build --joint와 같은 계산)."""
@@ -679,6 +661,32 @@ class Workbench:
 
 UPLOAD_EXT = (".dwg", ".dxf")
 _BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def model_payload(asm: Assembly, q: Optional[Dict[str, float]] = None) -> dict:
+    """유닛별 mesh(국소 좌표)와 인스턴스별 world 행렬 → 화면 WebGL 뷰어 입력(자리 통로·에이전트 공통)."""
+    q = q or {}
+    meshes = {}
+    inst = []
+    cidx = {u.id: i for i, u in enumerate(asm.spec.units)}   # 유닛 색 번호(raster.py와 같은 순서)
+    for key in asm.order:
+        n = asm.nodes[key]
+        uid = n.unit.id
+        if uid not in meshes:
+            m = asm.local_mesh(key)
+            meshes[uid] = {"v": [_r(x) for x in m.vertices.reshape(-1)], "f": [int(i) for i in m.faces.reshape(-1)],
+                           "class": n.unit.function_class, "color_index": cidx.get(uid, 0)}
+        inst.append({"key": key, "unit": uid, "m": [_r(x, 5) for x in n.world.reshape(-1)]})
+    lo, hi = asm.bounds()
+    joints = []
+    for uid, j in asm.joint_table()["joints"].items():
+        joints.append({"unit": uid, "type": j["type"], "axis": j["axis"], "range": j["range"], "home": j["home"],
+                       "q": q.get(uid, j["home"])})
+    return {"meshes": meshes, "instances": inst, "bounds": [[_r(x) for x in lo], [_r(x) for x in hi]],
+            "joints": joints}
+
+
+EMPTY_MODEL = {"meshes": {}, "instances": [], "bounds": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]], "joints": []}
 
 
 def upload_root(cfg: dict) -> Path:

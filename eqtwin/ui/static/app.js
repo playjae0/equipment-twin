@@ -8,6 +8,7 @@ const S = {
   unit: null, qkey: null, viewer: null, vb: null, q: {},
   survey: null, pickDraft: null, pickFile: null, boxMode: false, skipped: {},
   flowMode: null, cropOk: {}, flow: null,   // R13 단계 막대: pick(도면 고르는 중)·run(실행 결과 보는 중)
+  mode: "agent", agent: null, aSteps: [], aTimer: null, aStep: null, aModelN: -1,   // R20 LLM 작업자
 };
 
 // ---- 공통 --------------------------------------------------------------------------
@@ -161,6 +162,14 @@ async function uploadGroups(items) {
   const first = S.lastUpload.paths[0];
   $("folderPath").value = first;
   $("folderSel").value = first;
+  const rest0 = groups.length > 1 ? ` · 나머지 ${groups.length - 1}대는 폴더 목록에 있음` : "";
+  if (S.mode === "agent") {
+    // LLM 작업자 방식: 올리면 바로 LLM에게 맡긴다(도면 종류·범위·유닛을 LLM이 도구로 정함)
+    await agentStart(false);
+    S.lastUpload.opened = $("status").className !== "err";
+    if (S.lastUpload.opened) status(`올리기 ${S.lastUpload.files}개 → LLM이 일하는 중입니다. 가운데 [LLM 작업 과정]에 단계가 쌓입니다${rest0}`);
+    return S.lastUpload;
+  }
   // 먼저 도면을 조사한다. 한 설비 도면뿐(모두 자동 가능·범위 없음)이면 바로 실행, 섞여 있으면 도면 고르기에서 멈춤
   await surveyFolder();
   if ($("status").className === "err") return S.lastUpload;
@@ -790,7 +799,7 @@ function renderIssues() {
 // ---- 3D ----------------------------------------------------------------------------
 async function refreshModel() {
   if (!S.viewer) return;
-  S.model = await api("GET", "/api/model");
+  S.model = await api("GET", S.mode === "agent" ? "/api/agent/model" : "/api/model");
   S.viewer.setModel(S.model);
   renderJoints();
 }
@@ -845,6 +854,7 @@ async function homePose() {
 async function selectUnit(uid, keepTab) {
   S.unit = uid || null;
   highlight();
+  if (S.mode === "agent") { if (S.unit) status(`선택: ${S.unit}`); return; }
   for (const r of $("unitList").children) r.classList.toggle("on", r.dataset.unit === S.unit);
   if (S.unit) {
     if (!keepTab) switchTab("units");
@@ -871,6 +881,7 @@ function highlight() {
 
 function switchTab(name) {
   for (const b of document.querySelectorAll(".tab")) b.classList.toggle("on", b.dataset.tab === name);
+  $("tabAgent").classList.toggle("hidden", name !== "agent");
   $("tabPick").classList.toggle("hidden", name !== "pick");
   $("tabUnits").classList.toggle("hidden", name !== "units");
   $("tabQueue").classList.toggle("hidden", name !== "queue");
@@ -898,6 +909,7 @@ function cleanSurvey() {
 
 function computeFlow() {
   const F = (step, todo, act, why, done) => ({ step, todo, act: act || null, why: why || "", done: !!done, blocked: !!why && !done });
+  if (S.mode === "agent") return agentFlow(F);
   const st = S.state || {};
   if (S.flowMode === "pick" && S.survey) {
     const sel = S.pickDraft.sheets;
@@ -960,7 +972,9 @@ function renderFlow() {
   const prev = S.flow && S.flow.act;
   if (prev && prev.classList) prev.classList.remove("flowHl");
   S.flow = f;
+  const names = S.mode === "agent" ? AGENT_STEPS : FLOW_STEPS;
   for (let i = 1; i <= FLOW_STEPS.length; i++) {
+    $("flow" + i).textContent = "①②③④⑤"[i - 1] + " " + names[i - 1];
     const c = i < f.step || (i === f.step && f.done) ? "done" : i === f.step ? (f.blocked ? "blocked" : "now") : "";
     $("flow" + i).className = "step" + (c ? " " + c : "");
   }
@@ -975,6 +989,191 @@ function cropOk() {
   S.cropOk[f] = true;
   renderPick();
   status(`${f}: 범위를 확인했습니다`);
+}
+
+// ---- LLM 작업자(R20) ------------------------------------------------------------------
+// LLM이 도구를 하나씩 불러 3D를 만든다. 화면은 과정(도구·이유·결과·그림·대조 점수)과 사람 지시만 다룬다.
+const AGENT_STEPS = ["도면 넣기", "LLM 실행", "결과 확인", "지시·다시 실행", "내려받기"];
+const END_TEXT = {
+  done: "끝(대조 통과)", done_low: "끝(대조 미달인 채로 끝냄)", give_up: "LLM이 포기함", cap_steps: "단계 상한 도달",
+  cap_time: "시간 상한 도달", format_fail: "LLM 답 형식 오류 반복", llm_error: "LLM 호출 실패", no_llm: "LLM 설정 없음", stopped: "사람이 멈춤",
+};
+const FILE_TEXT = { "spec.json": "명세 spec.json", "model.glb": "3D model.glb", "report.txt": "보고 report.txt",
+  "trace.jsonl": "단계 기록 trace.jsonl", "result.json": "숫자 결과 result.json", "calls.jsonl": "LLM 기록 calls.jsonl" };
+
+function setMode(m) {
+  S.mode = m === "sites" ? "sites" : "agent";
+  if (typeof document !== "undefined" && document.body && document.body.classList) {
+    document.body.classList.toggle("mode-agent", S.mode === "agent");
+    document.body.classList.toggle("mode-sites", S.mode === "sites");
+  }
+  if ($("optMode")) $("optMode").value = S.mode;
+  if (S.mode === "agent" && curTab() !== "agent") switchTab("agent");
+  if (S.mode === "sites" && curTab() === "agent") switchTab("units");
+  renderFlow();
+}
+
+function agentRunning() { return !!(S.agent && S.agent.status === "running"); }
+
+async function agentStart(cont) {
+  const path = $("folderPath").value.trim();
+  if (!path) { status("설비 폴더가 비었습니다. 도면을 끌어다 놓거나 위 목록에서 폴더를 고르세요", true); return; }
+  const text = $("agentInstr").value.trim();
+  await guard(cont ? "지시 반영해 이어서 하기" : "LLM에게 3D 맡기기", async () => {
+    const st = await api("POST", "/api/agent/start", { path, llm: $("optLlm").value || null, instr: text ? [text] : [], cont: !!cont });
+    $("agentInstr").value = "";
+    S.aSteps = []; S.aStep = null; S.aModelN = -1;
+    agentApply(st);
+    switchTab("agent");
+    agentPollLoop();
+    return `LLM이 일하는 중입니다(실행 ${st.run}). 단계가 [LLM 작업 과정]에 쌓입니다`;
+  });
+}
+
+async function agentInstr() {
+  const text = $("agentInstr").value.trim();
+  if (!text) { setMsg("agentMsg", "지시가 비었습니다. 위 칸에 한국어 문장으로 쓰세요", true); return; }
+  try {
+    const r = await api("POST", "/api/agent/instr", { text });
+    $("agentInstr").value = "";
+    setMsg("agentMsg", r.queued === "running" ? `지시 보냄: 다음 단계부터 LLM이 따릅니다 — "${text}"` :
+      `지시 저장: [지시 반영해 이어서 하기]를 누르면 씁니다(쌓인 지시 ${r.pending.length}개)`);
+    await agentPoll();
+  } catch (e) { setMsg("agentMsg", "지시 실패: " + e.message, true); }
+}
+
+async function agentStop() {
+  await guard("LLM 작업 멈추기", async () => {
+    agentApply(await api("POST", "/api/agent/stop"));
+    return "멈추라고 했습니다. 지금 단계가 끝나면 멈추고 보고를 남깁니다";
+  });
+}
+
+// 서버 상태를 받아 화면에 반영(단계는 이어 붙임)
+function agentApply(st) {
+  const prev = S.agent;
+  S.agent = st;
+  if (st.steps && st.steps.length) {
+    const have = new Set(S.aSteps.map((x) => x.n));
+    for (const x of st.steps) if (!have.has(x.n)) S.aSteps.push(x);
+  }
+  if (!prev || prev.run !== st.run) S.aSteps = (st.steps || []).slice();
+  renderAgent();
+}
+
+async function agentPoll() {
+  const st = await api("GET", "/api/agent/state?since=" + S.aSteps.length);
+  agentApply(st);
+  // 3D는 단계 수가 바뀌었을 때만 다시 받는다
+  if (S.viewer && st.n_steps !== S.aModelN) { S.aModelN = st.n_steps; await refreshModel(); }
+  return st;
+}
+
+function agentPollLoop() {
+  if (S.aTimer || typeof setInterval === "undefined" || (typeof window !== "undefined" && window.__EQTWIN_TEST__)) return;
+  S.aTimer = setInterval(async () => {
+    try {
+      const st = await agentPoll();
+      if (st.status !== "running") { clearInterval(S.aTimer); S.aTimer = null; status(agentEndLine()); }
+    } catch (e) { clearInterval(S.aTimer); S.aTimer = null; status("상태 받기 실패: " + e.message, true); }
+  }, 1000);
+}
+
+// 시험용: 끝날 때까지 상태를 받는다(브라우저에서는 agentPollLoop가 1초마다 한다)
+async function agentWait(maxTries) {
+  for (let i = 0; i < (maxTries || 600); i++) {
+    const st = await agentPoll();
+    if (st.status !== "running") { status(agentEndLine()); return st; }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return S.agent;
+}
+
+function agentEndLine() {
+  const a = S.agent || {};
+  if (a.error) return "LLM 작업 오류: " + a.error;
+  const r = a.result || {};
+  const sc = r.score == null ? "-" : r.score.toFixed(3);
+  return `LLM 작업 ${END_TEXT[r.end] || r.end || "끝"}: 단계 ${r.steps || a.n_steps}, 유닛 ${r.units || 0}, 대조 ${sc}${r.pass ? " 통과" : " 미달"}, LLM 호출 ${r.llm_calls || 0}회`;
+}
+
+function renderAgent() {
+  const a = S.agent || {};
+  if ($("aCount")) $("aCount").textContent = a.n_steps ? `(${a.n_steps})` : "";
+  const sc = a.score == null ? "-" : Number(a.score).toFixed(3);
+  const head = !a.status || a.status === "idle" ? "[LLM에게 3D 맡기기]를 누르면 LLM이 도면을 보고 도구를 하나씩 부릅니다. 단계마다 무엇을 왜 했는지가 여기에 쌓입니다." :
+    `${a.status === "running" ? "일하는 중" : "끝"} · 실행 ${a.run} · 단계 ${a.n_steps} · 도달: ${a.stage}/5 ${a.stage_name || ""} · 유닛 ${(a.units || []).length} · 대조 ${sc}${a.pass ? " 통과" : ""}` +
+    ((a.instructions || []).length ? ` · 지시 ${a.instructions.length}개` : "") + ((a.inbox || []).length ? ` · 전달 대기 ${a.inbox.length}` : "") +
+    ((a.pending || []).length ? ` · 다음 실행에 쓸 지시 ${a.pending.length}` : "");
+  $("agentHead").textContent = head;
+  const box = $("agentSteps");
+  box.innerHTML = "";
+  for (const x of S.aSteps) {
+    const row = el("div", { class: "astep" + (x.ok ? "" : " err") + (S.aStep === x.n ? " on" : "") });
+    row.dataset.n = String(x.n);
+    const top = el("div", {});
+    top.appendChild(el("b", {}, `${x.n}. ${x.tool}`));
+    top.appendChild(document.createTextNode(" "));
+    top.appendChild(badge(x.ok ? "ok" : "err", x.ok ? "성공" : "오류", x.error || ""));
+    if (x.score != null) top.appendChild(badge(x.pass ? "ok" : "warn", `대조 ${Number(x.score).toFixed(3)}`));
+    row.appendChild(top);
+    if (x.instruction) row.appendChild(el("div", { class: "instr" }, "받은 지시: " + x.instruction));
+    if (x.why) row.appendChild(el("div", { class: "why" }, "이유: " + x.why));
+    row.appendChild(el("div", { class: "res", title: x.args || "" }, (x.error ? "오류: " + x.error : x.result || "") + (x.args ? `  · 인자 ${x.args}` : "")));
+    for (const im of x.images || []) {
+      const [n, k] = im.split("/");
+      const img = el("img", { src: `/api/agent/img/${n}/${k}.png`, alt: `단계 ${n} 그림`, title: "누르면 가운데에 크게" });
+      img.onclick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); showAgentImg(n, k); };
+      row.appendChild(img);
+    }
+    row.onclick = () => { S.aStep = x.n; if ((x.images || []).length) { const [n, k] = x.images[0].split("/"); showAgentImg(n, k); } renderAgent(); };
+    box.appendChild(row);
+  }
+  if (a.status === "running" && box.lastChild && box.lastChild.scrollIntoView) box.lastChild.scrollIntoView({ block: "nearest" });
+  const rep = $("agentReport");
+  if (a.status === "finished" && (a.report || a.error)) {
+    rep.classList.remove("hidden");
+    rep.textContent = (a.error ? "오류: " + a.error + "\n" : "") + (a.report || "");
+  } else rep.classList.add("hidden");
+  const fb = $("agentFiles");
+  fb.innerHTML = "";
+  if ((a.files || []).length) {
+    fb.appendChild(document.createTextNode("내려받기: "));
+    for (const f of a.files) {
+      const l = el("a", { href: "/api/agent/file/" + f, download: f }, FILE_TEXT[f] || f);
+      fb.appendChild(l); fb.appendChild(document.createTextNode("  "));
+    }
+  }
+  $("btnAgentStop").disabled = !agentRunning();
+  $("btnAgent").disabled = agentRunning();
+  $("btnAgentCont").disabled = agentRunning() || !a.run;
+  $("btnAgentRestart").disabled = agentRunning() || !a.run;
+  renderFlow();
+}
+
+function showAgentImg(n, k) {
+  const img = $("agentImg");
+  img.setAttribute("src", `/api/agent/img/${n}/${k}.png`);
+  img.classList.remove("hidden");
+  $("svg").classList.add("hidden");
+}
+
+function agentFlow(F) {
+  const a = S.agent || {};
+  const path = $("folderPath").value.trim();
+  if (!a.run) {
+    if (!path) return F(1, "① 도면(DWG·DXF) 파일이나 설비 폴더를 이 창에 끌어다 놓으세요(놓으면 LLM이 바로 일을 시작합니다). 이미 있는 폴더는 위 목록에서 고르세요.", $("folderSel"));
+    return F(1, "① 폴더를 골랐습니다. 하고 싶은 말이 있으면 가운데 지시 칸에 쓰고 [LLM에게 3D 맡기기]를 누르세요", $("btnAgent"));
+  }
+  if (a.status === "running") return F(2, `② LLM이 일하는 중(단계 ${a.n_steps}, 도달 ${a.stage}/5 ${a.stage_name || ""}). 잘못 가면 지시 칸에 쓰고 [지시 보내기], 그만하려면 [LLM 작업 멈추기]`, null);
+  if (a.error) return F(2, "② LLM 작업이 오류로 끝났습니다. 아래 보고의 오류 줄을 보고 설정·도면을 고친 뒤 [LLM에게 3D 맡기기]", $("btnAgent"), "오류: " + a.error);
+  const r = a.result || {};
+  if ((a.pending || []).length) return F(4, `④ 저장한 지시 ${a.pending.length}개가 있습니다. [지시 반영해 이어서 하기]를 누르세요`, $("btnAgentCont"));
+  if (!r.pass) {
+    const why = `끝난 이유: ${END_TEXT[r.end] || r.end || "-"} · 도달 ${a.stage}/5 ${a.stage_name || ""}`;
+    return F(4, "④ 대조가 통과하지 못했습니다. 보고와 단계 그림을 보고, 고칠 점을 지시 칸에 써서 [지시 보내기] → [지시 반영해 이어서 하기]", $("agentInstr"), why);
+  }
+  return F(5, `⑤ 끝: 유닛 ${(a.units || []).length}개, 대조 ${Number(a.score).toFixed(3)} 통과. 오른쪽 3D를 확인하고 아래 [내려받기]에서 spec.json·model.glb를 받으세요. 고칠 점이 있으면 지시를 써서 이어서 하기`, null, "", true);
 }
 
 // ---- 시작 ----------------------------------------------------------------------------
@@ -1000,6 +1199,13 @@ async function init() {
   for (const [id, v] of [["btnViewIso", "iso"], ["btnViewFront", "front"], ["btnViewTop", "top"], ["btnViewSide", "side_right"]]) {
     $(id).onclick = () => { if (S.viewer && S.viewer.setView) S.viewer.setView(v); };
   }
+  $("btnAgent").onclick = () => agentStart(false);
+  $("btnAgentStop").onclick = agentStop;
+  $("btnAgentInstr").onclick = agentInstr;
+  $("btnAgentCont").onclick = () => agentStart(true);
+  $("btnAgentRestart").onclick = () => agentStart(false);
+  $("optMode").onchange = () => setMode($("optMode").value);
+  $("folderSel").addEventListener && $("folderSel").addEventListener("change", () => renderFlow());
   $("btnPickFiles").onclick = () => $("fileInput").click();
   $("btnPickDir").onclick = () => $("dirInput").click();
   $("fileInput").onchange = () => onPicked($("fileInput"));
@@ -1008,12 +1214,24 @@ async function init() {
   bindSvg();
   try {
     S.viewer = new Viewer($("gl"));
-    S.viewer.onPick = (hit) => selectUnit(hit ? hit.unit : null);
+    S.viewer.onPick = (hit) => selectUnit(hit ? hit.unit : null);   // LLM 작업자 방식이면 강조만
   } catch (e) { status("3D 뷰어를 켤 수 없습니다: " + e.message, true); }
   try {
     await loadFolders();
     S.state = await api("GET", "/api/state");
-    if (S.state.opened) {
+    setMode(S.state.mode || "agent");
+    if (S.mode === "agent") {
+      if (S.state.start) { $("folderPath").value = S.state.start; $("folderSel").value = S.state.start; }
+      const ag = S.state.agent || {};
+      if (ag.run) {
+        if (ag.src) $("folderPath").value = ag.src;
+        S.aSteps = []; agentApply(await api("GET", "/api/agent/state"));
+        await refreshModel();
+        if (agentRunning()) agentPollLoop();
+      }
+      renderAgent();
+      status(S.state.start ? `시작 폴더: ${S.state.start} — [LLM에게 3D 맡기기]를 누르세요` : "도면을 끌어다 놓거나 설비 폴더를 고른 뒤 [LLM에게 3D 맡기기]");
+    } else if (S.state.opened) {
       $("folderPath").value = S.state.src;
       await refreshAll(true);
       status("준비됨");
@@ -1024,4 +1242,5 @@ async function init() {
 if (typeof window !== "undefined" && !window.__EQTWIN_TEST__) window.addEventListener("DOMContentLoaded", init);
 if (typeof module !== "undefined") module.exports = {
     noUnitsMsg, S, init, computeFlow, renderFlow, cropOk, cleanSurvey, curTab, surveyFolder, togglePick, showPickFile, savePick, clearPick, finishBox, setBoxMode,
+    setMode, agentStart, agentInstr, agentStop, agentPoll, agentWait, agentApply, renderAgent, agentFlow, agentEndLine, showAgentImg, AGENT_STEPS,
     okAnswer, skipCard, fixCard, nextCard, showQueue, groupFiles, takeDrop, collectDrop, handleDrop, uploadGroups, onPicked, selectUnit, openFolder, rerun, applyEdit, undoEdit, saveAnswer, clearAnswer, homePose, switchTab, highlight, pickSheet };

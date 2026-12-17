@@ -47,7 +47,7 @@ def _free_port() -> int:
 def flow_smoke(cfg: dict, folder: Path, work: Path, crops: dict, variant: str = "") -> dict:
     import uvicorn
     from eqtwin.ui.app import create_app
-    srv = uvicorn.Server(uvicorn.Config(create_app(cfg, work), host="127.0.0.1", port=_free_port(), log_level="warning"))
+    srv = uvicorn.Server(uvicorn.Config(create_app({**cfg, "agent": {**(cfg.get("agent") or {}), "mode": "sites"}}, work), host="127.0.0.1", port=_free_port(), log_level="warning"))
     t = threading.Thread(target=srv.run, daemon=True)
     t.start()
     t0 = time.time()
