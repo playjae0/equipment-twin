@@ -659,6 +659,7 @@ const VERDICT = { auto: "자동 가능", needs_region: "영역 지정 필요", h
 async function surveyFolder() {
   const path = $("folderPath").value.trim();
   if (!path) { status("설비 폴더 경로가 비었습니다", true); return; }
+  let warn = "";
   await guard("도면 고르기(조사)", async () => {
     S.survey = await api("POST", "/api/survey", { path, llm: $("optLlm").value || null });
     S.pickDraft = JSON.parse(JSON.stringify(S.survey.saved_prep || S.survey.prep));
@@ -671,7 +672,11 @@ async function surveyFolder() {
     const c = S.survey.counts;
     setMsg("pickMsg", S.survey.saved_prep ? "저장된 고르기를 불러왔습니다" :
       `제안: ${c.selected}/${c.files}장 고름 (자동 가능 ${c.auto} · 영역 지정 필요 ${c.needs_region} · 3D화 어려움 ${c.hard})`);
+    // DWG 일부를 DXF로 못 바꾼 경우(전부 실패는 서버가 오류로 돌려준다): 조용히 목록에서 빠지지 않게 알린다
+    const cv = S.survey.convert;
+    if (cv && cv.message) { warn = cv.message; setMsg("pickMsg", cv.message, true); }
   });
+  if (warn) status(warn + " — 목록에는 바뀐 도면만 있습니다. 변환 기록: 작업 폴더 dxf/convert.json", true);
 }
 
 function draftOf(file) { return (S.pickDraft ? S.pickDraft.sheets : []).filter((x) => x.file === file); }
@@ -683,7 +688,8 @@ function renderPick() {
   const c = S.survey.counts;
   $("pCount").textContent = `(${S.pickDraft.sheets.length}/${c.files})`;
   $("pickHead").textContent = `${S.survey.folder} · 도면 ${c.files}장 · 제안 묶음 ${S.survey.proposed_group || "없음"}` +
-    (S.survey.queue.length ? ` · 사람 판정 필요 ${S.survey.queue.length}` : "");
+    (S.survey.queue.length ? ` · 사람 판정 필요 ${S.survey.queue.length}` : "") +
+    (S.survey.convert && S.survey.convert.failed.length ? ` · DXF 변환 실패 ${S.survey.convert.failed.length}` : "");
   for (const f of S.survey.files) {
     const row = el("div", { class: "pick" + (f.file === S.pickFile ? " on" : ""), id: "pickRow_" + S.survey.files.indexOf(f) });
     row.dataset.file = f.file;

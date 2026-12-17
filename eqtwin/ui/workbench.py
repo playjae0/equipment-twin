@@ -76,6 +76,7 @@ class Workbench:
         self.q: Dict[str, float] = {}
         self._sheet_cache: Dict[str, dict] = {}
         self._thumb_ir: Dict[str, Any] = {}
+        self._convert = None   # 마지막 DWG 변환 결과(ConvertReport)
 
     # ---- 도면 고르기(흐름 ①②③) ------------------------------------------------------
     def _work_of(self, src: Path) -> Path:
@@ -87,8 +88,29 @@ class Workbench:
         scan = scan_input(src)
         if scan["reason"]:
             raise WorkbenchError(explain(scan))
-        dxf_dir, _ = prepare_drawings(src, self._work_of(src), self.cfg.get("dwg") or {})
+        dxf_dir, rep = prepare_drawings(src, self._work_of(src), self.cfg.get("dwg") or {})
+        self._convert = rep
+        if rep is not None and rep.failed:
+            log = self._work_of(src) / "dxf" / "convert.json"
+            print(f"[작업대] {rep.message()} — 변환 기록 {log}", flush=True)
+            if not any(Path(dxf_dir).glob("*.dxf")):
+                hint = " — dwg.converter·도구 경로 설정 확인(python run.py selftest)" \
+                    if "DWG_TOOL_MISSING" in rep.codes() else f" — 변환 기록 {log}"
+                raise WorkbenchError(rep.message() + hint)
         return Path(dxf_dir)
+
+    def _missing(self, file: str) -> str:
+        info = self._convert_info()
+        bad = [x for x in (info or {}).get("failed", []) if Path(x["file"]).stem == Path(file).stem]
+        return f"도면 없음: {file}" + (f" (DXF 변환 실패 {bad[0]['code']})" if bad else "")
+
+    def _convert_info(self) -> Optional[dict]:
+        """마지막 변환 결과(화면용): 개수·코드·실패 안내 한 줄. DWG가 없었으면 None."""
+        rep = getattr(self, "_convert", None)
+        if rep is None:
+            return None
+        return {"total": len(rep.items), "ok": rep.ok, "codes": rep.codes(), "message": rep.message(),
+                "failed": [{"file": i.src, "code": i.code} for i in rep.failed]}
 
     def survey(self, src: Path, llm: Optional[str] = None) -> dict:
         """폴더 도면 조사(CLI `prep`과 같은 함수). 저장된 prep.json이 있으면 그것을, 없으면 제안을 함께 돌려준다."""
@@ -107,6 +129,7 @@ class Workbench:
             answers = load_json_file(work / PREP_ANSWERS_FILE, {})
             sv = survey(dxf_dir, self.cfg, llm=resolver, answers=answers)
             sv["src"] = str(src)
+            sv["convert"] = self._convert_info()
             write_survey(sv, work)
             saved = None
             if (work / PREP_FILE).exists():
@@ -169,7 +192,7 @@ class Workbench:
         if p.suffix.lower() == ".dwg":
             p = p.with_suffix(".dxf")
         if not p.exists():
-            raise WorkbenchError(f"도면 없음: {file}")
+            raise WorkbenchError(self._missing(file))
         px = int(px or (self.cfg.get("prep") or {}).get("thumb_px", 360))
         key = (str(p), p.stat().st_mtime)
         if self._thumb_ir.get("key") != key:
@@ -525,7 +548,7 @@ class Workbench:
         if p.suffix.lower() == ".dwg":
             p = p.with_suffix(".dxf")
         if not p.exists():
-            raise WorkbenchError(f"도면 없음: {file}")
+            raise WorkbenchError(self._missing(file))
         key = (str(p), p.stat().st_mtime)
         if self._thumb_ir.get("key") != key:
             self._thumb_ir = {"key": key, "ir": parse_dxf(p).ir}

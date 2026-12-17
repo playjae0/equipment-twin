@@ -7,10 +7,14 @@
 - none: 변환하지 않음 (DWG가 있으면 DWG_TOOL_MISSING)
 
 DXF는 변환 없이 그대로 쓴다. 도구 출력 문자열은 내부 기록(convert.json)에만 남고 반출 요약에는 코드만 간다.
+
+경로: 변환기에는 영문(ASCII)·공백 없는 임시 폴더의 drawing.dwg → drawing.dxf만 넘기고, 결과를 원래 이름으로 옮긴다.
+AutoCAD 스크립트(.scr)는 시스템 코드페이지로 읽히므로 한글이 든 경로가 깨져 DXF가 나오지 않는 경우를 피한다(R17).
 """
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -34,6 +38,7 @@ class ConvertItem:
     code: str
     seconds: float = 0.0
     detail: str = ""          # 도구 출력 끝부분 (내부 기록용)
+    cached: bool = False      # 앞서 만든 DXF가 DWG보다 새것이라 다시 변환하지 않음
 
 
 @dataclass
@@ -44,6 +49,22 @@ class ConvertReport:
     @property
     def ok(self) -> int:
         return sum(1 for i in self.items if i.code == "DWG_OK")
+
+    @property
+    def failed(self) -> List[ConvertItem]:
+        return [i for i in self.items if i.code != "DWG_OK"]
+
+    def message(self, limit: int = 3) -> str:
+        """실패 안내 한 줄(화면용). 실패가 없으면 빈 문자열."""
+        bad = self.failed
+        if not bad:
+            return ""
+        parts = []
+        for i in bad[:limit]:
+            d = " ".join((i.detail or "").split())[-160:]
+            parts.append(f"{i.src} {i.code}" + (f" ({d})" if d else ""))
+        more = f" 외 {len(bad) - limit}개" if len(bad) > limit else ""
+        return f"DWG {len(self.items)}개 중 {len(bad)}개를 DXF로 바꾸지 못함: " + "; ".join(parts) + more
 
     def codes(self) -> Dict[str, int]:
         out: Dict[str, int] = {}
@@ -105,30 +126,68 @@ def _tool_exists(cmd: List[str]) -> bool:
     return Path(exe).exists() or shutil.which(exe) is not None
 
 
+def _plain(s: str) -> bool:
+    """영문(ASCII)이고 공백이 없는 경로인가."""
+    try:
+        s.encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return " " not in s
+
+
+def temp_root(dcfg: dict) -> Path:
+    """변환용 임시 폴더의 상위. 영문·공백 없는 첫 후보(설정 dwg.temp_dir → 시스템 임시 → 공용 폴더 → 프로그램 폴더 runs)."""
+    here = Path(__file__).resolve().parents[2]
+    cands = [dcfg.get("temp_dir") or "", tempfile.gettempdir(),
+             os.path.join(os.environ.get("PUBLIC", ""), "eqtwin_tmp") if os.environ.get("PUBLIC") else "",
+             os.path.join(os.environ.get("ProgramData", ""), "eqtwin_tmp") if os.environ.get("ProgramData") else "",
+             str(here / "runs" / "_dwgtmp")]
+    for c in cands:
+        if not c or not _plain(str(c)):
+            continue
+        try:
+            Path(c).mkdir(parents=True, exist_ok=True)
+            return Path(c)
+        except OSError:
+            continue
+    return Path(tempfile.gettempdir())
+
+
 def convert_file(src: Path, dst: Path, dcfg: dict) -> ConvertItem:
+    """DWG 1개 → DXF 1개. 변환기에는 임시 폴더의 drawing.dwg·drawing.dxf만 넘긴다(한글·공백 경로 회피)."""
     src, dst = Path(src), Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
         dst.unlink()
     item = ConvertItem(src.name, dst.name, "DWG_FAILED")
     t0 = time.time()
-    with tempfile.TemporaryDirectory() as td:
+    root = temp_root(dcfg)
+    with tempfile.TemporaryDirectory(prefix="eqt", dir=str(root), ignore_cleanup_errors=True) as td:
+        tin, tout = Path(td) / "in" / "drawing.dwg", Path(td) / "out" / "drawing.dxf"
+        tin.parent.mkdir()
+        tout.parent.mkdir()
         script = None
         if dcfg.get("converter") == "accoreconsole":
             script = Path(td) / "to_dxf.scr"
             ver = _ACCORE_VER.get(str(dcfg.get("out_version", "ACAD2018")), "2018")
-            text = (dcfg.get("accore_script") or ACCORE_SCRIPT).replace("{out}", _posix(dst)).replace(
+            text = (dcfg.get("accore_script") or ACCORE_SCRIPT).replace("{out}", _posix(tout)).replace(
                 "{version}", ver)
             script.write_text(text, encoding="utf-8")
-        cmd = build_command(dcfg, src, dst, script)
+        cmd = build_command(dcfg, tin, tout, script)
         if not _tool_exists(cmd):
             item.code, item.detail = "DWG_TOOL_MISSING", f"도구 없음: {cmd[0] if cmd else dcfg.get('converter')}"
+            return item
+        try:
+            shutil.copyfile(src, tin)
+        except OSError as e:
+            item.detail = f"DWG를 임시 폴더로 복사 못함 {type(e).__name__}: {e}"
             return item
         try:
             p = subprocess.run(cmd, capture_output=True, timeout=float(dcfg.get("timeout_s", 180)))
             tail = (p.stdout or b"")[-400:] + (p.stderr or b"")[-400:]
             item.detail = tail.decode("utf-8", "replace").replace("\x00", "")
-            if dst.exists() and dst.stat().st_size > 0:
+            if tout.exists() and tout.stat().st_size > 0:
+                shutil.move(str(tout), str(dst))
                 item.code = "DWG_OK"
             else:
                 item.code = "DWG_NO_OUTPUT" if p.returncode == 0 else "DWG_FAILED"
@@ -239,7 +298,11 @@ def prepare_drawings(src: Path, work: Path, dcfg: dict) -> Tuple[Path, Optional[
     for p in dwgs:
         if p.stem.lower() in have:
             continue
-        rep.items.append(convert_file(p, out / f"{p.stem}.dxf", dcfg))
+        dst = out / f"{p.stem}.dxf"
+        if dst.exists() and dst.stat().st_size > 0 and dst.stat().st_mtime >= p.stat().st_mtime:
+            rep.items.append(ConvertItem(p.name, dst.name, "DWG_OK", cached=True))   # 화면이 여러 번 불러도 다시 변환하지 않음
+            continue
+        rep.items.append(convert_file(p, dst, dcfg))
     (out / "convert.json").write_text(json.dumps(rep.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
     return out, rep
 
