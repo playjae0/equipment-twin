@@ -1,0 +1,1013 @@
+{
+ "bundles": 40,
+ "single": {
+  "units": 400,
+  "kind_acc": 0.2,
+  "vol_iou_median": 0.8308,
+  "vol_iou_min": 0.1751,
+  "vol_iou_mean": 0.7872,
+  "sil_iou_median": 0.8629,
+  "sil_iou_min": 0.1851,
+  "holes_acc": 0.8,
+  "by_kind": {
+   "box": {
+    "n": 40,
+    "vol_iou_median": 1.0,
+    "vol_iou_min": 1.0
+   },
+   "cylinder": {
+    "n": 40,
+    "vol_iou_median": 1.0,
+    "vol_iou_min": 1.0
+   },
+   "hull": {
+    "n": 80,
+    "vol_iou_median": 0.521,
+    "vol_iou_min": 0.1751
+   },
+   "lathe": {
+    "n": 80,
+    "vol_iou_median": 0.8205,
+    "vol_iou_min": 0.7485
+   },
+   "prism": {
+    "n": 160,
+    "vol_iou_median": 0.8374,
+    "vol_iou_min": 0.5078
+   }
+  },
+  "met": {
+   "kind_acc": false,
+   "vol_iou_median": false,
+   "vol_iou_min": false,
+   "sil_iou_min": false,
+   "holes_acc": false
+  }
+ },
+ "single_failures": [
+  {
+   "kind_ok": false,
+   "vol_iou": 0.998,
+   "sil_iou": 0.99807,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.99807,
+    "side_right": 1.0
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U01"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.7651,
+   "sil_iou": 0.76667,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.76667
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U02"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.9087,
+   "sil_iou": 0.90649,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.90649
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U03"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.7779,
+   "sil_iou": 0.80952,
+   "sil_views": {
+    "front": 0.80952,
+    "top": 0.92063,
+    "side_right": 1.0
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U04"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.2151,
+   "sil_iou": 0.21037,
+   "sil_views": {
+    "front": 0.97822,
+    "top": 0.96733,
+    "side_right": 0.21037
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U05"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.782,
+   "sil_iou": 0.84,
+   "sil_views": {
+    "front": 0.84,
+    "top": 0.84,
+    "side_right": 1.0
+   },
+   "holes_ok": true,
+   "pred_kind": "cylinder",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U06"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.8246,
+   "sil_iou": 0.86957,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.86957,
+    "side_right": 0.86957
+   },
+   "holes_ok": true,
+   "pred_kind": "cylinder",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U07"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.5078,
+   "sil_iou": 0.5,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.5
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U08"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.999,
+   "sil_iou": 0.99861,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.99861,
+    "side_right": 1.0
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U01"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.8374,
+   "sil_iou": 0.84444,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.84444
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U02"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.9004,
+   "sil_iou": 0.89697,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.89697
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U03"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.7342,
+   "sil_iou": 0.77143,
+   "sil_views": {
+    "front": 0.77143,
+    "top": 0.925,
+    "side_right": 1.0
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U04"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.2757,
+   "sil_iou": 0.2819,
+   "sil_views": {
+    "front": 0.96319,
+    "top": 0.95267,
+    "side_right": 0.2819
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U05"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.7842,
+   "sil_iou": 0.84815,
+   "sil_views": {
+    "front": 0.84815,
+    "top": 0.84815,
+    "side_right": 1.0
+   },
+   "holes_ok": true,
+   "pred_kind": "cylinder",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U06"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.8612,
+   "sil_iou": 0.90123,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.90123,
+    "side_right": 0.90123
+   },
+   "holes_ok": true,
+   "pred_kind": "cylinder",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U07"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.5078,
+   "sil_iou": 0.5,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.5
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U08"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.998,
+   "sil_iou": 0.99764,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.99764,
+    "side_right": 1.0
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U01"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.8096,
+   "sil_iou": 0.80571,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.80571
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U02"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.8682,
+   "sil_iou": 0.87281,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.87281
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U03"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.7622,
+   "sil_iou": 0.7963,
+   "sil_views": {
+    "front": 0.7963,
+    "top": 0.92857,
+    "side_right": 1.0
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U04"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.2961,
+   "sil_iou": 0.31429,
+   "sil_views": {
+    "front": 0.95267,
+    "top": 0.93374,
+    "side_right": 0.31429
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U05"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.7966,
+   "sil_iou": 0.84842,
+   "sil_views": {
+    "front": 0.84842,
+    "top": 0.84842,
+    "side_right": 1.0
+   },
+   "holes_ok": true,
+   "pred_kind": "cylinder",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U06"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.8538,
+   "sil_iou": 0.875,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.875,
+    "side_right": 0.875
+   },
+   "holes_ok": true,
+   "pred_kind": "cylinder",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U07"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.5078,
+   "sil_iou": 0.5,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.5
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U08"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.9971,
+   "sil_iou": 0.99729,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.99729,
+    "side_right": 1.0
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s003",
+   "unit": "U01"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.7588,
+   "sil_iou": 0.7625,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.7625
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s003",
+   "unit": "U02"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.855,
+   "sil_iou": 0.85429,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.85429
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s003",
+   "unit": "U03"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.7705,
+   "sil_iou": 0.80556,
+   "sil_views": {
+    "front": 0.80556,
+    "top": 0.93162,
+    "side_right": 1.0
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s003",
+   "unit": "U04"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.2757,
+   "sil_iou": 0.2819,
+   "sil_views": {
+    "front": 0.96319,
+    "top": 0.95267,
+    "side_right": 0.2819
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s003",
+   "unit": "U05"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.7819,
+   "sil_iou": 0.84,
+   "sil_views": {
+    "front": 0.84,
+    "top": 0.84,
+    "side_right": 1.0
+   },
+   "holes_ok": true,
+   "pred_kind": "cylinder",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s003",
+   "unit": "U06"
+  }
+ ],
+ "seconds": 48.6,
+ "e2e": {
+  "units": 400,
+  "kind_acc": 0.2,
+  "vol_iou_median": 0.2143,
+  "vol_iou_min": 0.0,
+  "vol_iou_mean": 0.3767,
+  "sil_iou_median": 0.2267,
+  "sil_iou_min": 0.0,
+  "holes_acc": 0.6,
+  "by_kind": {
+   "box": {
+    "n": 40,
+    "vol_iou_median": 0.0678,
+    "vol_iou_min": 0.0477
+   },
+   "cylinder": {
+    "n": 40,
+    "vol_iou_median": 1.0,
+    "vol_iou_min": 1.0
+   },
+   "hull": {
+    "n": 80,
+    "vol_iou_median": 0.0876,
+    "vol_iou_min": 0.0
+   },
+   "lathe": {
+    "n": 80,
+    "vol_iou_median": 0.0159,
+    "vol_iou_min": 0.0
+   },
+   "prism": {
+    "n": 160,
+    "vol_iou_median": 0.6616,
+    "vol_iou_min": 0.0
+   }
+  },
+  "met": {
+   "kind_acc": false,
+   "vol_iou_median": false,
+   "vol_iou_min": false,
+   "sil_iou_min": false,
+   "holes_acc": false
+  }
+ },
+ "e2e_failures": [
+  {
+   "kind_ok": false,
+   "vol_iou": 0.998,
+   "sil_iou": 0.99807,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.99807,
+    "side_right": 1.0
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U01"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0,
+   "sil_iou": 0.0,
+   "holes_ok": false,
+   "pred_kind": null,
+   "truth_kind": "prism",
+   "error": "형상 없음",
+   "bundle": "m3_d0_s000",
+   "unit": "U02"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.9087,
+   "sil_iou": 0.90649,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.90649
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U03"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0,
+   "sil_iou": 0.0,
+   "holes_ok": false,
+   "pred_kind": null,
+   "truth_kind": "hull",
+   "error": "형상 없음",
+   "bundle": "m3_d0_s000",
+   "unit": "U04"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.2151,
+   "sil_iou": 0.21037,
+   "sil_views": {
+    "front": 0.97822,
+    "top": 0.96733,
+    "side_right": 0.21037
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U05"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0142,
+   "sil_iou": 0.04277,
+   "sil_views": {
+    "front": 0.05872,
+    "top": 0.04733,
+    "side_right": 0.04277
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U06"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.2807,
+   "sil_iou": 0.30233,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.30233,
+    "side_right": 0.30233
+   },
+   "holes_ok": true,
+   "pred_kind": "cylinder",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U07"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0,
+   "sil_iou": 0.0,
+   "sil_views": {},
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": "GeomError: X: box size는 양수여야 함 [10.0, 0.0, 100.0]",
+   "bundle": "m3_d0_s000",
+   "unit": "U08"
+  },
+  {
+   "kind_ok": true,
+   "vol_iou": 0.0729,
+   "sil_iou": 0.08178,
+   "sil_views": {
+    "front": 0.08178,
+    "top": 0.41711,
+    "side_right": 0.10256
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "box",
+   "error": null,
+   "bundle": "m3_d0_s000",
+   "unit": "U10"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.999,
+   "sil_iou": 0.99861,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.99861,
+    "side_right": 1.0
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U01"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0,
+   "sil_iou": 0.0,
+   "holes_ok": false,
+   "pred_kind": null,
+   "truth_kind": "prism",
+   "error": "형상 없음",
+   "bundle": "m3_d0_s001",
+   "unit": "U02"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.9004,
+   "sil_iou": 0.89697,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.89697
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U03"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0,
+   "sil_iou": 0.0,
+   "holes_ok": false,
+   "pred_kind": null,
+   "truth_kind": "hull",
+   "error": "형상 없음",
+   "bundle": "m3_d0_s001",
+   "unit": "U04"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.2757,
+   "sil_iou": 0.2819,
+   "sil_views": {
+    "front": 0.96319,
+    "top": 0.95267,
+    "side_right": 0.2819
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U05"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0132,
+   "sil_iou": 0.04398,
+   "sil_views": {
+    "front": 0.04461,
+    "top": 0.05546,
+    "side_right": 0.04398
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U06"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0,
+   "sil_iou": 0.0,
+   "sil_views": {
+    "front": 0.06077,
+    "top": 0.0,
+    "side_right": 0.0
+   },
+   "holes_ok": true,
+   "pred_kind": "cylinder",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U07"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0,
+   "sil_iou": 0.0,
+   "sil_views": {},
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": "GeomError: X: box size는 양수여야 함 [10.0, 0.0, 90.0]",
+   "bundle": "m3_d0_s001",
+   "unit": "U08"
+  },
+  {
+   "kind_ok": true,
+   "vol_iou": 0.0504,
+   "sil_iou": 0.06156,
+   "sil_views": {
+    "front": 0.06156,
+    "top": 0.29478,
+    "side_right": 0.07317
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "box",
+   "error": null,
+   "bundle": "m3_d0_s001",
+   "unit": "U10"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.998,
+   "sil_iou": 0.99764,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.99764,
+    "side_right": 1.0
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U01"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0,
+   "sil_iou": 0.0,
+   "holes_ok": false,
+   "pred_kind": null,
+   "truth_kind": "prism",
+   "error": "형상 없음",
+   "bundle": "m3_d0_s002",
+   "unit": "U02"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.8682,
+   "sil_iou": 0.87281,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.87281
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U03"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0,
+   "sil_iou": 0.0,
+   "holes_ok": false,
+   "pred_kind": null,
+   "truth_kind": "hull",
+   "error": "형상 없음",
+   "bundle": "m3_d0_s002",
+   "unit": "U04"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.2961,
+   "sil_iou": 0.31429,
+   "sil_views": {
+    "front": 0.95267,
+    "top": 0.93374,
+    "side_right": 0.31429
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "hull",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U05"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0151,
+   "sil_iou": 0.04105,
+   "sil_views": {
+    "front": 0.06026,
+    "top": 0.05507,
+    "side_right": 0.04105
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U06"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.2751,
+   "sil_iou": 0.28889,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.28889,
+    "side_right": 0.28889
+   },
+   "holes_ok": true,
+   "pred_kind": "cylinder",
+   "truth_kind": "lathe",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U07"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.5078,
+   "sil_iou": 0.5,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.5
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U08"
+  },
+  {
+   "kind_ok": true,
+   "vol_iou": 0.0691,
+   "sil_iou": 0.07955,
+   "sil_views": {
+    "front": 0.07955,
+    "top": 0.34389,
+    "side_right": 0.09589
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "box",
+   "error": null,
+   "bundle": "m3_d0_s002",
+   "unit": "U10"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.9971,
+   "sil_iou": 0.99729,
+   "sil_views": {
+    "front": 1.0,
+    "top": 0.99729,
+    "side_right": 1.0
+   },
+   "holes_ok": false,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s003",
+   "unit": "U01"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.0,
+   "sil_iou": 0.0,
+   "holes_ok": false,
+   "pred_kind": null,
+   "truth_kind": "prism",
+   "error": "형상 없음",
+   "bundle": "m3_d0_s003",
+   "unit": "U02"
+  },
+  {
+   "kind_ok": false,
+   "vol_iou": 0.855,
+   "sil_iou": 0.85429,
+   "sil_views": {
+    "front": 1.0,
+    "top": 1.0,
+    "side_right": 0.85429
+   },
+   "holes_ok": true,
+   "pred_kind": "box",
+   "truth_kind": "prism",
+   "error": null,
+   "bundle": "m3_d0_s003",
+   "unit": "U03"
+  }
+ ]
+}

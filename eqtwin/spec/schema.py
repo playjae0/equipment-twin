@@ -13,7 +13,7 @@ FunctionClass = Literal[
     "frame", "conveyor", "linear_axis", "rotary_axis", "gripper",
     "station", "cover", "cabinet", "other",
 ]
-ShapeKind = Literal["box", "cylinder", "extrude", "revolve", "library"]
+ShapeKind = Literal["box", "cylinder", "extrude", "revolve", "prism", "lathe", "hull", "library"]
 JointType = Literal["fixed", "prismatic", "revolute"]
 UnitStatus = Literal["draft", "reviewed", "locked"]
 TagRole = Literal["position", "state", "alarm", "speed", "other"]
@@ -45,6 +45,10 @@ class Shape(BaseModel):
     cylinder: radius, height, axis ('X'|'Y'|'Z')
     extrude: profile [[x,y],...] (XY 평면), height (Z 방향)
     revolve: profile [[r,z],...] (Z축 회전)
+    prism: axis, length, outer [[a,b],...], holes [[[a,b],...],...] (단면 돌출, 원점 = 경계 상자 최소 모서리)
+    lathe: axis, length, profile [[t,r],...] (축 대칭 회전체, 원점 = 경계 상자 최소 모서리)
+    hull: size [dx,dy,dz], views {front|top|side_right: {outer, holes}} (뷰 윤곽 교차)
+    좌표 규칙은 eqtwin/geom/parts.py 머리말.
     library: library_id, lib_params
     """
     kind: ShapeKind

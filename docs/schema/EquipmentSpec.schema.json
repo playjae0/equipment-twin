@@ -271,7 +271,7 @@
       "type": "object"
     },
     "Shape": {
-      "description": "kind별 params\nbox: size [dx, dy, dz] (유닛 원점 = 바닥면 최소 모서리)\ncylinder: radius, height, axis ('X'|'Y'|'Z')\nextrude: profile [[x,y],...] (XY 평면), height (Z 방향)\nrevolve: profile [[r,z],...] (Z축 회전)\nlibrary: library_id, lib_params",
+      "description": "kind별 params\nbox: size [dx, dy, dz] (유닛 원점 = 바닥면 최소 모서리)\ncylinder: radius, height, axis ('X'|'Y'|'Z')\nextrude: profile [[x,y],...] (XY 평면), height (Z 방향)\nrevolve: profile [[r,z],...] (Z축 회전)\nprism: axis, length, outer [[a,b],...], holes [[[a,b],...],...] (단면 돌출, 원점 = 경계 상자 최소 모서리)\nlathe: axis, length, profile [[t,r],...] (축 대칭 회전체, 원점 = 경계 상자 최소 모서리)\nhull: size [dx,dy,dz], views {front|top|side_right: {outer, holes}} (뷰 윤곽 교차)\n좌표 규칙은 eqtwin/geom/parts.py 머리말.\nlibrary: library_id, lib_params",
       "properties": {
         "kind": {
           "enum": [
@@ -279,6 +279,9 @@
             "cylinder",
             "extrude",
             "revolve",
+            "prism",
+            "lathe",
+            "hull",
             "library"
           ],
           "title": "Kind",

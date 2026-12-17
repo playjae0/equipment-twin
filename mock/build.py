@@ -23,12 +23,14 @@ import ezdxf
 from eqtwin.sites.io_models import OUTPUT_MODELS
 from eqtwin.spec.validate import validate_spec
 
-from . import GENERATOR_VERSION, gen_m1, gen_m2
+from . import GENERATOR_VERSION, gen_m1, gen_m2, gen_m3
 from .common import Design
 from .draw import SheetWriter
 from .noise import style_for
 
-GENERATORS = {"m1": gen_m1.build, "m2": gen_m2.build}
+GENERATORS = {"m1": gen_m1.build, "m2": gen_m2.build}          # D1 (R2 기준 해시 대상)
+PART_GENERATORS = {"m3": gen_m3.build}                          # D3 형상 시험(R14)
+ALL_GENERATORS = {**GENERATORS, **PART_GENERATORS}
 DIFFICULTIES = ("d0", "d1")
 
 
@@ -40,7 +42,9 @@ def _shape_params(u) -> Dict[str, float]:
     p = u.shape.params
     if u.shape.kind == "box":
         return {f"size[{i}]": float(v) for i, v in enumerate(p["size"])}
-    return {"radius": float(p["radius"]), "height": float(p["height"])}
+    if u.shape.kind == "cylinder":
+        return {"radius": float(p["radius"]), "height": float(p["height"])}
+    return {}
 
 
 def unit_labels(design: Design, dim_links: Dict[str, List[dict]]) -> Dict[str, dict]:
@@ -101,7 +105,7 @@ def _normalize_floats(text: str, ndigits: int = 6) -> str:
 
 def render_bundle(kind: str, difficulty: str, seed: int) -> Dict[str, str]:
     """파일 이름 → 내용(문자열). 디스크에 쓰지 않으므로 같은 seed 재생성 비교에 그대로 쓴다."""
-    design = GENERATORS[kind](seed)
+    design = ALL_GENERATORS[kind](seed)
     files: Dict[str, str] = {}
     sites: Dict[str, dict] = {}
     refs: List[dict] = []
@@ -246,14 +250,22 @@ def parse_seeds(text: str) -> List[int]:
 
 
 GOLDEN_PATH = Path(__file__).resolve().parent.parent / "tests" / "data" / "r2_golden.json"
+GOLDEN_D3_PATH = Path(__file__).resolve().parent.parent / "tests" / "data" / "r14_golden.json"
+D3_SEEDS = range(20)
 
 
-def write_golden(path: Path = GOLDEN_PATH) -> Path:
-    """기준 해시 파일 재생성: 종류·난이도별 seed 0~9의 manifest.json sha256."""
+def write_golden(path: Path = GOLDEN_PATH, kinds=None, seeds=range(10)) -> Path:
+    """기준 해시 파일 재생성: 종류·난이도별 seed의 manifest.json sha256. 기본 = D1(M1·M2 seed 0~9)."""
+    kinds = list(kinds or GENERATORS)
     g = {bundle_name(k, d, s): hashlib.sha256(render_bundle(k, d, s)["manifest.json"].encode("utf-8")).hexdigest()
-         for k in GENERATORS for d in DIFFICULTIES for s in range(10)}
+         for k in kinds for d in DIFFICULTIES for s in seeds}
     note = ("manifest.json sha256. 생성기 출력이 바뀌면 GENERATOR_VERSION을 올리고 다시 만든다: "
             "python -c \"from mock.build import write_golden; write_golden()\"")
     path.write_text(json.dumps({"generator": GENERATOR_VERSION, "note": note, "bundles": g},
                                ensure_ascii=False, indent=1), encoding="utf-8")
     return path
+
+
+def write_golden_d3(path: Path = GOLDEN_D3_PATH) -> Path:
+    """D3(M3 × d0·d1 × seed 0~19) 기준 해시."""
+    return write_golden(path, kinds=list(PART_GENERATORS), seeds=D3_SEEDS)

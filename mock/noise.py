@@ -20,6 +20,8 @@ LAYER_D1 = {"visible": ["0", "VISIBLE", "외형선", "OUT-LINE"],
             "text": ["TXT", "문자", "NOTE"],
             "border": ["FRAME", "도곽", "TITLE-BLK"],
             "other": ["BAL", "풍선", "BALLOON-1"]}
+HIDDEN_D0 = "HIDDEN"
+HIDDEN_D1 = ["HID", "숨은선", "HIDDEN-1"]
 VIEW_LABEL_D0 = {"front": "FRONT VIEW", "top": "TOP VIEW", "side_right": "RIGHT SIDE VIEW"}
 VIEW_LABEL_D1 = {"front": "정면도", "top": "평면도", "side_right": "우측면도"}
 
@@ -48,3 +50,10 @@ def style_for(difficulty: str, rng: random.Random) -> Style:
                      view_labels=labels, gap=float(rng.choice([250, 300, 350, 400, 450])),
                      text_h=float(rng.choice([20, 25, 30])))
     raise ValueError(f"지원하지 않는 난이도: {difficulty} (d0, d1)")
+
+
+def hidden_layer(style: Style) -> str:
+    """숨은선 레이어 이름. 숨은선을 그리는 도면(M3)에서만 쓰므로 Style 난수 순서를 바꾸지 않게 따로 정한다."""
+    if style.difficulty == "d0":
+        return HIDDEN_D0
+    return HIDDEN_D1[sum(map(ord, style.layers["visible"] + style.layers["center"])) % len(HIDDEN_D1)]
