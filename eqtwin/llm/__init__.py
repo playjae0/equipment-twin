@@ -16,7 +16,7 @@ from .clients import (MockClient, OpenAIClient, RawHTTPClient, RecordingClient, 
 from .protocol import (PROMPTS_DIR, PROTOCOL_VERSION, LLMResolver, SheetImages, extract_json, parse_envelope,
                        serialize_context)
 
-IMAGE_SITES_DEFAULT = ["S01", "S02", "S05", "S07", "S10"]
+IMAGE_SITES_DEFAULT = ["S01", "S02", "S05", "S07", "S10", "S26"]
 
 
 def build_resolver(cfg: dict, client, registry=None) -> Optional[LLMResolver]:

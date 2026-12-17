@@ -9,7 +9,7 @@ llm:
   images:                 # 도면 그림 첨부 (비전 입력)
     enabled: true
     max_px: 1600
-    sites: [S01, S02, S05, S07, S10]
+    sites: [S01, S02, S05, S07, S10, S26]
   log_dir: llm            # 호출 기록: <출력 폴더>/llm/calls.jsonl
   openai:                 # OpenAI 형식 API (사내 기본)
     base_url: ""
@@ -46,6 +46,10 @@ dwg:
 diag:
   enabled: false               # true면 pipeline 자기 대조가 불통일 때 진단 루프(S22~S24)를 돈다 (--diag와 같음)
   max_iter: 5                  # 반복 상한. 넘으면 사람 이관(handoff)
+
+prep:                          # 도면 고르기·범위(작업대 흐름 ①②③, pipeline --prep)
+  group_regex: ""              # 도번 → 묶음 키 정규식(첫 괄호). 비우면 마지막 '-'/'_' 앞부분(M1-0000-001 → M1-0000)
+  thumb_px: 360                # 도면 고르기 화면 미리보기 크기
 
 sites:
   resolver_override: {}        # 자리별 주체 순서 덮어쓰기. 예: {S20: [human]} (R8부터 pipeline·ui 모두 적용)

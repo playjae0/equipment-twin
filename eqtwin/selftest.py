@@ -65,7 +65,7 @@ def _sites() -> List[Check]:
     from .llm.protocol import PROMPTS_DIR, RETRY_PROMPT, SYSTEM_PROMPT
     from .sites.registry import SiteRegistry
     reg = SiteRegistry.load()
-    out = [("OK" if len(reg) == 25 else "FAIL", "판단 자리", f"{len(reg)}개")]
+    out = [("OK" if len(reg) == 26 else "FAIL", "판단 자리", f"{len(reg)}개")]
     miss = [n for n in (SYSTEM_PROMPT, RETRY_PROMPT) if not (PROMPTS_DIR / n).exists()]
     miss += [sd.prompt for sd in reg.all() if sd.prompt and not (PROMPTS_DIR / sd.prompt).exists()]
     out.append(("FAIL" if miss else "OK", "프롬프트 파일", ", ".join(miss) if miss else "전부 있음"))

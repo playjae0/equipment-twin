@@ -14,6 +14,11 @@ def exact(out, truth) -> float:
     return 1.0 if _plain(out) == truth else 0.0
 
 
+def verdict(out, truth) -> float:
+    """S26: 판정(auto·needs_region·hard)만 맞으면 1. 이유 문장·범위 후보는 채점하지 않는다(범위는 eval-prep에서 IoU로)."""
+    return 1.0 if _plain(out).get("verdict") == truth.get("verdict") else 0.0
+
+
 def field_ratio(out, truth) -> float:
     """정답에 있는 필드 중 일치한 비율."""
     o = _plain(out)

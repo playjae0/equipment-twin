@@ -1,0 +1,49 @@
+{
+  "description": "처리 가능성(작업대 흐름 ②). regions = 남길 범위 후보(보통 도곽 상자), needs_region일 때 쓴다.",
+  "properties": {
+    "verdict": {
+      "enum": [
+        "auto",
+        "needs_region",
+        "hard"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "reasons": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+    },
+    "regions": {
+      "items": {
+        "maxItems": 4,
+        "minItems": 4,
+        "prefixItems": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "title": "Regions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "verdict"
+  ],
+  "title": "S26Out",
+  "type": "object"
+}

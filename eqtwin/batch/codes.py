@@ -21,6 +21,8 @@ EQUIPMENT_CODES = {
     "DWG_NO_OUTPUT": "DWG 변환 도구가 끝났으나 DXF가 없음",
     "PIPELINE_ERROR": "통로 오류(명세 없음)",
     "GLB_FAIL": "glb 쓰기 실패",
+    "PREP_INVALID": "prep.json 형식 오류 또는 적힌 도면이 폴더에 없음(작업대 '도면 고르기'에서 다시 저장)",
+    "PREP_EMPTY": "prep.json에 고른 도면이 없음",
     "NO_UNITS": "명세에 유닛 0개(3D 생략). 막힌 단계는 report.json summary.no_units",
     "EDIT_ERROR": "사람 명세 수정 적용 실패",
     "DIAG_PASS": "진단 루프 통과",

@@ -85,7 +85,7 @@ def cmd_batch(args) -> int:
         print(f"[FAIL] {why} (batch는 설비 폴더들이 든 상위 폴더 또는 설비 폴더 1개를 받음)")
         return 1
     rep = run_batch(root, out, cfg, opts, fixture_auto=args.fixture == "auto", limit=args.limit,
-                    only=only, resume=args.resume)
+                    only=only, resume=args.resume, prep_auto=args.prep == "auto")
     c = rep["counts"]
     print(f"설비 {c['equipment']}, 명세까지 완료 {c['completed']}, 코드 {c['by_code']}, {rep['seconds']} s → "
           f"{out / BATCH_FILE}")
@@ -172,6 +172,8 @@ def cmd_mock(args) -> int:
         return _eval_diag(out, args)
     if args.action == "eval-ui":
         return _eval_ui(out, args)
+    if args.action in ("gen-d2", "eval-prep"):
+        return _mock_d2(args)
     if args.action == "gen":
         n = 0
         for k in kinds:
@@ -194,6 +196,68 @@ def cmd_mock(args) -> int:
             print(f"    {e}")
     print(f"합계 {len(dirs)}, 통과 {len(dirs) - fails}")
     return 0 if dirs and not fails else 1
+
+
+def _mock_d2(args) -> int:
+    """D2 지저분한 묶음 생성(gen-d2)·도면 고르기 채점(eval-prep). 기본 폴더 mock/out_d2."""
+    import logging
+    from mock.build import parse_seeds
+    from mock.messy import D2_ROOT, gen_all
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    root = Path(args.out) if args.out != str(ROOT / "mock" / "out") else D2_ROOT
+    kinds = ["m1", "m2"] if args.kind == "all" else [args.kind]
+    seeds = parse_seeds(args.seeds if args.seeds != "0-9" else "0-19")
+    if args.action == "gen-d2":
+        ds = gen_all(root, seeds, kinds)
+        print(f"D2 {len(ds)}개 묶음 → {root}")
+        return 0
+    from mock.eval_prep import eval_all, lines, passed
+    if not root.exists() or not any(root.iterdir()):
+        gen_all(root, seeds, kinds)
+    rep = eval_all(root, baseline=not args.no_baseline)
+    for ln in lines(rep):
+        print(ln)
+    ok = passed(rep)
+    for k, v in ok.items():
+        print(f"  [{'OK' if v else 'FAIL'}] {k}")
+    if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"보고 → {args.report}")
+    return 0 if all(ok.values()) else 1
+
+
+def cmd_prep(args) -> int:
+    """도면 폴더 조사 → survey.json(파일별 숫자·판정·이유) + prep.json(고른 도면·범위 제안).
+
+    prep.json은 `pipeline --prep`과 작업대가 같은 형식으로 읽는다. 사람이 고친 뒤 다시 돌려도 된다.
+    """
+    import logging
+    from .io.dwg import explain, prepare_drawings, scan_input
+    from .pipeline.prep import PREP_FILE, save_prep
+    from .pipeline.survey import survey, survey_lines, write_survey
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    src, out = Path(args.path), Path(args.out)
+    cfg = load_config(args.config)
+    scan = scan_input(src)
+    if scan["reason"]:
+        print(f"[FAIL] {explain(scan)}")
+        return 1
+    out.mkdir(parents=True, exist_ok=True)
+    dxf_dir, conv = prepare_drawings(src, out, cfg.get("dwg") or {})
+    try:
+        resolver = _llm_resolver(cfg, args.llm, out, args.replay, None)
+    except Exception as e:  # noqa: BLE001
+        print(f"[FAIL] LLM 설정: {e}")
+        return 1
+    from .pipeline.session import load_json_file
+    sv = survey(dxf_dir, cfg, llm=resolver, answers=load_json_file(args.answers, {}))
+    write_survey(sv, out)
+    save_prep(out / PREP_FILE, sv["prep"])
+    for ln in survey_lines(sv):
+        print(ln)
+    print(f"[OK] survey.json·{PREP_FILE} → {out}  (다음: python run.py pipeline {src} --prep {out / PREP_FILE} --out …)")
+    return 0 if sv["prep"]["sheets"] else 1
 
 
 def _eval_sites(out: Path, args) -> int:
@@ -415,7 +479,7 @@ def cmd_pipeline(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
     cfg = load_config(args.config)
     opts = RunOptions(llm=args.llm, replay=args.replay, fixture=args.fixture, fixture_sites=args.fixture_sites,
-                      diag=True if args.diag else None, max_iter=args.max_iter)
+                      diag=True if args.diag else None, max_iter=args.max_iter, prep=args.prep)
     try:
         ses = run_bundle(src, cfg, opts, answers=load_json_file(args.answers, {}),
                          edits=load_json_file(args.edits, []), out=out)
@@ -433,6 +497,9 @@ def cmd_pipeline(args) -> int:
     if ses.answers or ses.edits:
         print(f"    사람 답 {len(ses.answers)}건, 사람 명세 수정 {len(ses.edits)}건"
               + (f" (적용 실패: {res.edit_error})" if res.edit_error else ""))
+    if summ.get("prep"):
+        pr = summ["prep"]
+        print(f"    prep: 고른 도면 {pr['sheets']}장(범위 지정 {pr['cropped']}), 묶음 {pr['group'] or '-'}")
     if summ.get("diag"):
         d = summ["diag"]
         print(f"    진단 루프: {d['status']} ({d['reason']}), 반복 {d['iterations']}, 결함 {d['initial_defect']} → "
@@ -548,6 +615,8 @@ def main(argv=None) -> int:
     bt.add_argument("--only", help="설비 폴더 이름 (쉼표)")
     bt.add_argument("--resume", action="store_true", help="이미 끝난 설비는 이전 결과를 다시 씀")
     bt.add_argument("--export", help="끝난 뒤 반출 요약을 이 폴더에")
+    bt.add_argument("--prep", choices=["auto"], help="auto: 설비마다 도면 조사 → 제안대로 고른 도면·범위로 실행 "
+                                                     "(폴더에 다른 설비 도면·메모가 섞였을 때)")
     bt.set_defaults(fn=cmd_batch)
     ex = sub.add_parser("export-summary", help="batch.json → 반출용 요약(숫자·코드만, 도면 내용 없음)")
     ex.add_argument("batch_dir", help="batch 출력 폴더 (batch.json이 있는 곳)")
@@ -556,7 +625,8 @@ def main(argv=None) -> int:
     mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)"
                                      "·판단 자리 채점(eval-sites)")
     mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites", "eval-llm",
-                                           "eval-diag", "eval-ui"])
+                                           "eval-diag", "eval-ui", "gen-d2", "eval-prep"])
+    mk.add_argument("--no-baseline", action="store_true", help="eval-prep: prep 없이 돌린 비교 생략")
     mk.add_argument("--configs", help="eval-diag 구성 (쉼표: rule,rule_oracle,llm_oracle,rule_mock20,llm_mock20,llm_mock50)")
     mk.add_argument("--bundles", help="eval-diag 묶음 이름 (쉼표, 기본 m1·m2 d0 s000~004)")
     mk.add_argument("--captures", help="eval-ui 캡처 PNG 폴더")
@@ -583,7 +653,16 @@ def main(argv=None) -> int:
     pl.add_argument("--max-iter", type=int, default=None, help="진단 루프 반복 상한 (기본 설정 diag.max_iter)")
     pl.add_argument("--answers", help="사람 답 JSON (작업대가 저장한 human_answers.json)")
     pl.add_argument("--edits", help="사람 명세 수정 패치 JSON (작업대가 저장한 edits.json)")
+    pl.add_argument("--prep", help="도면 고르기·범위 JSON (prep 명령 또는 작업대가 저장한 prep.json)")
     pl.set_defaults(fn=cmd_pipeline)
+    pp = sub.add_parser("prep", help="도면 폴더 조사: 파일별 처리 가능성·도번 묶음 → survey.json + prep.json(고를 도면·범위 제안)")
+    pp.add_argument("path", help="도면 폴더 (DXF 또는 DWG; 다른 설비 도면이 섞여 있어도 됨)")
+    pp.add_argument("--out", required=True, help="출력 폴더")
+    pp.add_argument("--llm", choices=["none", "mock", "openai", "rawhttp", "replay"],
+                    help="규칙이 확신 못 한 도면의 판정을 LLM에 물음 (기본: 설정 llm.client)")
+    pp.add_argument("--replay", help="--llm replay일 때 기록 파일")
+    pp.add_argument("--answers", help="사람 판정 JSON {\"S26|sheet:<도면>\": {\"verdict\": …}}")
+    pp.set_defaults(fn=cmd_prep)
     lm = sub.add_parser("llm", help="LLM 연결 확인(ping)·프롬프트 파일 확인(prompts)·프롬프트 보기(show)")
     lm.add_argument("action", choices=["ping", "prompts", "show"])
     lm.add_argument("site_id", nargs="?", help="show: 자리 id")

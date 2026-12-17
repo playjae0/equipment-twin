@@ -76,7 +76,7 @@ def test_parse_envelope():
 
 def test_prompts_all_present():
     names = [sd.prompt for sd in REG.all() if sd.prompt]
-    assert len(names) == 19
+    assert len(names) == 20  # R11 S26 추가
     for n in names:
         t = (PROMPTS_DIR / n).read_text(encoding="utf-8")
         assert "{{context}}" in t and "{{schema}}" in t and "{{scope_id}}" in t

@@ -7,3 +7,4 @@
 | 2026-12-16 | R5 | 규칙 resolver 등록 | S01~S07, S09~S19, S21 | 자리 단독 정답률 100% (mock 40묶음) | 25 |
 | 2026-12-16 | R6 | 프롬프트 v1 작성, llm resolver 등록 | S01~S03, S05~S11, S13~S15, S19~S23, S25 (19자리) + 공통 _system_v1, _retry_v1 | mock 왕복 19/19 자리 정답, 오류 20% 측정 기록(docs/reports/r6_eval_llm.json) | 25 |
 | 2026-12-16 | R7 | 규칙 resolver·검증 함수 등록, 주체 순서 rule>llm>human, 프롬프트 v2(유닛 id 패치 경로) | S22, S23 (S24 requires에 max_iter 추가) | 오류 주입 70건 × 6구성: rule_oracle·llm_oracle 회복 70/70, 악화 패치 24/24 되돌림(docs/reports/r7_eval_diag.json) | 25 |
+| 2026-12-17 | R11 | 새 자리 S26 처리 가능성(묶음 A, 범위 sheet). 규칙 `s26_feasibility`, 프롬프트 S26_feasibility_v1, 채점 `verdict` | 사내 S1: 다른 설비 도면·메모가 섞인 폴더, 한 장에 도곽 여러 개 → 유닛 0. 명세 전 처리 가능성 판정이 필요(계획서 04). D2 mock 180장 판정 180/180 | 26 |
