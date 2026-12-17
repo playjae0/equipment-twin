@@ -60,3 +60,15 @@ footer#status.err { background: #8a1f1f; }
 .pick.on { background: #eef3ff; }
 .pick .why { color: #667; font-size: 12px; }
 .b-auto { background: #d8f0dd; } .b-needs_region { background: #fff0c8; } .b-hard { background: #f8d4d4; }
+
+/* R13 단계 막대 */
+#flowBar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 8px; background: #f3f6fb; border-bottom: 1px solid #cfd8e6; font-size: 13px; }
+#flowBar .step { padding: 2px 8px; border-radius: 10px; background: #e4e8ef; color: #667; }
+#flowBar .step.done { background: #d8efd9; color: #245a2a; }
+#flowBar .step.now { background: #1f5fbf; color: #fff; font-weight: bold; }
+#flowBar .step.blocked { background: #c0392b; color: #fff; font-weight: bold; }
+#flowTodo { flex: 1 1 400px; color: #123; }
+#flowWhy { flex-basis: 100%; color: #a5281b; }
+#flowWhy:empty { display: none; }
+.flowHl { outline: 3px solid #f0a400 !important; outline-offset: 1px; box-shadow: 0 0 6px #f0a400; }
+svg.flowHl { outline-offset: -3px; }

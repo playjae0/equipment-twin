@@ -6,10 +6,10 @@
 
 | 항목 | 내용 |
 |---|---|
-| 진행 회차 | 밖 작업 R1~R9 완료(G3), 사내 S1 수정 R10, 작업대 흐름 R11(도면 조사·범위)·R12(화면 도면 고르기·상자 그리기·제안 카드). 다음 R13 단계 막대·처음 사용자 시험 (회차별 결과는 `STATUS.md`) |
-| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 26개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), 명세 → 3D(glb, 노드 계층·관절), 투영 대조(유닛별 IoU·mm 오차), 오류 주입 7종, 규칙 판단 19자리, 전체 통로(DXF 폴더 → 판단 자리 → 명세 → glb → 자기 대조, 미채택은 사람 확인 큐), 자리별 채점(단독·전체 통로), LLM 어댑터(OpenAI 형식·원시 HTTP·Mock·Replay, JSON 약속 규약·재요청, 프롬프트 19자리, 호출 기록·재생), 진단 루프(대조 → 원인 S22 → 수정안 S23 → 재대조, 개선 시 채택·아니면 되돌림, 반복 상한·이관 S24), 작업대 화면(도면 끌어다 놓기·파일 올리기, 도면·명세·3D 3분할, 유닛 동시 강조, 사람 확인 큐 답·다시 실행, 명세 편집·되돌리기, 관절 슬라이더, 결과 = CLI), DWG 변환 래퍼(accoreconsole·ODA·명령 틀), 일괄 실행(설비별 예외 격리·결과 코드·자리별 통계·정답 대조), 반출 요약(숫자·코드만, 누출 검사), 반입 zip(MANIFEST·lock 파일), 도면 조사(섞인 폴더에서 같은 설비 도면 묶음 찾기, 도곽 찾기, 처리 가능성 S26 판정, 범위 자르기 → prep.json), 작업대 도면 고르기 칸(판정·이유·미리보기·범위 상자), 상자 그리기(뷰 S02·유닛 S07·범위 S26 사람 답), 제안 카드(OK·고치기·건너뛰기, 마지막 OK에서 자동 다시 실행), CLI(`selftest`, `prep`, `sites`, `schema`, `mock`, `parse`, `build`, `pipeline`, `llm`, `ui`, `dwg`, `batch`, `export-summary`), CI(시험 + 반입 zip 점검) |
-| 사내에서 확인할 것 | 실제 AutoCAD 변환, 사내 LLM 응답 형식·정답률, 작업대 브라우저 표시(점검표 B), 실도면 규칙 정답률 (`docs/handoff/06_사내_안내서.md` 9장) |
-| 최종 형태 | `python tools/make_package.py`로 만든 zip을 회사 PC에 풀고 `pip install -r requirements-lock.txt` → `python run.py selftest` → `python run.py ui`로 `http://127.0.0.1:8000` 작업대, `python run.py batch <폴더> --export <폴더>`로 여러 설비 일괄 실행과 반출 요약 |
+| 진행 회차 | 밖 작업 R1~R9 완료(G3), 사내 S1 수정 R10, 작업대 흐름 R11(도면 조사·범위)·R12(화면 도면 고르기·상자 그리기·제안 카드)·R13(단계 막대·처음 사용자 시험) 완료, 버전 0.13.0. 다음 사내 S1 다시 (회차별 결과는 `STATUS.md`) |
+| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 26개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), 명세 → 3D(glb, 노드 계층·관절), 투영 대조(유닛별 IoU·mm 오차), 오류 주입 7종, 규칙 판단 19자리, 전체 통로(DXF 폴더 → 판단 자리 → 명세 → glb → 자기 대조, 미채택은 사람 확인 큐), 자리별 채점(단독·전체 통로), LLM 어댑터(OpenAI 형식·원시 HTTP·Mock·Replay, JSON 약속 규약·재요청, 프롬프트 19자리, 호출 기록·재생), 진단 루프(대조 → 원인 S22 → 수정안 S23 → 재대조, 개선 시 채택·아니면 되돌림, 반복 상한·이관 S24), 작업대 화면(도면 끌어다 놓기·파일 올리기, 도면·명세·3D 3분할, 유닛 동시 강조, 사람 확인 큐 답·다시 실행, 명세 편집·되돌리기, 관절 슬라이더, 결과 = CLI), DWG 변환 래퍼(accoreconsole·ODA·명령 틀), 일괄 실행(설비별 예외 격리·결과 코드·자리별 통계·정답 대조), 반출 요약(숫자·코드만, 누출 검사), 반입 zip(MANIFEST·lock 파일), 도면 조사(섞인 폴더에서 같은 설비 도면 묶음 찾기, 도곽 찾기, 처리 가능성 S26 판정, 범위 자르기 → prep.json), 작업대 도면 고르기 칸(판정·이유·미리보기·범위 상자), 상자 그리기(뷰 S02·유닛 S07·범위 S26 사람 답), 제안 카드(OK·고치기·건너뛰기, 마지막 OK에서 자동 다시 실행), 단계 막대(①도면 넣기 ②고르기·진단 ③범위 지정 ④제안 확인 ⑤명세·3D, 지금 할 일·막힌 이유·다음에 누를 곳 노란 테두리, 올리면 먼저 조사하고 섞인 폴더면 고르기에서 멈춤), CLI(`selftest`, `prep`, `sites`, `schema`, `mock`, `parse`, `build`, `pipeline`, `llm`, `ui`, `dwg`, `batch`, `export-summary`), CI(시험 + 반입 zip 점검) |
+| 사내에서 확인할 것 | 실제 AutoCAD 변환, 사내 LLM 응답 형식·정답률·제안 품질, 작업대 브라우저 표시와 처음 사용자가 막대만으로 가는지(점검표 B, 특히 B18~B21), 실도면 규칙 정답률 (`docs/handoff/06_사내_안내서.md` 9장) |
+| 최종 형태 | GitHub main을 Code → Download ZIP으로 받아 회사 PC 새 폴더에 풀고 `pip install -r requirements-lock.txt` → `config\inhouse.yaml` 복사 → `python run.py selftest` → `python run.py ui`로 `http://127.0.0.1:8000` 작업대(단계 막대를 따라 도면 넣기 → 3D), `python run.py batch <폴더> --export <폴더>`로 여러 설비 일괄 실행과 반출 요약. GitHub에 못 가는 PC는 `python tools/make_package.py` zip (사내 안내서 2장) |
 
 ## 빠른 시작
 
@@ -44,6 +44,7 @@ python run.py mock eval-ui --captures out/cap --report out/r8.json   # 작업대
 python run.py dwg <DWG 폴더> --out out/dxf                     # DWG → DXF 변환만 (사내: accoreconsole)
 python run.py batch mock/out --out out/batch --llm mock --fixture auto --export out/export   # 일괄 실행 + 반출 요약
 python run.py export-summary out/batch --out out/export        # 반출 요약만 다시
+python tools/eval_flow.py --seeds 5 --report out/r13.json     # 처음 사용자 시나리오(노란 테두리만 따라가기) 채점 (node 필요, 약 1분)
 python tools/make_package.py --out dist                         # 반입 zip
 python tools/package_smoke.py dist --report out/pkg.json        # zip 풀기 → selftest → 일괄 실행 → 누출 검사
 python -m pytest -q

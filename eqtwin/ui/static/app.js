@@ -7,6 +7,7 @@ const S = {
   state: null, sheets: [], sheet: null, sheetData: {}, spec: null, queue: [], model: null,
   unit: null, qkey: null, viewer: null, vb: null, q: {},
   survey: null, pickDraft: null, pickFile: null, boxMode: false, skipped: {},
+  flowMode: null, cropOk: {}, flow: null,   // R13 단계 막대: pick(도면 고르는 중)·run(실행 결과 보는 중)
 };
 
 // ---- 공통 --------------------------------------------------------------------------
@@ -22,7 +23,7 @@ async function api(method, path, body) {
   }
   return data;
 }
-function status(msg, err) { const f = $("status"); f.textContent = msg || ""; f.className = err ? "err" : ""; }
+function status(msg, err) { const f = $("status"); f.textContent = msg || ""; f.className = err ? "err" : ""; renderFlow(); }
 function el(tag, attrs, text) {
   const e = document.createElement(tag);
   for (const k in attrs || {}) {
@@ -160,11 +161,18 @@ async function uploadGroups(items) {
   const first = S.lastUpload.paths[0];
   $("folderPath").value = first;
   $("folderSel").value = first;
-  await openFolder();
-  if ($("status").className !== "err") {
-    const rest = groups.length > 1 ? ` · 나머지 ${groups.length - 1}대는 폴더 목록에 있음` : "";
-    const sk = skipped.length ? ` · 도면이 아닌 파일 ${skipped.length}개 제외` : "";
-    status(`올리기 ${S.lastUpload.files}개 → ${groups[0].name} 열기·실행 완료${rest}${sk}`);
+  // 먼저 도면을 조사한다. 한 설비 도면뿐(모두 자동 가능·범위 없음)이면 바로 실행, 섞여 있으면 도면 고르기에서 멈춤
+  await surveyFolder();
+  if ($("status").className === "err") return S.lastUpload;
+  const rest = groups.length > 1 ? ` · 나머지 ${groups.length - 1}대는 폴더 목록에 있음` : "";
+  const sk = skipped.length ? ` · 도면이 아닌 파일 ${skipped.length}개 제외` : "";
+  if (cleanSurvey()) {
+    await openFolder();
+    if ($("status").className !== "err") status(`올리기 ${S.lastUpload.files}개 → ${groups[0].name} 열기·실행 완료${rest}${sk}`);
+    S.lastUpload.opened = true;
+  } else {
+    status(`올리기 ${S.lastUpload.files}개 → 다른 도면이 섞여 있거나 범위가 필요해 [도면 고르기]에서 멈췄습니다. 위 막대의 안내를 따르세요${rest}${sk}`);
+    S.lastUpload.opened = false;
   }
   return S.lastUpload;
 }
@@ -204,7 +212,8 @@ async function openFolder() {
       path, llm: $("optLlm").value || null, fixture: $("optFixture").checked ? "auto" : null,
       diag: $("optDiag").checked, resume: $("optResume").checked,
     });
-    S.sheetData = {}; S.unit = null; S.qkey = null; S.q = {};
+    S.sheetData = {}; S.unit = null; S.qkey = null; S.q = {}; S.skipped = {};
+    S.flowMode = "run";
     await refreshAll(true);
     const nu = noUnitsMsg();
     if (nu) throw new Error(nu);
@@ -500,6 +509,7 @@ function showQueue(key) {
   else if (q.sheet && (q.sheet !== S.sheet || S.pickFile) && S.sheets.find((s) => s.stem === q.sheet)) {
     S.sheet = q.sheet; S.pickFile = null; renderSheetTabs(); loadSheet().then(highlight);
   }
+  renderFlow();
 }
 
 // 다음 답 안 한 항목(건너뛴 것은 뒤로). 없으면 null
@@ -608,6 +618,7 @@ function setBoxMode(on) {
   $("svg").classList.toggle("boxing", S.boxMode);
   $("boxHint").textContent = "";
   if (S.boxMode) setBoxTarget();
+  renderFlow();
 }
 
 async function finishBox(box) {
@@ -619,6 +630,8 @@ async function finishBox(box) {
       const r = await api("POST", "/api/survey/box", { path: S.survey.src, file: t.file, box });
       S.survey = r.survey;
       S.pickDraft.sheets = S.pickDraft.sheets.filter((x) => x.file !== t.file).concat([{ file: t.file, crop: r.crop, name: null }]);
+      S.cropOk[t.file] = true;
+      setBoxMode(false);
       renderPick();
       await showPickFile(t.file);
       setMsg("pickMsg", `${t.file}: 범위를 지정했습니다. 다 고르면 [고른 도면으로 저장·실행]`);
@@ -649,7 +662,10 @@ async function surveyFolder() {
   await guard("도면 고르기(조사)", async () => {
     S.survey = await api("POST", "/api/survey", { path, llm: $("optLlm").value || null });
     S.pickDraft = JSON.parse(JSON.stringify(S.survey.saved_prep || S.survey.prep));
-    S.pickFile = null;
+    S.pickFile = null; S.flowMode = "pick";
+    // 저장된 고르기의 범위는 사람이 이미 확인한 것
+    S.cropOk = {};
+    if (S.survey.saved_prep) for (const x of S.survey.saved_prep.sheets) if (x.crop) S.cropOk[x.file] = true;
     renderPick();
     switchTab("pick");
     const c = S.survey.counts;
@@ -669,7 +685,7 @@ function renderPick() {
   $("pickHead").textContent = `${S.survey.folder} · 도면 ${c.files}장 · 제안 묶음 ${S.survey.proposed_group || "없음"}` +
     (S.survey.queue.length ? ` · 사람 판정 필요 ${S.survey.queue.length}` : "");
   for (const f of S.survey.files) {
-    const row = el("div", { class: "pick" + (f.file === S.pickFile ? " on" : "") });
+    const row = el("div", { class: "pick" + (f.file === S.pickFile ? " on" : ""), id: "pickRow_" + S.survey.files.indexOf(f) });
     row.dataset.file = f.file;
     const cb = el("input", { type: "checkbox" });
     cb.checked = draftOf(f.file).length > 0;
@@ -678,11 +694,12 @@ function renderPick() {
     row.appendChild(el("span", {}, f.file));
     row.appendChild(badge("b-" + f.verdict, VERDICT[f.verdict] || f.verdict, (f.by || "") + (f.queued ? " (사람 확인 필요)" : "")));
     const crops = draftOf(f.file).filter((x) => x.crop).length;
-    const why = [(f.reasons || []).join("; "), f.why, crops ? `범위 ${crops}개` : ""].filter(Boolean).join(" · ");
+    const why = [(f.reasons || []).join("; "), f.why, crops ? `범위 ${crops}개${S.cropOk[f.file] ? "(확인함)" : ""}` : ""].filter(Boolean).join(" · ");
     row.appendChild(el("span", { class: "why" }, why));
     row.onclick = () => showPickFile(f.file);
     box.appendChild(row);
   }
+  renderFlow();
 }
 
 function togglePick(file, on) {
@@ -852,6 +869,106 @@ function switchTab(name) {
   $("tabUnits").classList.toggle("hidden", name !== "units");
   $("tabQueue").classList.toggle("hidden", name !== "queue");
   $("tabIssues").classList.toggle("hidden", name !== "issues");
+  // 큐를 열면 첫 남은 항목을 바로 보여 준다(무엇을 눌러야 할지 바로 보이게)
+  if (name === "queue" && !S.qkey) {
+    const first = S.queue.find((q) => !q.applied && !q.answered);
+    if (first) showQueue(first.key);
+  }
+  renderFlow();
+}
+function curTab() { const b = Array.from(document.querySelectorAll(".tab")).find((x) => x.classList.contains("on")); return b ? b.dataset.tab : null; }
+function tabBtn(name) { return Array.from(document.querySelectorAll(".tab")).find((x) => x.dataset.tab === name) || null; }
+
+// ---- 단계 막대(R13) -------------------------------------------------------------------
+// 지금 단계, 할 일 한 줄, 막힌 이유, 눌러야 할 것 하나(노란 테두리). 화면 상태만으로 계산한다(서버 호출 없음).
+const FLOW_STEPS = ["도면 넣기", "고르기·진단", "범위 지정", "제안 확인", "명세·3D"];
+
+function cleanSurvey() {
+  const sv = S.survey;
+  if (!sv || !S.pickDraft) return false;
+  return sv.files.length > 0 && sv.files.every((f) => f.verdict === "auto" && !f.queued) &&
+    S.pickDraft.sheets.length === sv.files.length && S.pickDraft.sheets.every((x) => !x.crop);
+}
+
+function computeFlow() {
+  const F = (step, todo, act, why, done) => ({ step, todo, act: act || null, why: why || "", done: !!done, blocked: !!why && !done });
+  const st = S.state || {};
+  if (S.flowMode === "pick" && S.survey) {
+    const sel = S.pickDraft.sheets;
+    if (!sel.length) {
+      const fs = S.survey.files;
+      const allHard = fs.length > 0 && fs.every((x) => x.verdict === "hard");
+      const i = Math.max(0, fs.findIndex((x) => x.verdict !== "hard"));
+      const row = $("pickList").querySelectorAll("#pickRow_" + i)[0];
+      return F(2, allHard ? "② 모든 도면이 '3D화 어려움'으로 판정됐습니다(이유는 각 행). 그래도 해 보려면 노란 테두리의 체크를 켜세요" :
+        "② 이번 설비 도면 행의 체크를 켜세요(판정이 '자동 가능'·'영역 지정 필요'인 도면). 행을 누르면 가운데에 도면이 뜹니다.",
+        row ? row.firstChild : null, "고른 도면이 없습니다");
+    }
+    const files = [...new Set(sel.map((x) => x.file))];
+    const need = files.filter((f) => { const r = S.survey.files.find((x) => x.file === f) || {}; return (r.verdict === "needs_region" || r.queued) && !S.cropOk[f]; });
+    if (need.length) {
+      const f = need[0], i = S.survey.files.findIndex((x) => x.file === f);
+      const has = draftOf(f).some((x) => x.crop);
+      const more = need.length > 1 ? ` (범위 확인 남은 도면 ${need.length}장)` : "";
+      if (S.pickFile !== f) return F(3, `③ '${f}'은 한 장에 다른 도면이 섞여 있어 3D로 만들 범위가 필요합니다. 노란 테두리의 이 행을 눌러 도면을 띄우세요${more}`, $("pickList").querySelectorAll("#pickRow_" + i)[0]);
+      if (S.boxMode) return F(3, `③ 도면 위에서 마우스를 끌어 이번 설비 도곽(테두리)을 감싸세요${more}`, $("svg"));
+      if (has) return F(3, `③ 가운데 붉은 상자가 제안 범위입니다. 이번 설비 도곽을 감싸고 있으면 [범위 맞음], 아니면 [상자 그리기]로 다시 그리세요${more}`, $("btnCropOk"));
+      return F(3, `③ [상자 그리기]를 누른 뒤 도면에서 이번 설비 도곽을 끌어서 감싸세요${more}`, $("btnBox"));
+    }
+    const nc = sel.filter((x) => x.crop).length;
+    return F(2, `② 고른 도면 ${files.length}장${nc ? `(범위 ${nc}개)` : ""}. 체크가 맞으면 [고른 도면으로 저장·실행]을 누르세요`, $("btnPickSave"));
+  }
+  if (!st.opened) {
+    if (!$("folderPath").value.trim()) return F(1, "① 도면(DWG·DXF) 파일이나 설비 폴더를 이 창에 끌어다 놓으세요. 이미 있는 폴더는 위 목록에서 고르세요.", $("folderSel"));
+    return F(1, "① 폴더를 골랐습니다. [도면 고르기]를 눌러 이 폴더 도면을 조사하세요(한 설비 도면뿐이면 [열기·실행]도 됩니다)", $("btnSurvey"));
+  }
+  const s = st.summary || {};
+  const open = S.queue.filter((q) => !q.applied);
+  const wait = open.filter((q) => !q.answered);
+  const pend = open.filter((q) => q.answered);
+  const stuck = s.no_units ? `막힌 이유: ${s.no_units.stage}` : "";
+  if (wait.length) {
+    const fresh = wait.filter((q) => !S.skipped[q.key]);
+    if (!fresh.length) return F(4, `④ 건너뛴 항목 ${wait.length}건이 남았습니다. 답한 것을 반영하려면 [다시 실행], 남은 것은 큐 목록에서 골라 답하세요`,
+      pend.length ? $("btnRerun") : null, stuck);
+    if (curTab() !== "queue") return F(4, `④ 확인할 제안 ${wait.length}건이 있습니다. 노란 테두리의 [사람 확인 큐] 탭을 누르세요`, tabBtn("queue"), stuck);
+    const q = S.queue.find((x) => x.key === S.qkey && !x.applied && !x.answered);
+    if (!q) return F(4, `④ 확인할 제안 ${wait.length}건: 목록에서 '대기' 항목을 고르세요`, $("queueList").firstChild, stuck);
+    if (q.can_ok) return F(4, `④ 확인할 제안 ${wait.length}건. 카드 문장이 도면과 맞으면 [OK], 틀리면 [고치기], 모르면 [건너뛰기]. 마지막 OK에서 자동으로 다시 실행합니다`, $("btnOk"), stuck);
+    if (q.box) return F(4, S.boxMode ? "④ 도면 위에서 마우스를 끌어 카드 아래 안내대로 상자를 그리세요" :
+      "④ 이 항목은 제안이 없습니다. [상자 그리기]로 도면에 답하거나 [고치기]로 직접 쓰세요", S.boxMode ? $("svg") : $("btnBox"), stuck);
+    return F(4, "④ 이 항목은 제안이 없습니다. [고치기]를 눌러 답을 직접 쓰고 [답 저장]", $("btnFix"), stuck);
+  }
+  if (pend.length) return F(4, `④ 저장한 답 ${pend.length}건이 아직 반영되지 않았습니다. [다시 실행]을 누르세요`, $("btnRerun"), stuck);
+  if (s.no_units) return F(5, "⑤ 확인할 항목은 없지만 유닛이 0개입니다. [도면 고르기]로 범위를 다시 지정하세요", $("btnSurvey"), stuck);
+  const bad = (s.verify_sheets || 0) - (s.verify_ok || 0);
+  if (bad > 0) return F(5, `⑤ 유닛 ${s.units}개를 만들었지만 자기 대조 불통 도면 ${bad}장이 있습니다. [문제·대조] 탭에서 어느 뷰가 다른지 보세요`,
+    curTab() === "issues" ? null : tabBtn("issues"), `자기 대조 ${s.verify_ok}/${s.verify_sheets} 통과`, false);
+  return F(5, `⑤ 끝: 유닛 ${s.units}개, 자기 대조 ${s.verify_ok}/${s.verify_sheets} 통과. 가운데 유닛 목록과 오른쪽 3D를 확인하고, 위쪽 파일 이름(spec.json·model.glb)을 눌러 내려받으세요`, null, "", true);
+}
+
+function renderFlow() {
+  if (typeof document === "undefined" || !document.getElementById) return;
+  let f;
+  try { f = computeFlow(); } catch (e) { return; }
+  const prev = S.flow && S.flow.act;
+  if (prev && prev.classList) prev.classList.remove("flowHl");
+  S.flow = f;
+  for (let i = 1; i <= FLOW_STEPS.length; i++) {
+    const c = i < f.step || (i === f.step && f.done) ? "done" : i === f.step ? (f.blocked ? "blocked" : "now") : "";
+    $("flow" + i).className = "step" + (c ? " " + c : "");
+  }
+  $("flowTodo").textContent = f.todo;
+  $("flowWhy").textContent = f.why;
+  if (f.act && f.act.classList) f.act.classList.add("flowHl");
+}
+
+function cropOk() {
+  const f = S.pickFile;
+  if (!f || !draftOf(f).some((x) => x.crop)) { status("확인할 범위가 없습니다 — 도면 고르기에서 범위가 있는 도면 행을 먼저 누르세요", true); return; }
+  S.cropOk[f] = true;
+  renderPick();
+  status(`${f}: 범위를 확인했습니다`);
 }
 
 // ---- 시작 ----------------------------------------------------------------------------
@@ -869,6 +986,7 @@ async function init() {
   $("btnSurvey").onclick = surveyFolder;
   $("btnPickSave").onclick = savePick;
   $("btnPickClear").onclick = clearPick;
+  $("btnCropOk").onclick = cropOk;
   $("btnBox").onclick = () => setBoxMode(!S.boxMode);
   $("btnBox").disabled = true;
   $("btnFit").onclick = () => { if (S.vbHome) setViewBox(S.vbHome.slice()); };
@@ -896,5 +1014,5 @@ async function init() {
 
 if (typeof window !== "undefined" && !window.__EQTWIN_TEST__) window.addEventListener("DOMContentLoaded", init);
 if (typeof module !== "undefined") module.exports = {
-    noUnitsMsg, S, init, surveyFolder, togglePick, showPickFile, savePick, clearPick, finishBox, setBoxMode,
+    noUnitsMsg, S, init, computeFlow, renderFlow, cropOk, cleanSurvey, curTab, surveyFolder, togglePick, showPickFile, savePick, clearPick, finishBox, setBoxMode,
     okAnswer, skipCard, fixCard, nextCard, showQueue, groupFiles, takeDrop, collectDrop, handleDrop, uploadGroups, onPicked, selectUnit, openFolder, rerun, applyEdit, undoEdit, saveAnswer, clearAnswer, homePose, switchTab, highlight, pickSheet };

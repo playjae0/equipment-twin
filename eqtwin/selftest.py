@@ -47,7 +47,7 @@ def _packages() -> List[Check]:
 def _manifest(root: Path = ROOT) -> Check:
     p = root / MANIFEST
     if not p.exists():
-        return "OK", "반입 묶음 무결성", "MANIFEST.json 없음 (개발 폴더)"
+        return "OK", "반입 묶음 무결성", "MANIFEST.json 없음 (GitHub에서 받은 폴더·개발 폴더: 검사 생략)"
     man = json.loads(p.read_text(encoding="utf-8"))
     bad = []
     for rel, h in man.get("files", {}).items():

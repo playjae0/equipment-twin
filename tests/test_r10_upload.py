@@ -235,7 +235,9 @@ UPLOAD_CHECKS = {
     "F19": ("[파일 올리기]·[폴더 올리기] 선택창 → 같은 흐름",
             lambda r: r.get("picker_ok") and r.get("files_only_ok")),
     "F20": ("유닛 0개 도면 → 예외 없이 열림, 3D 비움, 막힌 단계·다음 할 일 표시(NO_UNITS)",
-            lambda r: r.get("nounit_opened") and r.get("nounit_status") and r.get("nounit_empty3d")),
+            lambda r: r.get("nounit_opened") and r.get("nounit_status") and r.get("nounit_empty3d") and r.get("nounit_pick_hl") is not False
+            # R13: 단계 막대가 막힌 이유(멈춘 단계)와 다음에 누를 것을 보여 준다
+            and (r.get("nounit_flow") or {}).get("blocked") and "막힌 이유" in (r.get("nounit_flow") or {}).get("why", "")),
 }
 
 

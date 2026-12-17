@@ -87,9 +87,18 @@ const txt = path.join(path.dirname(htmlPath), "style.css");   // 도면이 아�
   // 7) 유닛 0개로 끝나는 도면 → 예외 없이 열림, 3D 비움, 막힌 단계를 오류 줄로 표시
   if (noUnitDxf) {
     await app.handleDrop({ files: [fileOf(noUnitDxf)] });
+    // R13: 조사에서 자동 가능이 아니면 도면 고르기에서 멈춘다 → 사람이 체크를 켜고 저장·실행
+    R.nounit_verdict = S.survey && S.survey.files.map((f) => f.verdict).join(",");
+    if (!S.lastUpload.opened) {
+      R.nounit_stopped_at_pick = S.flowMode === "pick" && S.flow && S.flow.step <= 3;
+      R.nounit_pick_hl = S.flow && S.flow.act && S.flow.act.tagName === "INPUT" && S.flow.todo.includes("체크");
+      for (const f of S.survey.files) if (!S.pickDraft.sheets.some((x) => x.file === f.file)) app.togglePick(f.file, true);
+      await app.savePick();
+    }
     R.nounit_opened = S.state.opened === true && !!(S.state.summary || {}).no_units;
     R.nounit_status = failed() && $("status").textContent.includes("NO_UNITS") && $("status").textContent.includes("다시 실행");
     R.nounit_empty3d = !!S.model && (S.model.instances || []).length === 0;
+    R.nounit_flow = S.flow && { step: S.flow.step, blocked: S.flow.blocked, why: S.flow.why, todo: S.flow.todo, act: S.flow.act ? S.flow.act.id : null };
   }
   R.total_uploads = uploads;
   console.log(JSON.stringify(R));
