@@ -145,6 +145,8 @@ def run(root: Path = D3_ROOT, do_e2e: bool = True, limit: int = 0) -> dict:
            "seconds": round(time.time() - t0, 1)}
     if do_e2e:
         rep["e2e"] = summarize(e_rows)
+        rep["e2e_by_difficulty"] = {d: summarize([r for r in e_rows if f"_{d}_" in r["bundle"]])
+                                    for d in sorted({r["bundle"].split("_")[1] for r in e_rows})}
         rep["e2e_failures"] = [r for r in e_rows if not r["kind_ok"] or r["vol_iou"] < 0.98][:30]
     return rep
 
@@ -160,6 +162,9 @@ def lines(rep: dict) -> List[str]:
                    f"  구멍 {s.get('holes_acc')}")
         for k, v in (s.get("by_kind") or {}).items():
             out.append(f"    {k:9s} n={v['n']:3d} 부피 IoU 중앙 {v['vol_iou_median']} 최소 {v['vol_iou_min']}")
+    for d, s in (rep.get("e2e_by_difficulty") or {}).items():
+        out.append(f"[e2e {d}] 유닛 {s['units']}  종류 정답 {s.get('kind_acc')}  부피 IoU 중앙 {s.get('vol_iou_median')}"
+                   f" 최소 {s.get('vol_iou_min')}")
     return out
 
 

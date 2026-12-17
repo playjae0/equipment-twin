@@ -107,6 +107,13 @@ def unit_mesh(unit: Unit) -> trimesh.Trimesh:
     raise GeomError(f"{unit.id}: 알 수 없는 형상 {s.kind}")
 
 
+def shape_mesh_local(shape: dict, label: str = "candidate") -> trimesh.Trimesh:
+    """명세 shape dict({kind, params}) → 국소 mesh(유닛 변환 없음). 형상 후보 채점용(R15)."""
+    from types import SimpleNamespace
+    sh = SimpleNamespace(kind=shape["kind"], params=shape.get("params") or {})
+    return unit_mesh(SimpleNamespace(id=label, shape=sh))
+
+
 def _ear_clip(pts: np.ndarray) -> List[Tuple[int, int, int]]:
     """단순 다각형(구멍 없음, 반시계) 귀 자르기 삼각분할. 추가 패키지 없이 extrude 뚜껑을 만든다."""
     idx = list(range(len(pts)))

@@ -259,11 +259,28 @@ class SheetWriter:
             circ = self.msp.add_circle((bx, by), 30, dxfattribs=attrs).dxf.handle
             t = self.msp.add_text(item, height=self.st.text_h, dxfattribs=attrs)
             t.set_placement((bx, by), align=TextEntityAlignment.MIDDLE_CENTER)
-            tip = (cx, r[1] + min(20.0, (r[3] - r[1]) / 2))
+            tip = self._free_tip(inst, r, cx)
             ln = self.msp.add_line((bx, by + 30), tip, dxfattribs=attrs).dxf.handle
             self.grow((bx - 30, by - 30), (bx + 30, by + 30))
             self.balloons.append({"balloon": item, "unit_key": inst.key, "bom_item": item,
                                   "_ids": [circ, t.dxf.handle, ln]})
+
+    def _free_tip(self, inst, r, cx):
+        """풍선 끝점: 기본은 정면 외형 아래쪽 가운데. 그 점이 다른(더 작은) 유닛 정면 외형 안이면 그 유닛과
+        헷갈리므로, 다른 유닛과 겹치지 않는 자리를 외형 안에서 찾는다(R15, 뒤에 가려진 덮개 등)."""
+        tip = (cx, r[1] + min(20.0, (r[3] - r[1]) / 2))
+        others = [self.rect_of("front", i) for i in self.insts if i.unit.id != inst.unit.id]
+
+        def hit(p):
+            return any(o[0] - 1 <= p[0] <= o[2] + 1 and o[1] - 1 <= p[1] <= o[3] + 1 for o in others)
+        if self.d.kind in ("m1", "m2") or not hit(tip):     # M1·M2는 R2 golden 그대로
+            return tip
+        for fy in (0.95, 0.85, 0.7, 0.5, 0.3, 0.1):
+            for fx in (0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9, 0.05, 0.95):
+                p = (round(r[0] + fx * (r[2] - r[0]), 3), round(r[1] + fy * (r[3] - r[1]), 3))
+                if not hit(p):
+                    return p
+        return tip
 
     def draw_notes(self):
         firsts = {}

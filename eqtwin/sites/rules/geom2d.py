@@ -154,7 +154,7 @@ def classify_layout(clusters: List[BBox], tol: float = 2.0) -> List[str]:
 class Shape2D:
     gid: str
     view: str
-    kind: str                     # rect | circle
+    kind: str                     # rect | circle | profile(R15: 블록 하나의 단차·구멍 윤곽)
     bbox: BBox
     entities: List[str]
     order: Tuple[int, ...]
@@ -333,11 +333,36 @@ def extract_shapes(ir: DrawingIR, roles: Dict[str, str], view: str, view_bbox: B
     rects, left = _find_rects(segs)
     shapes += [("rect", b, ids) for b, ids in rects]
     leftover += left
+    shapes, leftover = _block_profiles(geo, roles, shapes, leftover)
     shapes.sort(key=lambda s: order_key(s[2][0]))
     out = [Shape2D(gid=f"{view}:{i:03d}", view=view, kind=k, bbox=b, entities=ids,
                    order=min(order_key(i) for i in ids)) for i, (k, b, ids) in enumerate(shapes)]
     _attach_center_lines(out, cen, leftover)
     return out, leftover
+
+
+def _block_profiles(geo: List[Entity], roles: Dict[str, str], shapes, leftover):
+    """블록 삽입 하나의 외형선이 사각형·원 하나로 끝나지 않으면(단차·구멍·L자 등) 그 삽입 전체를 형상 하나
+    (kind = profile, 경계 = 보이는 선 경계)로 묶는다(R15). 블록이 사각형·원 하나뿐이면 이전과 같다."""
+    blocks: Dict[str, List[Entity]] = {}
+    for e in geo:
+        if "/" in e.id:
+            blocks.setdefault(e.id.rsplit("/", 1)[0], []).append(e)
+    for key, ents in blocks.items():
+        ids = {e.id for e in ents}
+        inside_sh = [s for s in shapes if set(s[2]) <= ids]
+        covered = {i for s in inside_sh for i in s[2]}
+        if len(inside_sh) == 1 and covered == ids:
+            continue
+        vis = [e for e in ents if roles.get(e.id) == "visible"]
+        closed = any(e.kind in ("LWPOLYLINE", "POLYLINE") and (e.geom or {}).get("closed") for e in vis)
+        if not vis or (not inside_sh and len(vis) < 2 and not closed):
+            continue
+        bb = union_bbox(e.bbox for e in vis)
+        shapes = [s for s in shapes if not set(s[2]) <= ids]
+        leftover = [i for i in leftover if i not in ids]
+        shapes.append(("profile", tuple(_k(x) for x in bb), sorted(ids, key=order_key)))
+    return shapes, leftover
 
 
 def _attach_center_lines(shapes: List[Shape2D], cen: List[Entity], leftover: List[str]) -> None:

@@ -143,6 +143,7 @@ class S12Out(BaseModel):
 # C. 형상 -------------------------------------------------------------------
 class S13Out(BaseModel):
     shape: Shape
+    candidate: Optional[str] = None   # 고른 형상 후보 id(C1…). 자리 후처리가 후보 형상으로 채움(R15)
 
 
 class DimLink(BaseModel):

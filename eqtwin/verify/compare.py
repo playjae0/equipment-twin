@@ -31,7 +31,7 @@ from eqtwin.geom.build import Assembly
 from eqtwin.ir.drawing_ir import DrawingIR
 from eqtwin.sites.io_models import S05Out, S07Out, S17Out, ViewItem
 
-VERIFY_VERSION = "verify-1.0"
+VERIFY_VERSION = "verify-1.1"
 IOU_MIN = 0.95
 TOL_MM = 2.0
 ALIGN_BIN = 0.5
@@ -125,8 +125,9 @@ def _entity_lines(e) -> List[LineString]:
         return [LineString([g["start"][:2], g["end"][:2]])]
     if e.kind == "CIRCLE":
         c, r = g["center"], g["radius"]
-        t = np.linspace(0, 2 * np.pi, CIRCLE_SEG + 1)
-        return [LineString(np.column_stack([c[0] + r * np.cos(t), c[1] + r * np.sin(t)]))]
+        t = np.linspace(0, 2 * np.pi, CIRCLE_SEG, endpoint=False)
+        ring = np.column_stack([c[0] + r * np.cos(t), c[1] + r * np.sin(t)])
+        return [LineString(np.vstack([ring, ring[:1]]))]     # 끝점 = 시작점(정확히 닫혀야 polygonize가 면을 만든다)
     if e.kind == "ARC":
         c, r = g["center"], g["radius"]
         a0, a1 = np.radians(g["start_angle"]), np.radians(g["end_angle"])
@@ -157,6 +158,14 @@ def drawing_silhouette(ir: DrawingIR, ids: List[str], layer_roles: Optional[S05O
         return Polygon()
     faces = list(polygonize(unary_union(lines)))
     return unary_union(faces).buffer(0) if faces else Polygon()
+
+
+def _filled(g):
+    """안쪽 고리(구멍)를 채운 외곽. 도면 실루엣은 구멍 원도 면이 되어 채워지므로 비교도 외곽끼리 한다(R15)."""
+    if g.is_empty:
+        return g
+    parts = getattr(g, "geoms", [g])
+    return unary_union([Polygon(q.exterior) for q in parts if isinstance(q, Polygon)])
 
 
 # 대조 ---------------------------------------------------------------------------
@@ -194,7 +203,7 @@ def compare_sheet(asm: Assembly, ir: DrawingIR, si: SheetInput, iou_min: float =
         proj: Dict[str, Polygon] = {}
         for key in asm.order:
             p = project_mesh(asm.world_mesh(key), u_ax, v_ax)
-            proj[key] = shapely.affinity.scale(p, 1 / scale, 1 / scale, origin=(0, 0))
+            proj[key] = _filled(shapely.affinity.scale(p, 1 / scale, 1 / scale, origin=(0, 0)))
         draw: Dict[str, Polygon] = {}
         for key, reg in regions.items():
             ids = reg.view_entities.get(view.view_id)

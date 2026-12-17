@@ -25,6 +25,7 @@ class SiteDef(BaseModel):
     validator: Optional[str] = None  # "모듈:함수" 형식, (SiteDef, SiteInput, output) -> list[str] 오류 목록
     scorer: Optional[str] = None     # "모듈:함수" 형식, (output, truth) -> float 0~1
     prompt: Optional[str] = None     # prompts/ 아래 파일 이름
+    postprocess: Optional[str] = None  # "모듈:함수", (SiteDef, SiteInput, 출력 dict) -> 출력 dict. 계약 검사 전에 적용(R15)
     human_required: bool = False     # true면 자동 채택 후에도 사람 확인 표시
     aliases: List[str] = Field(default_factory=list)
     stage: Literal["v0", "later"] = "v0"
