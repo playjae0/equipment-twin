@@ -23,14 +23,15 @@ import ezdxf
 from eqtwin.sites.io_models import OUTPUT_MODELS
 from eqtwin.spec.validate import validate_spec
 
-from . import GENERATOR_VERSION, gen_m1, gen_m2, gen_m3
+from . import GENERATOR_VERSION, gen_m1, gen_m2, gen_m3, gen_m4
 from .common import Design
 from .draw import SheetWriter
 from .noise import style_for
 
 GENERATORS = {"m1": gen_m1.build, "m2": gen_m2.build}          # D1 (R2 기준 해시 대상)
 PART_GENERATORS = {"m3": gen_m3.build}                          # D3 형상 시험(R14)
-ALL_GENERATORS = {**GENERATORS, **PART_GENERATORS}
+SINGLE_GENERATORS = {"m4": gen_m4.build}                        # D4 단품 도면 시험(R17)
+ALL_GENERATORS = {**GENERATORS, **PART_GENERATORS, **SINGLE_GENERATORS}
 DIFFICULTIES = ("d0", "d1")
 
 
@@ -212,7 +213,8 @@ def check_bundle(d: Path) -> Dict[str, object]:
                     if ids.get(l["dim_id"]) != "DIMENSION":
                         errors.append(f"S14 치수 없음: {scope} {l['dim_id']}")
         n_units = len({u["unit_key"].split("@")[0] for u in labels["sites"]["S07"][sid]["units"]})
-        if len(labels["sites"]["S10"][sid]["links"]) != n_units:
+        n_need = 0 if sh.get("type") == "part" else n_units      # 단품 도면은 풍선이 없다
+        if len(labels["sites"]["S10"][sid]["links"]) != n_need:
             errors.append(f"S10 풍선 수 불일치: {sh['sheet_no']}")
     for r in labels["sites"]["S11"][f"equip:{labels['meta']['equipment_id']}"]["refs"]:
         doc_ids = _entity_ids(ezdxf.readfile(d / f"{r['source_sheet']}.dxf"))

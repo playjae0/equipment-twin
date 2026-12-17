@@ -140,6 +140,22 @@ def _e2e(cfg: dict) -> List[Check]:
     return out
 
 
+def _probe() -> Check:
+    """llm-probe 통로를 mock LLM으로 짧게 돈다(사례 생성·채점·반출 검사). 사내 LLM 품질은 `llm-probe`로 따로 잰다."""
+    from mock.probe_sheets import make_sheets
+
+    from .llm import MockClient
+    from .llm.probe import build_cases, check_exportable, oracle_for, run_probe
+    with tempfile.TemporaryDirectory(prefix="eqtwin_probe_") as td:
+        cases = build_cases(Path(td) / "w", quick=True, items=("json", "sheet_type"),
+                            sheets_fn=make_sheets)
+        res = run_probe(MockClient(oracle_for(cases)), cases, Path(td) / "o", quick=True, client_kind="mock",
+                        log=lambda s: None)
+        ok = (res["items"]["json"]["exact"] == 1.0 and res["items"]["sheet_type"]["acc"] == 1.0
+              and not check_exportable(res))
+    return ("OK" if ok else "FAIL"), "llm-probe 구조(mock)", f"사례 {len(cases)}건, 반출 검사 {'통과' if ok else '실패'}"
+
+
 def run(config: str | None = None, e2e: bool = True, report: str | None = None,
         echo: Callable[[str], None] = print) -> int:
     checks: List[Check] = [("OK", "eqtwin", __version__), _python()]
@@ -168,6 +184,10 @@ def run(config: str | None = None, e2e: bool = True, report: str | None = None,
                 checks += _e2e(cfg)
             except Exception as e:  # noqa: BLE001
                 checks.append(("FAIL", "mock 1건 end-to-end", f"{type(e).__name__}: {e}"))
+            try:
+                checks.append(_probe())
+            except Exception as e:  # noqa: BLE001
+                checks.append(("FAIL", "llm-probe 구조(mock)", f"{type(e).__name__}: {e}"))
     for st, name, msg in checks:
         echo(f"[{st}] {name}: {msg}")
     nf = sum(1 for c in checks if c[0] == "FAIL")
