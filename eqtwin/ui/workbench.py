@@ -471,7 +471,7 @@ class Workbench:
         return sum(1 for k in self.res.runner.queue.items if k not in s.answers)
 
     def answer_ok(self, key: str, auto_rerun: bool = True) -> dict:
-        """제안 카드 [OK]: 잠정 답(LLM·규칙 제안)을 그대로 사람 답으로 저장.
+        """제안 카드 [제안대로 저장]: 잠정 답(LLM·규칙 제안)을 그대로 사람 답으로 저장.
 
         남은 항목이 없으면 바로 다시 실행해 명세·3D까지 만든다(auto_rerun)."""
         with self.lock:
@@ -479,7 +479,7 @@ class Workbench:
             if item is None or item.get("applied"):
                 raise WorkbenchError(f"큐에 없는 항목: {key}")
             if item["provisional"] is None:
-                raise WorkbenchError("제안(잠정 답)이 없는 항목 — [고치기]로 직접 답하거나 상자로 지정하세요")
+                raise WorkbenchError("제안(잠정 답)이 없는 항목 — [답 직접 쓰기]로 직접 답하거나 상자로 지정하세요")
             r = self.answer(key, item["provisional"])
             return self._after_answer(r, auto_rerun)
 
