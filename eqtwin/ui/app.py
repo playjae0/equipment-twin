@@ -13,7 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from ..pipeline.session import RunOptions
-from .workbench import Workbench, WorkbenchError, default_drawings_root, list_folders
+from .workbench import (Workbench, WorkbenchError, default_drawings_root, folders_note, list_folders,
+                        new_upload_folder, upload_root, upload_target)
 
 STATIC = Path(__file__).resolve().parent / "static"
 DOWNLOADABLE = {"spec.json", "model.glb", "model.joints.json", "report.json", "human_queue.json", "calls.jsonl",
@@ -26,6 +27,10 @@ class OpenReq(BaseModel):
     fixture: Optional[str] = None      # "auto" = 폴더의 labels.json
     diag: Optional[bool] = None
     resume: bool = True
+
+
+class UploadReq(BaseModel):
+    name: str
 
 
 class AnswerReq(BaseModel):
@@ -45,6 +50,7 @@ class PoseReq(BaseModel):
 def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
                start_opts: Optional[RunOptions] = None) -> FastAPI:
     wb = Workbench(cfg, work_root)
+    ucfg = cfg.get("ui") or {}
     app = FastAPI(title="eqtwin 작업대", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.wb = wb
     if start is not None:
@@ -67,7 +73,37 @@ def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
     @app.get("/api/folders")
     def folders(root: Optional[str] = None):
         r = Path(root) if root else default_drawings_root(cfg)
-        return {"root": str(r), "folders": list_folders(r)}
+        rows = list_folders(r)
+        up = upload_root(cfg)
+        ups = sorted(list_folders(up, source="upload"), key=lambda x: -x["mtime"]) if up != r else []
+        return {"root": str(r), "upload_root": str(up), "folders": ups + rows, "note": folders_note(r, rows)}
+
+    @app.post("/api/upload/new")
+    def upload_new(req: UploadReq):
+        p = new_upload_folder(cfg, req.name)
+        return {"folder": p.name, "path": str(p)}
+
+    @app.post("/api/upload/file")
+    async def upload_file(request: Request, folder: str, name: str):
+        """파일 1개를 요청 본문(바이트) 그대로 받는다. multipart를 쓰지 않아 새 패키지가 필요 없다."""
+        dst = upload_target(cfg, folder, name)
+        limit = int(float(ucfg.get("upload_max_mb", 300)) * 1024 * 1024)
+        n = 0
+        tmp = dst.with_name(dst.name + ".part")
+        try:
+            with open(tmp, "wb") as f:
+                async for chunk in request.stream():
+                    n += len(chunk)
+                    if n > limit:
+                        raise WorkbenchError(f"파일이 너무 큼(설정 ui.upload_max_mb = {limit // 1048576} MB): {name}")
+                    f.write(chunk)
+            if n == 0:
+                raise WorkbenchError(f"빈 파일: {name}")
+            tmp.replace(dst)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+        return {"name": dst.name, "bytes": n}
 
     @app.post("/api/open")
     def open_(req: OpenReq):

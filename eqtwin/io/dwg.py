@@ -152,6 +152,76 @@ def drawing_files(src: Path) -> Tuple[List[Path], List[Path]]:
     return ([p for p in files if p.suffix.lower() == ".dxf"], [p for p in files if p.suffix.lower() == ".dwg"])
 
 
+DRAWING_EXT = (".dxf", ".dwg")
+
+
+def scan_input(src: Path, depth: int = 3) -> dict:
+    """입력 경로 점검. 도면을 못 찾으면 reason에 이유 코드를 넣는다(조용히 0건으로 끝내지 않기 위해).
+
+    reason: None(도면 있음) | PATH_MISSING | NOT_DRAWING_FILE | NO_DRAWINGS | DRAWINGS_IN_SUBFOLDERS
+    subfolders: 도면이 바로 든 하위 폴더(src 기준 상대 경로, depth 단계까지, 최대 20개)
+    """
+    src = Path(src)
+    out = {"path": str(src), "exists": src.exists(), "is_file": src.is_file(), "dxf": 0, "dwg": 0,
+           "other": 0, "subfolders": [], "reason": None}
+    if not src.exists():
+        out["reason"] = "PATH_MISSING"
+        return out
+    if src.is_file():
+        ext = src.suffix.lower()
+        if ext in DRAWING_EXT:
+            out[ext[1:]] = 1
+        else:
+            out["reason"] = "NOT_DRAWING_FILE"
+        return out
+    dxfs, dwgs = drawing_files(src)
+    out["dxf"], out["dwg"] = len(dxfs), len(dwgs)
+    out["other"] = sum(1 for p in src.iterdir() if p.is_file()) - len(dxfs) - len(dwgs)
+    if dxfs or dwgs:
+        return out
+    subs: List[str] = []
+
+    def walk(d: Path, level: int) -> None:
+        if level > depth or len(subs) >= 20:
+            return
+        try:
+            kids = sorted(p for p in d.iterdir() if p.is_dir() and not p.name.startswith("."))
+        except OSError:
+            return
+        for k in kids:
+            try:
+                if any(f.is_file() and f.suffix.lower() in DRAWING_EXT for f in k.iterdir()):
+                    subs.append(k.relative_to(src).as_posix())
+            except OSError:
+                continue
+            walk(k, level + 1)
+
+    walk(src, 1)
+    out["subfolders"] = subs
+    out["reason"] = "DRAWINGS_IN_SUBFOLDERS" if subs else "NO_DRAWINGS"
+    return out
+
+
+def explain(scan: dict) -> str:
+    """scan_input 결과 → 사람이 읽을 한 줄 안내. 도면이 있으면 빈 문자열."""
+    r, p = scan.get("reason"), scan.get("path")
+    if r is None:
+        return ""
+    if r == "PATH_MISSING":
+        return (f"경로 없음: {p} (오타 확인. 공백·한글이 든 경로는 따옴표로 감쌀 것. "
+                f"예: \"D:\\도면\\설비1\")")
+    if r == "NOT_DRAWING_FILE":
+        return f"도면 파일이 아님(확장자 .dwg·.dxf만 읽음): {p}"
+    if r == "DRAWINGS_IN_SUBFOLDERS":
+        subs = scan.get("subfolders") or []
+        more = " 외" if len(subs) >= 20 else ""
+        return (f"이 폴더 바로 아래에는 도면이 없고 하위 폴더에 있음: {', '.join(subs[:5])}"
+                f"{' 등 ' + str(len(subs)) + '개' if len(subs) > 5 else ''}{more}. "
+                f"설비 1대 = 도면이 바로 든 폴더 1개이므로 그 폴더를 지정하거나, 여러 대면 batch로 상위 폴더를 지정")
+    extra = f" (다른 파일 {scan.get('other', 0)}개)" if scan.get("other") else ""
+    return f"도면 없음: {p} 에 .dwg·.dxf 파일이 없음{extra}"
+
+
 def prepare_drawings(src: Path, work: Path, dcfg: dict) -> Tuple[Path, Optional[ConvertReport]]:
     """DWG가 있으면 work/dxf에 DXF로 변환하고(같은 이름 DXF가 이미 있으면 그것을 씀) 그 폴더를 돌려준다.
 

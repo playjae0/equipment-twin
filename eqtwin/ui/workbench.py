@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -14,9 +15,10 @@ from typing import Any, Dict, List, Optional
 from ..config import ROOT
 from ..diag.patch import PatchError
 from ..geom.build import Assembly, GeomError
+from ..io.dwg import explain, scan_input
 from ..pipeline import context as C
 from ..pipeline.session import (ANSWERS_FILE, EDITS_FILE, RunOptions, Session, load_json_file, run_bundle,
-                                write_outputs)
+                                full_summary, write_outputs)
 from ..sites.base import Proposal
 from ..spec.edit import EDIT_FIELDS, edit_fields, unit_edit_ops
 
@@ -75,8 +77,9 @@ class Workbench:
     def open(self, src: Path, opts: RunOptions, resume: bool = True) -> dict:
         """설비 폴더를 연다. resume이면 작업 폴더에 남은 사람 답·수정을 이어서 쓴다."""
         src = Path(src)
-        if not src.exists():
-            raise WorkbenchError(f"폴더 없음: {src}")
+        scan = scan_input(src)
+        if scan["reason"]:
+            raise WorkbenchError(explain(scan))
         work = self.work_root / src.name
         answers = load_json_file(work / ANSWERS_FILE, {}) if resume else {}
         edits = load_json_file(work / EDITS_FILE, []) if resume else []
@@ -117,7 +120,7 @@ class Workbench:
             return {"opened": False}
         s = self.ses
         return {"opened": True, "src": str(s.src), "work": str(self.work), "options": s.options.to_dict(),
-                "summary": s.result.summary(), "answers": len(s.answers), "edits": len(s.edits),
+                "summary": full_summary(s.result), "answers": len(s.answers), "edits": len(s.edits),
                 "edit_error": s.result.edit_error,
                 "files": sorted(p.name for p in self.work.iterdir() if p.is_file()) if self.work.exists() else []}
 
@@ -335,6 +338,9 @@ class Workbench:
 
     def model(self) -> dict:
         """유닛별 mesh(국소 좌표)와 인스턴스별 world 행렬. 화면의 WebGL 뷰어가 그린다."""
+        if self.res.spec is not None and not self.res.spec.units:
+            # 유닛 0개(NO_UNITS): 빈 3D. 이유는 요약(summary.no_units)에 있다
+            return {"meshes": {}, "instances": [], "bounds": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]], "joints": []}
         asm = self._assembly()
         meshes = {}
         inst = []
@@ -415,6 +421,47 @@ class Workbench:
         return out
 
 
+UPLOAD_EXT = (".dwg", ".dxf")
+_BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def upload_root(cfg: dict) -> Path:
+    """작업대에 끌어다 놓은 도면을 두는 폴더(설비 1대 = 하위 폴더 1개). 설정 ui.upload_dir, 비우면 run_dir/uploads."""
+    r = (cfg.get("ui") or {}).get("upload_dir") or ""
+    return Path(r) if r else ROOT / cfg.get("run_dir", "runs") / "uploads"
+
+
+def safe_name(name: str, fallback: str = "upload") -> str:
+    """경로 구분자·예약 문자를 뺀 이름 1단계. 상위 폴더 이동(..)이나 절대 경로가 되지 않는다."""
+    n = Path(str(name).replace("\\", "/")).name
+    n = _BAD_NAME.sub("_", n).strip().strip(".")
+    return n[:120] or fallback
+
+
+def new_upload_folder(cfg: dict, name: str) -> Path:
+    """업로드용 새 설비 폴더. 같은 이름이 있으면 _2, _3 …을 붙인다(기존 폴더에 섞지 않음)."""
+    root = upload_root(cfg)
+    root.mkdir(parents=True, exist_ok=True)
+    base = safe_name(name, "equipment")
+    p, i = root / base, 2
+    while p.exists():
+        p, i = root / f"{base}_{i}", i + 1
+    p.mkdir()
+    return p
+
+
+def upload_target(cfg: dict, folder: str, name: str) -> Path:
+    """업로드 파일의 저장 경로. 업로드 폴더 밖, 도면이 아닌 확장자는 거절한다."""
+    root = upload_root(cfg).resolve()
+    d = (root / safe_name(folder, "")).resolve() if safe_name(folder, "") else None
+    if d is None or d.parent != root or not d.is_dir():
+        raise WorkbenchError(f"업로드 폴더 없음: {folder}")
+    n = safe_name(name, "")
+    if not n or Path(n).suffix.lower() not in UPLOAD_EXT:
+        raise WorkbenchError(f"도면 파일이 아님(.dwg·.dxf만 받음): {name}")
+    return d / n
+
+
 def default_drawings_root(cfg: dict) -> Path:
     r = (cfg.get("ui") or {}).get("drawings_root") or ""
     if r:
@@ -422,18 +469,46 @@ def default_drawings_root(cfg: dict) -> Path:
     return ROOT / "mock" / "out"
 
 
-def list_folders(root: Path, limit: int = 500) -> List[dict]:
-    """DXF 또는 DWG가 든 하위 폴더 목록(설비 1대 = 폴더 1개). DWG는 열 때 변환한다."""
+def _folder_row(p: Path, source: str) -> Optional[dict]:
+    try:
+        files = [f for f in p.iterdir() if f.is_file()]
+    except OSError:
+        return None
+    n = sum(1 for f in files if f.suffix.lower() == ".dxf")
+    m = sum(1 for f in files if f.suffix.lower() == ".dwg")
+    if not (n or m):
+        return None
+    return {"name": p.name, "path": str(p), "dxf": n, "dwg": m, "labels": (p / "labels.json").exists(),
+            "source": source, "mtime": round(max((f.stat().st_mtime for f in files), default=0.0), 1)}
+
+
+def list_folders(root: Path, limit: int = 500, source: str = "drawings") -> List[dict]:
+    """DXF 또는 DWG가 든 폴더 목록(설비 1대 = 폴더 1개). root 자체에 도면이 있으면 root도 한 줄. DWG는 열 때 변환한다."""
     root = Path(root)
     if not root.is_dir():
         return []
     out = []
+    me = _folder_row(root, source)
+    if me:
+        out.append(me)
     for p in sorted(root.iterdir()):
-        if p.is_dir():
-            n = sum(1 for f in p.iterdir() if f.suffix.lower() == ".dxf")
-            m = sum(1 for f in p.iterdir() if f.suffix.lower() == ".dwg")
-            if n or m:
-                out.append({"name": p.name, "path": str(p), "dxf": n, "dwg": m, "labels": (p / "labels.json").exists()})
+        if p.is_dir() and not p.name.startswith("."):
+            r = _folder_row(p, source)
+            if r:
+                out.append(r)
         if len(out) >= limit:
             break
     return out
+
+
+def folders_note(root: Path, rows: List[dict]) -> str:
+    """기준 폴더 목록이 비었을 때 이유(화면 안내용). 목록이 있으면 빈 문자열."""
+    if rows:
+        return ""
+    root = Path(root)
+    if not root.exists():
+        return f"기준 폴더 없음: {root} (config ui.drawings_root 확인)"
+    scan = scan_input(root)
+    if scan["reason"] == "DRAWINGS_IN_SUBFOLDERS":
+        return f"기준 폴더 {root}: 도면이 한 단계 더 아래에 있음 ({', '.join(scan['subfolders'][:3])})"
+    return f"기준 폴더 {root}에 도면이 든 폴더가 없음"

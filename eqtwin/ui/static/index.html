@@ -8,8 +8,12 @@
 <body>
 <header id="top">
   <span class="brand">eqtwin 작업대</span>
-  <select id="folderSel" title="설비 폴더 (DXF가 든 폴더)"></select>
-  <input id="folderPath" size="40" placeholder="설비 DXF 폴더 경로">
+  <button id="btnPickFiles" title="DWG·DXF 파일 여러 개를 골라 새 설비로 올리고 바로 실행">파일 올리기</button>
+  <button id="btnPickDir" title="설비 폴더를 골라 올리고 바로 실행 (하위 폴더마다 설비 1대)">폴더 올리기</button>
+  <input type="file" id="fileInput" class="hidden" multiple accept=".dwg,.dxf,.DWG,.DXF">
+  <input type="file" id="dirInput" class="hidden" webkitdirectory multiple>
+  <select id="folderSel" title="설비 폴더 (DWG·DXF가 든 폴더, 올린 폴더 포함)"></select>
+  <input id="folderPath" size="40" placeholder="설비 폴더 경로 (DWG·DXF가 바로 든 폴더)">
   <label>LLM <select id="optLlm">
     <option value="">설정값</option><option value="none">none</option><option value="mock">mock</option>
     <option value="openai">openai</option><option value="rawhttp">rawhttp</option></select></label>
@@ -20,7 +24,9 @@
   <button id="btnRerun" title="사람 답을 반영해 자리부터 다시 실행">다시 실행(사람 답 반영)</button>
   <span id="files"></span>
 </header>
-<div id="summary">설비 폴더를 고르고 [열기·실행]을 누르세요.</div>
+<div id="summary">DWG·DXF 파일이나 설비 폴더를 이 창에 끌어다 놓으면 올리고 바로 실행합니다. 이미 있는 폴더는 목록에서 고르고 [열기·실행]을 누르세요.</div>
+<div id="dropOverlay" class="hidden"><div>여기에 놓으면 새 설비로 올리고 바로 실행합니다<br>
+  <span class="small">DWG·DXF 파일 여러 개 = 설비 1대 · 폴더 = 도면이 바로 든 폴더마다 설비 1대</span></div></div>
 <main>
   <section id="paneDrawing">
     <div class="paneHead">도면 <span id="sheetTabs"></span>

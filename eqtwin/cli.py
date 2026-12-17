@@ -46,11 +46,18 @@ def cmd_selftest(args) -> int:
 
 def cmd_dwg(args) -> int:
     """DWG → DXF 변환(설정 dwg.*). 폴더 또는 파일 1개."""
-    from .io.dwg import convert_folder
+    from .io.dwg import convert_folder, explain, scan_input
     cfg = load_config(args.config)
     dcfg = dict(cfg.get("dwg") or {})
     if args.converter:
         dcfg["converter"] = args.converter
+    scan = scan_input(Path(args.path))
+    if scan["reason"]:
+        print(f"[FAIL] {explain(scan)}")
+        return 1
+    if not scan["dwg"]:
+        print(f"[OK] 변환할 DWG 없음: DXF {scan['dxf']}개는 변환 없이 그대로 씀 ({args.path})")
+        return 0
     rep = convert_folder(Path(args.path), Path(args.out), dcfg)
     for it in rep.items:
         print(f"[{'OK' if it.code == 'DWG_OK' else 'FAIL'}] {it.src} → {it.dst} {it.code} {it.seconds} s")
@@ -71,14 +78,30 @@ def cmd_batch(args) -> int:
         "%Y%m%d_%H%M%S")
     opts = RunOptions(llm=args.llm, diag=True if args.diag else None, max_iter=args.max_iter)
     only = [x for x in args.only.split(",") if x] if args.only else None
-    rep = run_batch(Path(args.root), out, cfg, opts, fixture_auto=args.fixture == "auto", limit=args.limit,
+    root = Path(args.root)
+    if not root.is_dir():
+        from .io.dwg import explain, scan_input
+        why = f"폴더가 아님: {root}" if root.exists() else explain(scan_input(root))
+        print(f"[FAIL] {why} (batch는 설비 폴더들이 든 상위 폴더 또는 설비 폴더 1개를 받음)")
+        return 1
+    rep = run_batch(root, out, cfg, opts, fixture_auto=args.fixture == "auto", limit=args.limit,
                     only=only, resume=args.resume)
     c = rep["counts"]
     print(f"설비 {c['equipment']}, 명세까지 완료 {c['completed']}, 코드 {c['by_code']}, {rep['seconds']} s → "
           f"{out / BATCH_FILE}")
+    if c["equipment"] == 0:
+        print(f"[FAIL] 설비 폴더 0개: {root} 아래에 하위 폴더가 없음 (설비 1대 = 도면이 바로 든 폴더 1개)")
+        return 1
+    nodraw = ("NO_DRAWINGS", "PATH_MISSING", "DRAWINGS_IN_SUBFOLDERS")
+    if sum(c["by_code"].get(k, 0) for k in nodraw) == c["equipment"]:
+        print("[FAIL] 모든 설비 폴더에 도면 없음 — 폴더 구조 확인 (각 설비 폴더 바로 아래에 .dwg·.dxf)")
+        return 1
+    if c["by_code"].get("NO_UNITS"):
+        print(f"[WARN] 유닛 0개로 끝난 설비 {c['by_code']['NO_UNITS']}대 — 각 줄의 '막힌 단계' 확인. "
+              f"사람 확인 큐를 작업대(python run.py ui)에서 답하면 이어서 진행")
     if args.export:
         return _export(out, Path(args.export))
-    return 0 if c["equipment"] > 0 else 1
+    return 0
 
 
 def _export(batch_dir: Path, out: Path) -> int:
