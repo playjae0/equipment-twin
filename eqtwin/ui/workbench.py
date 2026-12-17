@@ -576,13 +576,14 @@ class Workbench:
         asm = self._assembly()
         meshes = {}
         inst = []
+        cidx = {u.id: i for i, u in enumerate(asm.spec.units)}   # 유닛 색 번호(raster.py와 같은 순서)
         for key in asm.order:
             n = asm.nodes[key]
             uid = n.unit.id
             if uid not in meshes:
                 m = asm.local_mesh(key)
                 meshes[uid] = {"v": [_r(x) for x in m.vertices.reshape(-1)], "f": [int(i) for i in m.faces.reshape(-1)],
-                               "class": n.unit.function_class}
+                               "class": n.unit.function_class, "color_index": cidx.get(uid, 0)}
             inst.append({"key": key, "unit": uid, "m": [_r(x, 5) for x in n.world.reshape(-1)]})
         lo, hi = asm.bounds()
         joints = []
