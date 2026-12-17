@@ -174,6 +174,8 @@ def cmd_mock(args) -> int:
         return _eval_ui(out, args)
     if args.action in ("gen-d2", "eval-prep"):
         return _mock_d2(args)
+    if args.action == "eval-region":
+        return _eval_region(out, args)
     if args.action == "gen":
         n = 0
         for k in kinds:
@@ -215,6 +217,24 @@ def _mock_d2(args) -> int:
     if not root.exists() or not any(root.iterdir()):
         gen_all(root, seeds, kinds)
     rep = eval_all(root, baseline=not args.no_baseline)
+    for ln in lines(rep):
+        print(ln)
+    ok = passed(rep)
+    for k, v in ok.items():
+        print(f"  [{'OK' if v else 'FAIL'}] {k}")
+    if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"보고 → {args.report}")
+    return 0 if all(ok.values()) else 1
+
+
+def _eval_region(out: Path, args) -> int:
+    """R12 상자 지정·제안 카드 채점: 정답 bbox를 사람이 그린 상자로 써서 답 → 명세 비교."""
+    import logging
+    from mock.eval_region import eval_all, lines, passed
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    rep = eval_all(out, load_config(args.config), limit=args.limit)
     for ln in lines(rep):
         print(ln)
     ok = passed(rep)
@@ -625,8 +645,9 @@ def main(argv=None) -> int:
     mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)"
                                      "·판단 자리 채점(eval-sites)")
     mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites", "eval-llm",
-                                           "eval-diag", "eval-ui", "gen-d2", "eval-prep"])
+                                           "eval-diag", "eval-ui", "gen-d2", "eval-prep", "eval-region"])
     mk.add_argument("--no-baseline", action="store_true", help="eval-prep: prep 없이 돌린 비교 생략")
+    mk.add_argument("--limit", type=int, default=0, help="eval-region: 앞에서 N개 묶음만 (0 = 전부)")
     mk.add_argument("--configs", help="eval-diag 구성 (쉼표: rule,rule_oracle,llm_oracle,rule_mock20,llm_mock20,llm_mock50)")
     mk.add_argument("--bundles", help="eval-diag 묶음 이름 (쉼표, 기본 m1·m2 d0 s000~004)")
     mk.add_argument("--captures", help="eval-ui 캡처 PNG 폴더")

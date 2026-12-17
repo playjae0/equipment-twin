@@ -20,6 +20,7 @@
   <label title="mock 폴더의 labels.json으로 S08·S20을 채움 (시험용)"><input type="checkbox" id="optFixture"> 정답 레이블</label>
   <label title="자기 대조 불통 시 진단 루프(S22~S24)"><input type="checkbox" id="optDiag"> 진단 루프</label>
   <label title="작업 폴더에 남은 사람 답·수정을 이어서 씀"><input type="checkbox" id="optResume" checked> 이어서</label>
+  <button id="btnSurvey" title="폴더 안 도면을 조사해 3D로 만들 도면·범위를 고릅니다 (다른 설비 도면이 섞여 있을 때)">도면 고르기</button>
   <button id="btnOpen">열기·실행</button>
   <button id="btnRerun" title="사람 답을 반영해 자리부터 다시 실행">다시 실행(사람 답 반영)</button>
   <span id="files"></span>
@@ -30,14 +31,30 @@
 <main>
   <section id="paneDrawing">
     <div class="paneHead">도면 <span id="sheetTabs"></span>
-      <button id="btnFit" title="도면 전체 보기">전체</button></div>
+      <button id="btnFit" title="도면 전체 보기">전체</button>
+      <button id="btnBox" title="도면 위에 끌어서 사각형을 그리면 고른 항목의 답이 됩니다">상자 그리기</button>
+      <select id="boxKind" class="hidden" title="그릴 뷰의 종류(S02)">
+        <option value="front">정면</option><option value="top">평면</option><option value="side_right">오른쪽 측면</option>
+        <option value="side_left">왼쪽 측면</option><option value="rear">배면</option><option value="bottom">저면</option>
+        <option value="section">단면</option><option value="detail">상세</option><option value="iso">등각</option>
+        <option value="unknown">모름</option></select>
+      <select id="boxUnit" class="hidden" title="상자가 가리킬 유닛(S07)"></select>
+      <span id="boxHint" class="small"></span></div>
     <div id="svgWrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
   </section>
   <section id="paneSpec">
     <div class="paneHead">
+      <button class="tab" data-tab="pick">도면 고르기 <span id="pCount"></span></button>
       <button class="tab on" data-tab="units">유닛</button>
       <button class="tab" data-tab="queue">사람 확인 큐 <span id="qCount"></span></button>
       <button class="tab" data-tab="issues">문제·대조 <span id="iCount"></span></button>
+    </div>
+    <div id="tabPick" class="tabBody hidden">
+      <div id="pickHead" class="hint">[도면 고르기]를 누르면 폴더 안 도면마다 처리 가능성(자동 가능 · 영역 지정 필요 · 3D화 어려움)과 이유를 보여 줍니다.</div>
+      <div id="pickList"></div>
+      <div class="detailHead"><button id="btnPickSave">고른 도면으로 저장·실행</button>
+        <button id="btnPickClear" title="저장한 고르기(prep.json)를 지우고 폴더 전부로">고르기 지우기</button></div>
+      <div id="pickMsg" class="msg"></div>
     </div>
     <div id="tabUnits" class="tabBody">
       <div id="unitList"></div>
@@ -53,11 +70,17 @@
     <div id="tabQueue" class="tabBody hidden">
       <div id="queueList"></div>
       <div id="queueDetail" class="detail">
-        <div class="detailHead"><b id="qTitle">항목을 고르세요</b>
-          <button id="btnAnswer">답 저장</button><button id="btnUnanswer">답 지우기</button></div>
+        <div class="detailHead"><b id="qTitle">항목을 고르세요</b></div>
         <div id="qDesc" class="hint"></div>
-        <textarea id="qJson" spellcheck="false"></textarea>
+        <div id="qCard" class="card"></div>
+        <div class="detailHead"><button id="btnOk" title="제안을 그대로 답으로 저장. 남은 항목이 없으면 바로 다시 실행">OK</button>
+          <button id="btnFix" title="답을 직접 고칩니다(JSON)">고치기</button>
+          <button id="btnSkip" title="이 항목은 나중에. 다음 항목으로">건너뛰기</button></div>
+        <div id="qBoxHint" class="small"></div>
         <div id="qMsg" class="msg"></div>
+        <details id="qEdit"><summary>고치기(JSON 직접)</summary>
+          <div class="detailHead"><button id="btnAnswer">답 저장</button><button id="btnUnanswer">답 지우기</button></div>
+          <textarea id="qJson" spellcheck="false"></textarea></details>
         <details><summary>자리 입력(context) 미리보기</summary><pre id="qCtx"></pre></details>
         <details><summary>출력 형식(schema)</summary><pre id="qSchema"></pre></details>
       </div>

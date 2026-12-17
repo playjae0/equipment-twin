@@ -30,6 +30,7 @@ llm:
   mock:
     error_rate: 0.0
     seed: 0
+    kinds: []          # 비우면 format·schema·wrong_low·wrong_high. right_low = 맞는 값·낮은 신뢰도(제안 카드 시험)
   replay:
     log_path: ""
 
@@ -61,3 +62,4 @@ ui:
   work_dir: ""                 # 작업대 산출물 폴더. 비우면 run_dir/ui
   upload_dir: ""               # 작업대에 끌어다 놓은 도면을 두는 폴더(설비마다 하위 폴더). 비우면 run_dir/uploads
   upload_max_mb: 300           # 끌어다 놓기 파일 1개 최대 크기
+  fixture_sites: "S08,S20"     # [정답 레이블] 체크 시 labels.json으로 채울 자리(시험용). 비우면 LLM·사람이 채움

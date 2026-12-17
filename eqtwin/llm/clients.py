@@ -27,6 +27,8 @@ Oracle = Callable[[str, str], Optional[dict]]
 
 # ---- Mock ---------------------------------------------------------------------------------
 MOCK_ERROR_KINDS = ("format", "schema", "wrong_low", "wrong_high")
+# 기본 오류 종류에는 넣지 않는 것: right_low = 맞는 값을 낮은 신뢰도로(채택 안 됨 → 사람 확인 큐에 맞는 제안이 올라감, R12 카드 시험)
+MOCK_KINDS_ALL = MOCK_ERROR_KINDS + ("right_low",)
 
 
 def perturb(obj: Any, rng: random.Random) -> Any:
@@ -105,6 +107,8 @@ class MockClient:
             text = envelope_text("형식이 맞지 않는 답", 0.9, ["mock 오류: 출력 계약 위반"])
         elif kind == "wrong_low":
             text = envelope_text(perturb(truth, rng), 0.4, ["mock 오류: 틀린 값, 낮은 신뢰도"])
+        elif kind == "right_low":
+            text = envelope_text(truth, 0.6, ["mock: 맞는 값, 낮은 신뢰도"])
         elif kind == "wrong_high":
             text = envelope_text(perturb(truth, rng), 0.92, ["mock 오류: 틀린 값, 높은 신뢰도"])
         else:
@@ -293,7 +297,12 @@ def make_client(cfg: dict, oracle: Optional[Oracle] = None, kind: Optional[str] 
         return None
     if kind == "mock":
         m = llm.get("mock", {})
-        client = MockClient(oracle, error_rate=float(m.get("error_rate", 0.0)), seed=int(m.get("seed", 0)))
+        kinds = tuple(m.get("kinds") or MOCK_ERROR_KINDS)
+        bad = [k for k in kinds if k not in MOCK_KINDS_ALL]
+        if bad:
+            raise LLMError(f"llm.mock.kinds 알 수 없는 값: {bad} (가능: {', '.join(MOCK_KINDS_ALL)})")
+        client = MockClient(oracle, error_rate=float(m.get("error_rate", 0.0)), seed=int(m.get("seed", 0)),
+                            kinds=kinds)
     elif kind == "openai":
         o = llm.get("openai", {})
         client = OpenAIClient(o.get("base_url", ""), o.get("model", ""), o.get("api_key_env", "EQTWIN_LLM_KEY"),

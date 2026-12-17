@@ -1,0 +1,1116 @@
+{
+ "summary": {
+  "bundles": 40,
+  "d0": {
+   "bundles": 20,
+   "s02_sheets": 50,
+   "s02_ok": 50,
+   "s07_unit_views": 1343,
+   "s07_ok": 1343,
+   "s07_ties": 295,
+   "box_flow_spec_ok": 20,
+   "box_flow_left": 0,
+   "ok_flow_queue": 320,
+   "ok_flow_can_ok": 320,
+   "ok_flow_left": 0,
+   "ok_flow_spec_ok": 20
+  },
+  "d1": {
+   "bundles": 20,
+   "s02_sheets": 50,
+   "s02_ok": 50,
+   "s07_unit_views": 1343,
+   "s07_ok": 648,
+   "s07_ties": 436,
+   "box_flow_spec_ok": 9,
+   "box_flow_left": 25,
+   "ok_flow_queue": 320,
+   "ok_flow_can_ok": 320,
+   "ok_flow_left": 0,
+   "ok_flow_spec_ok": 20
+  },
+  "seconds": 137.7
+ },
+ "bundles": [
+  {
+   "bundle": "m1_d0_s000",
+   "diff": "d0",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 43,
+    "ties": 4
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 10,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d0_s001",
+   "diff": "d0",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 43,
+    "ties": 4
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 10,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d0_s002",
+   "diff": "d0",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 43,
+    "ties": 6
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 13,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d0_s003",
+   "diff": "d0",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 43,
+    "ties": 4
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 10,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d0_s004",
+   "diff": "d0",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 43,
+    "ties": 4
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 10,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d0_s005",
+   "diff": "d0",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 43,
+    "ties": 6
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 13,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d0_s006",
+   "diff": "d0",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 43,
+    "ties": 4
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 10,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d0_s007",
+   "diff": "d0",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 43,
+    "ties": 4
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 10,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d0_s008",
+   "diff": "d0",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 43,
+    "ties": 4
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 10,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d0_s009",
+   "diff": "d0",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 43,
+    "ties": 4
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 10,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d1_s000",
+   "diff": "d1",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 21,
+    "ties": 16
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 75,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d1_s001",
+   "diff": "d1",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 33,
+    "ties": 16
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 69,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d1_s002",
+   "diff": "d1",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 32,
+    "ties": 16
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 79,
+    "left": 0,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d1_s003",
+   "diff": "d1",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 18,
+    "ties": 16
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 75,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d1_s004",
+   "diff": "d1",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 13,
+    "ties": 16
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 77,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d1_s005",
+   "diff": "d1",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 25,
+    "ties": 16
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 79,
+    "left": 0,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d1_s006",
+   "diff": "d1",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 31,
+    "ties": 16
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 71,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d1_s007",
+   "diff": "d1",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 29,
+    "ties": 16
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 68,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d1_s008",
+   "diff": "d1",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 33,
+    "ties": 16
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 75,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m1_d1_s009",
+   "diff": "d1",
+   "s02": {
+    "sheets": 3,
+    "ok": 3
+   },
+   "s07": {
+    "total": 43,
+    "ok": 17,
+    "ties": 16
+   },
+   "box_flow": {
+    "boxes": 50,
+    "rounds": 2,
+    "ties": 75,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 18,
+    "can_ok": 18,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d0_s000",
+   "diff": "d0",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 73,
+    "ok": 73,
+    "ties": 19
+   },
+   "box_flow": {
+    "boxes": 78,
+    "rounds": 2,
+    "ties": 34,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d0_s001",
+   "diff": "d0",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 73,
+    "ok": 73,
+    "ties": 19
+   },
+   "box_flow": {
+    "boxes": 78,
+    "rounds": 2,
+    "ties": 34,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d0_s002",
+   "diff": "d0",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 88,
+    "ok": 88,
+    "ties": 24
+   },
+   "box_flow": {
+    "boxes": 93,
+    "rounds": 2,
+    "ties": 39,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d0_s003",
+   "diff": "d0",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 94,
+    "ok": 94,
+    "ties": 26
+   },
+   "box_flow": {
+    "boxes": 99,
+    "rounds": 2,
+    "ties": 41,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d0_s004",
+   "diff": "d0",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 109,
+    "ok": 109,
+    "ties": 31
+   },
+   "box_flow": {
+    "boxes": 114,
+    "rounds": 2,
+    "ties": 46,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d0_s005",
+   "diff": "d0",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 121,
+    "ok": 121,
+    "ties": 35
+   },
+   "box_flow": {
+    "boxes": 126,
+    "rounds": 2,
+    "ties": 50,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d0_s006",
+   "diff": "d0",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 94,
+    "ok": 94,
+    "ties": 26
+   },
+   "box_flow": {
+    "boxes": 99,
+    "rounds": 2,
+    "ties": 41,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d0_s007",
+   "diff": "d0",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 85,
+    "ok": 85,
+    "ties": 23
+   },
+   "box_flow": {
+    "boxes": 90,
+    "rounds": 2,
+    "ties": 38,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d0_s008",
+   "diff": "d0",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 82,
+    "ok": 82,
+    "ties": 22
+   },
+   "box_flow": {
+    "boxes": 87,
+    "rounds": 2,
+    "ties": 37,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d0_s009",
+   "diff": "d0",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 94,
+    "ok": 94,
+    "ties": 26
+   },
+   "box_flow": {
+    "boxes": 99,
+    "rounds": 2,
+    "ties": 41,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d1_s000",
+   "diff": "d1",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 73,
+    "ok": 33,
+    "ties": 21
+   },
+   "box_flow": {
+    "boxes": 78,
+    "rounds": 2,
+    "ties": 37,
+    "left": 3,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d1_s001",
+   "diff": "d1",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 73,
+    "ok": 31,
+    "ties": 22
+   },
+   "box_flow": {
+    "boxes": 78,
+    "rounds": 2,
+    "ties": 41,
+    "left": 3,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d1_s002",
+   "diff": "d1",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 88,
+    "ok": 41,
+    "ties": 26
+   },
+   "box_flow": {
+    "boxes": 93,
+    "rounds": 2,
+    "ties": 43,
+    "left": 0,
+    "spec_ok": true
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d1_s003",
+   "diff": "d1",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 94,
+    "ok": 37,
+    "ties": 26
+   },
+   "box_flow": {
+    "boxes": 99,
+    "rounds": 2,
+    "ties": 41,
+    "left": 3,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d1_s004",
+   "diff": "d1",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 109,
+    "ok": 45,
+    "ties": 34
+   },
+   "box_flow": {
+    "boxes": 114,
+    "rounds": 2,
+    "ties": 53,
+    "left": 3,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d1_s005",
+   "diff": "d1",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 121,
+    "ok": 52,
+    "ties": 38
+   },
+   "box_flow": {
+    "boxes": 126,
+    "rounds": 2,
+    "ties": 57,
+    "left": 3,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d1_s006",
+   "diff": "d1",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 94,
+    "ok": 38,
+    "ties": 29
+   },
+   "box_flow": {
+    "boxes": 99,
+    "rounds": 2,
+    "ties": 50,
+    "left": 3,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d1_s007",
+   "diff": "d1",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 85,
+    "ok": 39,
+    "ties": 26
+   },
+   "box_flow": {
+    "boxes": 90,
+    "rounds": 2,
+    "ties": 47,
+    "left": 0,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d1_s008",
+   "diff": "d1",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 82,
+    "ok": 38,
+    "ties": 25
+   },
+   "box_flow": {
+    "boxes": 87,
+    "rounds": 2,
+    "ties": 44,
+    "left": 3,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  },
+  {
+   "bundle": "m2_d1_s009",
+   "diff": "d1",
+   "s02": {
+    "sheets": 2,
+    "ok": 2
+   },
+   "s07": {
+    "total": 94,
+    "ok": 42,
+    "ties": 29
+   },
+   "box_flow": {
+    "boxes": 99,
+    "rounds": 2,
+    "ties": 48,
+    "left": 4,
+    "spec_ok": false
+   },
+   "ok_flow": {
+    "queue": 14,
+    "can_ok": 14,
+    "reran": true,
+    "left": 0,
+    "spec_ok": true
+   }
+  }
+ ]
+}

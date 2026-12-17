@@ -21,6 +21,8 @@ from ..pipeline.session import (ANSWERS_FILE, EDITS_FILE, RunOptions, Session, l
                                 full_summary, write_outputs)
 from ..sites.base import Proposal
 from ..spec.edit import EDIT_FIELDS, edit_fields, unit_edit_ops
+from .cards import summarize
+from .regions import BOX_SITES
 
 CTX_PREVIEW_CHARS = 4000
 PREP_ANSWERS_FILE = "prep_answers.json"
@@ -402,6 +404,9 @@ class Workbench:
                         "unit": unit, "sheet": sheet, "description": site.description,
                         "answered": key in s.answers, "answer": s.answers.get(key), "provisional": prov,
                         "template": s.answers.get(key) or prov or skeleton(schema), "schema": schema,
+                        "summary": summarize(inp.site_id, s.answers.get(key) or prov),
+                        "can_ok": prov is not None and key not in s.answers,
+                        "box": inp.site_id in BOX_SITES,
                         "context_preview": ctx[:CTX_PREVIEW_CHARS] + (" …" if len(ctx) > CTX_PREVIEW_CHARS else "")})
         # 큐에서 빠졌지만 답이 남아 있는 항목(다시 실행 뒤 채택된 것)도 보인다
         for key, ans in s.answers.items():
@@ -410,7 +415,8 @@ class Workbench:
                 out.append({"key": key, "site": site_id, "site_name": reg.get(site_id).name, "scope": scope,
                             "unit": scope[5:] if scope.startswith("unit:") else None, "sheet": None,
                             "description": "", "answered": True, "answer": ans, "provisional": None,
-                            "template": ans, "schema": None, "context_preview": "", "applied": True})
+                            "template": ans, "schema": None, "context_preview": "", "applied": True,
+                            "summary": summarize(site_id, ans), "can_ok": False, "box": False})
         return out
 
     def answer(self, key: str, output: dict) -> dict:
@@ -434,6 +440,120 @@ class Workbench:
             s.answers.pop(key, None)
             self.save()
             return {"ok": True, "answers": len(s.answers)}
+
+    # ---- 제안 카드·상자 지정(R12) ---------------------------------------------------------
+    def open_items(self) -> int:
+        """아직 답이 없는 사람 확인 항목 수."""
+        s = self._need()
+        return sum(1 for k in self.res.runner.queue.items if k not in s.answers)
+
+    def answer_ok(self, key: str, auto_rerun: bool = True) -> dict:
+        """제안 카드 [OK]: 잠정 답(LLM·규칙 제안)을 그대로 사람 답으로 저장.
+
+        남은 항목이 없으면 바로 다시 실행해 명세·3D까지 만든다(auto_rerun)."""
+        with self.lock:
+            item = next((q for q in self.queue() if q["key"] == key), None)
+            if item is None or item.get("applied"):
+                raise WorkbenchError(f"큐에 없는 항목: {key}")
+            if item["provisional"] is None:
+                raise WorkbenchError("제안(잠정 답)이 없는 항목 — [고치기]로 직접 답하거나 상자로 지정하세요")
+            r = self.answer(key, item["provisional"])
+            return self._after_answer(r, auto_rerun)
+
+    def _after_answer(self, r: dict, auto_rerun: bool) -> dict:
+        r["open"] = self.open_items()
+        r["rerun"] = False
+        if r.get("ok") and auto_rerun and r["open"] == 0:
+            r["state"] = self.rerun()
+            r["rerun"] = True
+            r["open"] = self.open_items()
+        return r
+
+    def _cur_answer(self, key: str) -> Optional[dict]:
+        item = next((q for q in self.queue() if q["key"] == key and not q.get("applied")), None)
+        if item is None:
+            raise WorkbenchError(f"큐에 없는 항목: {key}")
+        return item["answer"] or item["provisional"]
+
+    def _views_of(self, scope: str) -> List[dict]:
+        s, res = self._need(), self.res
+        ans = s.answers.get(f"S02|{scope}")
+        if ans:
+            return ans.get("views") or []
+        return list((res.board.get("S02", scope) or {"views": []})["views"])
+
+    def box_answer(self, key: str, box: List[float], kind: Optional[str] = None, label: Optional[str] = None,
+                   unit_key: Optional[str] = None, view_id: Optional[str] = None, auto_rerun: bool = False) -> dict:
+        """도면에 그린 상자 → 그 항목의 사람 답(S02 뷰 범위, S07 유닛 범위, S26 처리 범위).
+
+        상자만으로 엔티티 주인을 정할 수 없는 경우(같은 모양이 겹침 등) ties로 알려 준다."""
+        from .regions import RegionError, apply_s02, apply_s07, apply_s26
+        with self.lock:
+            site, scope = key.split("|", 1)
+            if site not in BOX_SITES:
+                raise WorkbenchError(f"상자로 답할 수 없는 자리: {site} (상자: {', '.join(BOX_SITES)})")
+            cur = self._cur_answer(key)
+            ties: List[str] = []
+            try:
+                if site == "S02":
+                    out = apply_s02(cur, box, kind or "front", label)
+                elif site == "S26":
+                    out = apply_s26(cur, box)
+                else:
+                    if not scope.startswith("sheet:"):
+                        raise WorkbenchError(f"S07 범위가 도면이 아님: {scope}")
+                    sd = self.res.bundle.sheet(scope[6:])
+                    if sd is None:
+                        raise WorkbenchError(f"도면 없음: {scope[6:]}")
+                    out = apply_s07(cur, sd.ir, self._views_of(scope), box, unit_key, view_id)
+                    ties = out.pop("_ties")
+            except RegionError as e:
+                raise WorkbenchError(str(e)) from None
+            r = self.answer(key, out)
+            r["output"] = out
+            r["ties"] = ties
+            r["summary"] = summarize(site, out)
+            return self._after_answer(r, auto_rerun)
+
+    def survey_sheet(self, src: Path, file: str) -> dict:
+        """도면 고르기 단계의 도면 1장(아직 실행 전): 선·글자·도곽. 화면은 이것을 그리고 상자로 범위를 정한다."""
+        from ..io.dxf_parser import parse_dxf
+        from ..pipeline.prep import find_frames
+        if Path(file).name != file:
+            raise WorkbenchError(f"파일 이름만: {file}")
+        p = self._dxf_dir(src) / file
+        if p.suffix.lower() == ".dwg":
+            p = p.with_suffix(".dxf")
+        if not p.exists():
+            raise WorkbenchError(f"도면 없음: {file}")
+        key = (str(p), p.stat().st_mtime)
+        if self._thumb_ir.get("key") != key:
+            self._thumb_ir = {"key": key, "ir": parse_dxf(p).ir}
+        ir = self._thumb_ir["ir"]
+        ents = []
+        for e in ir.entities:
+            polys = self._polylines(e)
+            if polys:
+                ents.append({"id": e.id, "u": None, "p": polys})
+        texts = [{"id": t.id, "x": _r(t.insert[0], 2), "y": _r(t.insert[1], 2), "h": _r(t.height or 2.5, 2),
+                  "r": _r(t.rotation, 1), "t": t.text} for t in ir.texts]
+        return {"stem": p.stem, "file": file, "type": "survey", "extents": list(ir.sheet.extents or (0, 0, 1, 1)),
+                "entities": ents, "dims": [], "texts": texts, "units": [],
+                "views": [{"id": f"F{i + 1}", "bbox": list(b), "kind": "frame", "label": "도곽"}
+                          for i, b in enumerate(find_frames(ir))]}
+
+    def survey_box(self, src: Path, file: str, box: List[float]) -> dict:
+        """도면 고르기에서 그린 상자: 그 도면의 처리 가능성(S26)을 '영역 지정 필요 + 이 범위'로 사람 판정."""
+        from .regions import RegionError, apply_s26, norm_box
+        try:
+            b = list(norm_box(box))
+        except RegionError as e:
+            raise WorkbenchError(str(e)) from None
+        stem = Path(file).stem
+        key = f"S26|sheet:{stem}"
+        prev = load_json_file(self._work_of(src) / PREP_ANSWERS_FILE, {}).get(key)
+        sv = self.survey_answer(src, key, apply_s26(prev, b))
+        return {"crop": b, "survey": sv}
 
     # ---- 3D ----------------------------------------------------------------------
     def _assembly(self) -> Assembly:

@@ -6,6 +6,7 @@ const $ = (id) => document.getElementById(id);
 const S = {
   state: null, sheets: [], sheet: null, sheetData: {}, spec: null, queue: [], model: null,
   unit: null, qkey: null, viewer: null, vb: null, q: {},
+  survey: null, pickDraft: null, pickFile: null, boxMode: false, skipped: {},
 };
 
 // ---- 공통 --------------------------------------------------------------------------
@@ -37,7 +38,8 @@ function svgEl(tag, attrs) {
 }
 async function guard(label, fn) {
   status(label + " …");
-  try { await fn(); status(label + " 완료"); } catch (e) { status(label + " 실패: " + e.message, true); }
+  // fn이 문자열을 돌려주면 그것을 완료 문장으로 쓴다(다음 할 일 안내)
+  try { const m = await fn(); status(typeof m === "string" ? m : label + " 완료"); } catch (e) { status(label + " 실패: " + e.message, true); }
 }
 
 // 유닛 0개(NO_UNITS)면 3D가 없으므로 막힌 단계와 다음 할 일을 오류 줄로 보인다
@@ -260,9 +262,11 @@ function renderSheetTabs() {
 }
 
 async function loadSheet() {
-  if (!S.sheet) { $("svg").innerHTML = ""; return; }
+  S.pickFile = null;   // 실행 결과 도면을 보면 도면 고르기 미리보기는 닫힌다
+  if (!S.sheet) { $("svg").innerHTML = ""; setBoxTarget(); return; }
   if (!S.sheetData[S.sheet]) S.sheetData[S.sheet] = await api("GET", "/api/sheet/" + encodeURIComponent(S.sheet));
   drawSheet(S.sheetData[S.sheet]);
+  setBoxTarget();
 }
 
 function drawSheet(d) {
@@ -275,6 +279,9 @@ function drawSheet(d) {
     if (!v.bbox) continue;
     const [a, b, c, e] = v.bbox;
     g.appendChild(svgEl("rect", { class: "vb", x: a, y: b, width: c - a, height: e - b }));
+  }
+  for (const bb of d.crops || []) {
+    g.appendChild(svgEl("rect", { class: "crop", x: bb[0], y: bb[1], width: bb[2] - bb[0], height: bb[3] - bb[1] }));
   }
   for (const u of d.units) {
     for (const bb of u.bboxes) {
@@ -335,9 +342,25 @@ function bindSvg() {
     const p = svgPoint(e), f = e.deltaY > 0 ? 1.15 : 1 / 1.15, vb = S.vb;
     setViewBox([p.x - (p.x - vb[0]) * f, p.y - (p.y - vb[1]) * f, vb[2] * f, vb[3] * f]);
   }, { passive: false });
-  svg.addEventListener("mousedown", (e) => { drag = { x: e.clientX, y: e.clientY, moved: false }; });
+  svg.addEventListener("mousedown", (e) => {
+    if (S.boxMode && S.vb) {
+      const p = svgPoint(e);
+      drag = { box: true, x0: p.x, y0: -p.y, rect: svgEl("rect", { class: "boxTmp" }) };
+      const g = svg.firstChild;
+      if (g) g.appendChild(drag.rect);
+      return;
+    }
+    drag = { x: e.clientX, y: e.clientY, moved: false };
+  });
   window.addEventListener("mousemove", (e) => {
     if (!drag || !S.vb) return;
+    if (drag.box) {
+      const p = svgPoint(e), x = p.x, y = -p.y;
+      drag.x1 = x; drag.y1 = y;
+      drag.rect.setAttribute("x", Math.min(drag.x0, x)); drag.rect.setAttribute("y", Math.min(drag.y0, y));
+      drag.rect.setAttribute("width", Math.abs(x - drag.x0)); drag.rect.setAttribute("height", Math.abs(y - drag.y0));
+      return;
+    }
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
     if (!drag.moved) return;
@@ -346,6 +369,13 @@ function bindSvg() {
     drag.x = e.clientX; drag.y = e.clientY;
   });
   window.addEventListener("mouseup", (e) => {
+    if (drag && drag.box) {
+      const d = drag; drag = null;
+      if (d.x1 === undefined) return;
+      const box = [Math.min(d.x0, d.x1), Math.min(d.y0, d.y1), Math.max(d.x0, d.x1), Math.max(d.y0, d.y1)];
+      finishBox(box);
+      return;
+    }
     if (drag && !drag.moved && e.target.closest && e.target.closest("#svg")) pickSheet(e);
     drag = null;
   });
@@ -455,16 +485,67 @@ function showQueue(key) {
   if (!q) return;
   for (const r of $("queueList").children) r.classList.toggle("on", r.firstChild.textContent.endsWith(q.scope) && r.firstChild.textContent.startsWith(q.site + " "));
   $("qTitle").textContent = `${q.site} ${q.site_name} · ${q.scope}`;
-  $("qDesc").textContent = (q.description || "") + (q.provisional && !q.answered ? "  (아래 값은 앞 단계의 잠정 출력)" : "");
+  $("qDesc").textContent = q.description || "";
+  const who = q.answered ? "저장된 답" : q.provisional ? "제안" : "";
+  $("qCard").textContent = q.summary ? `${who}: ${q.summary}` :
+    (q.box ? "제안 없음 — 도면에 [상자 그리기]로 범위를 그리거나 [고치기]로 직접 답하세요" : "제안 없음 — [고치기]로 직접 답하세요");
+  $("btnOk").disabled = !q.can_ok;
+  $("qEdit").open = !q.summary && !q.box;
   $("qJson").value = JSON.stringify(q.template, null, 2);
   $("qCtx").textContent = q.context_preview || "";
   $("qSchema").textContent = q.schema ? JSON.stringify(q.schema, null, 2) : "";
-  setMsg("qMsg", q.applied ? "다시 실행에서 반영되었습니다" : q.answered ? "저장된 답이 있습니다. [다시 실행]으로 반영하세요" : "");
+  setMsg("qMsg", q.applied ? "다시 실행에서 반영되었습니다" : q.answered ? "답을 저장했습니다. 남은 항목에 답한 뒤 [다시 실행]으로 반영하세요" : "");
+  setBoxTarget();
   if (q.unit) selectUnit(q.unit, true);
-  else if (q.sheet && q.sheet !== S.sheet && S.sheets.find((s) => s.stem === q.sheet)) {
-    S.sheet = q.sheet; renderSheetTabs(); loadSheet().then(highlight);
+  else if (q.sheet && (q.sheet !== S.sheet || S.pickFile) && S.sheets.find((s) => s.stem === q.sheet)) {
+    S.sheet = q.sheet; S.pickFile = null; renderSheetTabs(); loadSheet().then(highlight);
   }
 }
+
+// 다음 답 안 한 항목(건너뛴 것은 뒤로). 없으면 null
+function nextCard() {
+  const open = S.queue.filter((q) => !q.applied && !q.answered);
+  if (!open.length) return null;
+  const i = Math.max(0, open.findIndex((q) => q.key === S.qkey));
+  const order = open.slice(i + 1).concat(open.slice(0, i + 1));
+  const n = order.find((q) => !S.skipped[q.key]) || order.find((q) => q.key !== S.qkey) || null;
+  return n ? n.key : null;
+}
+
+function goNext(msg) {
+  const n = nextCard();
+  if (n) { showQueue(n); return msg + " — 다음 항목"; }
+  const left = S.queue.filter((q) => !q.applied && !q.answered).length;
+  return left ? msg : msg + " — 모든 항목에 답했습니다. [다시 실행]으로 반영하세요";
+}
+
+async function okAnswer() {
+  const q = S.queue.find((x) => x.key === S.qkey);
+  if (!q || !q.can_ok) { status("OK할 제안이 없습니다", true); return; }
+  await guard("제안 OK", async () => {
+    const r = await api("POST", "/api/answer/ok", { key: q.key, auto_rerun: true });
+    if (!r.ok) { setMsg("qMsg", "검사 불통: " + r.errors.join(" / "), true); throw new Error("검사 불통"); }
+    if (r.rerun) {
+      S.state = r.state; S.sheetData = {}; S.q = {}; S.skipped = {};
+      await refreshAll(false);
+      const nu = noUnitsMsg();
+      if (nu) throw new Error(nu);
+      return `모든 확인이 끝나 다시 실행했습니다 (남은 확인 ${r.open}) — 3D와 유닛을 확인하세요`;
+    }
+    S.state.answers = r.answers; renderSummary();
+    await refreshQueue();
+    return goNext(`OK 저장 (남은 확인 ${r.open})`);
+  });
+}
+
+function skipCard() {
+  if (!S.qkey) return;
+  S.skipped[S.qkey] = true;
+  const n = nextCard();
+  if (n && n !== S.qkey) showQueue(n); else status("다른 남은 항목이 없습니다");
+}
+
+function fixCard() { $("qEdit").open = true; }
 
 async function saveAnswer() {
   const q = S.queue.find((x) => x.key === S.qkey);
@@ -487,6 +568,166 @@ async function clearAnswer() {
     const r = await api("POST", "/api/unanswer", { key: q.key, output: {} });
     S.state.answers = r.answers; renderSummary();
     await refreshQueue();
+  });
+}
+
+// ---- 상자 그리기(R12) ---------------------------------------------------------------------
+// 상자 대상: 도면 고르기에서 보는 도면(범위) 또는 고른 큐 항목(S02 뷰·S07 유닛·S26 범위)
+function boxTarget() {
+  if (S.pickFile) return { kind: "survey", file: S.pickFile };
+  const q = S.queue.find((x) => x.key === S.qkey);
+  if (q && q.box && !q.applied && (!q.sheet || q.sheet === S.sheet)) return { kind: "queue", q };
+  return null;
+}
+
+function setBoxTarget() {
+  const t = boxTarget();
+  $("btnBox").disabled = !t;
+  if (!t && S.boxMode) setBoxMode(false);
+  $("boxKind").classList.toggle("hidden", !(t && t.kind === "queue" && t.q.site === "S02"));
+  const isUnit = t && t.kind === "queue" && t.q.site === "S07";
+  $("boxUnit").classList.toggle("hidden", !isUnit);
+  if (isUnit) {
+    const cur = t.q.answer || t.q.provisional || {};
+    const sel = $("boxUnit"), keep = sel.value;
+    sel.innerHTML = "";
+    sel.appendChild(el("option", { value: "" }, "새 유닛"));
+    for (const u of cur.units || []) sel.appendChild(el("option", { value: u.unit_key }, u.unit_key.split("@")[0]));
+    sel.value = keep;
+  }
+  const hint = !t ? "" : t.kind === "survey" ? `${t.file}: 3D로 만들 범위를 그리세요` :
+    t.q.site === "S02" ? "뷰 하나를 감싸게 그리세요(종류 먼저 고르기)" :
+    t.q.site === "S07" ? "유닛 하나를 한 뷰에서 감싸게 그리세요(뷰마다 한 번)" : "남길 범위를 그리세요";
+  $("boxHint").textContent = S.boxMode ? hint : "";
+  $("qBoxHint").textContent = t && t.kind === "queue" ? "도면에 [상자 그리기]로 답할 수 있습니다: " + hint : "";
+}
+
+function setBoxMode(on) {
+  S.boxMode = !!on && !!boxTarget();
+  $("btnBox").classList.toggle("on", S.boxMode);
+  $("svg").classList.toggle("boxing", S.boxMode);
+  $("boxHint").textContent = "";
+  if (S.boxMode) setBoxTarget();
+}
+
+async function finishBox(box) {
+  const t = boxTarget();
+  if (!t) { status("상자를 받을 항목이 없습니다 — 큐 항목이나 도면 고르기의 도면을 먼저 고르세요", true); return; }
+  if (box[2] - box[0] <= 0 || box[3] - box[1] <= 0) { status("상자 크기가 0입니다", true); return; }
+  if (t.kind === "survey") {
+    await guard("범위 지정", async () => {
+      const r = await api("POST", "/api/survey/box", { path: S.survey.src, file: t.file, box });
+      S.survey = r.survey;
+      S.pickDraft.sheets = S.pickDraft.sheets.filter((x) => x.file !== t.file).concat([{ file: t.file, crop: r.crop, name: null }]);
+      renderPick();
+      await showPickFile(t.file);
+      setMsg("pickMsg", `${t.file}: 범위를 지정했습니다. 다 고르면 [고른 도면으로 저장·실행]`);
+    });
+    return;
+  }
+  const q = t.q;
+  await guard("상자 답", async () => {
+    const body = { key: q.key, box, auto_rerun: false };
+    if (q.site === "S02") body.kind = $("boxKind").value || "front";
+    if (q.site === "S07" && $("boxUnit").value) body.unit_key = $("boxUnit").value;
+    const r = await api("POST", "/api/answer/box", body);
+    if (!r.ok) { setMsg("qMsg", "검사 불통: " + r.errors.join(" / "), true); throw new Error("검사 불통"); }
+    S.state.answers = r.answers; renderSummary();
+    await refreshQueue();
+    showQueue(q.key);
+    const tie = r.ties && r.ties.length ? ` · 상자만으로 정할 수 없는 곳 ${r.ties.length}군데(같은 모양이 겹침) — [고치기]로 확인하세요` : "";
+    setMsg("qMsg", `상자를 답으로 저장: ${r.summary}${tie}. 더 그리거나 [건너뛰기]로 다음 항목, 다 하면 [다시 실행]`, !!tie);
+  });
+}
+
+// ---- 도면 고르기(R11 조사 + R12 화면) --------------------------------------------------------
+const VERDICT = { auto: "자동 가능", needs_region: "영역 지정 필요", hard: "3D화 어려움" };
+
+async function surveyFolder() {
+  const path = $("folderPath").value.trim();
+  if (!path) { status("설비 폴더 경로가 비었습니다", true); return; }
+  await guard("도면 고르기(조사)", async () => {
+    S.survey = await api("POST", "/api/survey", { path, llm: $("optLlm").value || null });
+    S.pickDraft = JSON.parse(JSON.stringify(S.survey.saved_prep || S.survey.prep));
+    S.pickFile = null;
+    renderPick();
+    switchTab("pick");
+    const c = S.survey.counts;
+    setMsg("pickMsg", S.survey.saved_prep ? "저장된 고르기를 불러왔습니다" :
+      `제안: ${c.selected}/${c.files}장 고름 (자동 가능 ${c.auto} · 영역 지정 필요 ${c.needs_region} · 3D화 어려움 ${c.hard})`);
+  });
+}
+
+function draftOf(file) { return (S.pickDraft ? S.pickDraft.sheets : []).filter((x) => x.file === file); }
+
+function renderPick() {
+  const box = $("pickList");
+  box.innerHTML = "";
+  if (!S.survey) return;
+  const c = S.survey.counts;
+  $("pCount").textContent = `(${S.pickDraft.sheets.length}/${c.files})`;
+  $("pickHead").textContent = `${S.survey.folder} · 도면 ${c.files}장 · 제안 묶음 ${S.survey.proposed_group || "없음"}` +
+    (S.survey.queue.length ? ` · 사람 판정 필요 ${S.survey.queue.length}` : "");
+  for (const f of S.survey.files) {
+    const row = el("div", { class: "pick" + (f.file === S.pickFile ? " on" : "") });
+    row.dataset.file = f.file;
+    const cb = el("input", { type: "checkbox" });
+    cb.checked = draftOf(f.file).length > 0;
+    cb.onclick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); togglePick(f.file, cb.checked); };
+    row.appendChild(cb);
+    row.appendChild(el("span", {}, f.file));
+    row.appendChild(badge("b-" + f.verdict, VERDICT[f.verdict] || f.verdict, (f.by || "") + (f.queued ? " (사람 확인 필요)" : "")));
+    const crops = draftOf(f.file).filter((x) => x.crop).length;
+    const why = [(f.reasons || []).join("; "), f.why, crops ? `범위 ${crops}개` : ""].filter(Boolean).join(" · ");
+    row.appendChild(el("span", { class: "why" }, why));
+    row.onclick = () => showPickFile(f.file);
+    box.appendChild(row);
+  }
+}
+
+function togglePick(file, on) {
+  const f = S.survey.files.find((x) => x.file === file);
+  S.pickDraft.sheets = S.pickDraft.sheets.filter((x) => x.file !== file);
+  if (on) {
+    const crops = f && f.crops && f.crops.length ? f.crops : [null];
+    for (const c of crops) S.pickDraft.sheets.push({ file, crop: c, name: null });
+  }
+  renderPick();
+}
+
+async function showPickFile(file) {
+  S.pickFile = file;
+  const d = await api("GET", `/api/survey/sheet?path=${encodeURIComponent(S.survey.src)}&file=${encodeURIComponent(file)}`);
+  d.crops = draftOf(file).filter((x) => x.crop).map((x) => x.crop);
+  drawSheet(d);
+  for (const r of $("pickList").children) r.classList.toggle("on", r.dataset.file === file);
+  setBoxTarget();
+  const f = S.survey.files.find((x) => x.file === file) || {};
+  status(`${file}: ${VERDICT[f.verdict] || "-"} — ${(f.reasons || []).join("; ")}` +
+    (f.verdict === "needs_region" ? " → [상자 그리기]로 3D로 만들 범위를 그리세요" : ""));
+}
+
+async function savePick() {
+  if (!S.survey) { status("먼저 [도면 고르기]를 누르세요", true); return; }
+  await guard("고르기 저장", async () => {
+    const r = await api("POST", "/api/prep", { path: S.survey.src, prep: S.pickDraft });
+    setMsg("pickMsg", `저장: 도면 ${r.sheets}장(범위 ${r.cropped}) → 실행합니다`);
+  });
+  if ($("status").className === "err") return;
+  S.pickFile = null; setBoxMode(false);
+  $("folderPath").value = S.survey.src;
+  await openFolder();
+  if ($("status").className !== "err") switchTab(S.queue.some((q) => !q.applied && !q.answered) ? "queue" : "units");
+}
+
+async function clearPick() {
+  if (!S.survey) return;
+  await guard("고르기 지우기", async () => {
+    await api("POST", "/api/prep/clear", { path: S.survey.src });
+    S.survey.saved_prep = null;
+    S.pickDraft = JSON.parse(JSON.stringify(S.survey.prep));
+    renderPick();
+    setMsg("pickMsg", "저장된 고르기를 지웠습니다(제안으로 돌아감)");
   });
 }
 
@@ -607,6 +848,7 @@ function highlight() {
 
 function switchTab(name) {
   for (const b of document.querySelectorAll(".tab")) b.classList.toggle("on", b.dataset.tab === name);
+  $("tabPick").classList.toggle("hidden", name !== "pick");
   $("tabUnits").classList.toggle("hidden", name !== "units");
   $("tabQueue").classList.toggle("hidden", name !== "queue");
   $("tabIssues").classList.toggle("hidden", name !== "issues");
@@ -621,6 +863,14 @@ async function init() {
   $("btnUndo").onclick = undoEdit;
   $("btnAnswer").onclick = saveAnswer;
   $("btnUnanswer").onclick = clearAnswer;
+  $("btnOk").onclick = okAnswer;
+  $("btnFix").onclick = fixCard;
+  $("btnSkip").onclick = skipCard;
+  $("btnSurvey").onclick = surveyFolder;
+  $("btnPickSave").onclick = savePick;
+  $("btnPickClear").onclick = clearPick;
+  $("btnBox").onclick = () => setBoxMode(!S.boxMode);
+  $("btnBox").disabled = true;
   $("btnFit").onclick = () => { if (S.vbHome) setViewBox(S.vbHome.slice()); };
   $("btnHome").onclick = () => homePose().catch((e) => status(e.message, true));
   $("btnPickFiles").onclick = () => $("fileInput").click();
@@ -646,4 +896,5 @@ async function init() {
 
 if (typeof window !== "undefined" && !window.__EQTWIN_TEST__) window.addEventListener("DOMContentLoaded", init);
 if (typeof module !== "undefined") module.exports = {
-    noUnitsMsg, S, init, groupFiles, takeDrop, collectDrop, handleDrop, uploadGroups, onPicked, selectUnit, openFolder, rerun, applyEdit, undoEdit, saveAnswer, clearAnswer, homePose, switchTab, highlight, pickSheet };
+    noUnitsMsg, S, init, surveyFolder, togglePick, showPickFile, savePick, clearPick, finishBox, setBoxMode,
+    okAnswer, skipCard, fixCard, nextCard, showQueue, groupFiles, takeDrop, collectDrop, handleDrop, uploadGroups, onPicked, selectUnit, openFolder, rerun, applyEdit, undoEdit, saveAnswer, clearAnswer, homePose, switchTab, highlight, pickSheet };
