@@ -130,6 +130,8 @@ def cmd_mock(args) -> int:
     out = Path(args.out)
     kinds = list(GENERATORS) if args.kind == "all" else [args.kind]
     diffs = list(DIFFICULTIES) if args.difficulty == "all" else [args.difficulty]
+    if args.action in ("gen-d3", "eval-shape"):
+        return _mock_d3(args)
     if args.action == "eval-parse":
         from mock.eval_parse import eval_bundle
         dirs = sorted(p for p in out.iterdir() if (p / "manifest.json").exists())
@@ -198,6 +200,29 @@ def cmd_mock(args) -> int:
             print(f"    {e}")
     print(f"합계 {len(dirs)}, 통과 {len(dirs) - fails}")
     return 0 if dirs and not fails else 1
+
+
+def _mock_d3(args) -> int:
+    """D3 형상 시험 묶음(M3 × d0·d1 × seed 0~19) 생성(gen-d3)·형상 채점(eval-shape). 기본 폴더 mock/out_d3."""
+    import logging
+    from mock.eval_shape import D3_ROOT, ensure_d3, lines, run
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    root = Path(args.out) if args.out != str(ROOT / "mock" / "out") else D3_ROOT
+    if args.action == "gen-d3":
+        ds = ensure_d3(root)
+        print(f"D3 {len(ds)}개 묶음 → {root}")
+        return 0
+    rep = run(root, do_e2e=not args.no_e2e, limit=args.limit)
+    for ln in lines(rep):
+        print(ln)
+    if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"보고 → {args.report}")
+    met = rep["single"].get("met", {})
+    for k, v in met.items():
+        print(f"  [{'OK' if v else 'FAIL'}] single {k}")
+    return 0
 
 
 def _mock_d2(args) -> int:
@@ -645,7 +670,9 @@ def main(argv=None) -> int:
     mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)"
                                      "·판단 자리 채점(eval-sites)")
     mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites", "eval-llm",
-                                           "eval-diag", "eval-ui", "gen-d2", "eval-prep", "eval-region"])
+                                           "eval-diag", "eval-ui", "gen-d2", "eval-prep", "eval-region", "gen-d3",
+                                           "eval-shape"])
+    mk.add_argument("--no-e2e", action="store_true", help="eval-shape: 전체 통로 채점 생략(형상 자리 단독만)")
     mk.add_argument("--no-baseline", action="store_true", help="eval-prep: prep 없이 돌린 비교 생략")
     mk.add_argument("--limit", type=int, default=0, help="eval-region: 앞에서 N개 묶음만 (0 = 전부)")
     mk.add_argument("--configs", help="eval-diag 구성 (쉼표: rule,rule_oracle,llm_oracle,rule_mock20,llm_mock20,llm_mock50)")
@@ -657,7 +684,7 @@ def main(argv=None) -> int:
     mk.add_argument("--seed", type=int, default=0, help="eval-llm MockClient 시드")
     mk.add_argument("--inject", default="all", help="eval-verify 오류 주입: all | none | 종류 1개")
     mk.add_argument("--report", help="eval-verify·eval-sites 보고 JSON 경로")
-    mk.add_argument("--kind", default="all", choices=["all", "m1", "m2"])
+    mk.add_argument("--kind", default="all", choices=["all", "m1", "m2", "m3"])
     mk.add_argument("--difficulty", default="all", choices=["all", "d0", "d1"])
     mk.add_argument("--seeds", default="0-9")
     mk.add_argument("--out", default=str(ROOT / "mock" / "out"))

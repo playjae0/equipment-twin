@@ -12,6 +12,9 @@ SHAPE_REQUIRED = {
     "cylinder": ["radius", "height", "axis"],
     "extrude": ["profile", "height"],
     "revolve": ["profile"],
+    "prism": ["axis", "length", "outer"],
+    "lathe": ["axis", "length", "profile"],
+    "hull": ["size"],
     "library": ["library_id"],
 }
 
@@ -70,6 +73,12 @@ def validate_spec(spec: EquipmentSpec) -> Report:
         if u.shape.kind == "cylinder":
             if float(u.shape.params.get("radius", 0)) <= 0 or float(u.shape.params.get("height", 0)) <= 0:
                 r.add("SHAPE_VALUE", u.id, "cylinder radius·height는 양수")
+        if u.shape.kind in ("prism", "lathe", "hull") and all(k in u.shape.params for k in need):
+            from eqtwin.geom.parts import PartError, shape_bounds
+            try:
+                shape_bounds(u.shape.model_dump())
+            except (PartError, ValueError, TypeError) as e:
+                r.add("SHAPE_VALUE", u.id, f"{u.shape.kind}: {e}")
         # 관절
         j = u.joint
         if j.type != "fixed":

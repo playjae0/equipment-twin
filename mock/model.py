@@ -8,6 +8,7 @@
 형상 원점 규칙
 - box: 바닥면 최소 모서리, size [dx, dy, dz]
 - cylinder: 축 방향 시작 면의 중심, axis 방향(+)으로 height만큼 뻗음
+- prism·lathe·hull: 경계 상자 최소 모서리 (eqtwin/geom/parts.py)
 """
 from __future__ import annotations
 
@@ -49,7 +50,11 @@ def aabb(unit: Unit, o: Vec3) -> Tuple[Vec3, Vec3]:
         lo, hi = [o[i] - r for i in range(3)], [o[i] + r for i in range(3)]
         lo[ax], hi[ax] = o[ax], o[ax] + h
         return tuple(lo), tuple(hi)
-    raise ValueError(f"mock는 box·cylinder만 그린다: {unit.id} {s.kind}")
+    if s.kind in ("prism", "lathe", "hull"):
+        from eqtwin.geom.parts import shape_bounds
+        lo, hi = shape_bounds(s.model_dump())
+        return (o[0] + lo[0], o[1] + lo[1], o[2] + lo[2]), (o[0] + hi[0], o[1] + hi[1], o[2] + hi[2])
+    raise ValueError(f"mock는 box·cylinder·prism·lathe·hull만 그린다: {unit.id} {s.kind}")
 
 
 def joint_offset(unit: Unit) -> Vec3:

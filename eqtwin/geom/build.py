@@ -6,7 +6,7 @@
   - prismatic: axis × q 이동, revolute: 유닛 원점을 지나는 axis 기준 q deg 회전. axis는 attach 회전 뒤 좌표계 기준
   - q 기본값 = joint.home
 - 형상 원점: box = 바닥면 최소 모서리, cylinder = 축 방향 시작 면 중심, extrude = profile 평면(XY) 원점,
-  revolve = Z축 위 원점
+  revolve = Z축 위 원점, prism·lathe·hull = 경계 상자 최소 모서리(eqtwin/geom/parts.py)
 
 인스턴스 키 (mock 정답 레이블과 같은 규칙)
 - 반복 없는 유닛: 유닛 id. 반복 유닛과 그 하위 유닛: "<id>@<i>"
@@ -94,6 +94,12 @@ def unit_mesh(unit: Unit) -> trimesh.Trimesh:
             if prof.ndim != 2 or prof.shape[1] != 2 or (prof[:, 0] < 0).any():
                 raise GeomError(f"{unit.id}: revolve profile은 [[r>=0, z], ...]")
             return trimesh.creation.revolve(prof, sections=CYL_SECTIONS)
+        if s.kind in ("prism", "lathe", "hull"):
+            from .parts import PartError, part_mesh
+            try:
+                return part_mesh(s.kind, p)
+            except PartError as e:
+                raise GeomError(f"{unit.id}: {s.kind} {e}") from None
         if s.kind == "library":
             raise GeomError(f"{unit.id}: library 형상은 표준품 라이브러리(R5 이후) 필요")
     except KeyError as e:

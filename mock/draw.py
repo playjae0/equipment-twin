@@ -20,7 +20,7 @@ from ezdxf.enums import TextEntityAlignment
 
 from .common import Design, SheetDef
 from .model import AXIS_INDEX, Inst, bounds, instances
-from .noise import Style
+from .noise import Style, hidden_layer
 
 VIEW_AXES = {"front": (0, 2, 1), "top": (0, 1, 2), "side_right": (1, 2, 0)}   # 가로, 세로, 시선 축
 AXIS_MAP = {"front": {"u": "X", "v": "Z"}, "top": {"u": "X", "v": "Y"}, "side_right": {"u": "Y", "v": "Z"}}
@@ -62,6 +62,12 @@ class SheetWriter:
 
     # 기본 도구 ---------------------------------------------------------------
     def L(self, role: str) -> Dict[str, str]:
+        if role == "hidden" and role not in self.st.layers:
+            name = hidden_layer(self.st)
+            if name not in self.doc.layers:
+                self.doc.layers.add(name, color=8, linetype="DASHED")
+            self.used_layers[name] = role
+            return {"layer": name}
         name = self.st.layers[role]
         self.used_layers[name] = role
         return {"layer": name}
@@ -119,6 +125,9 @@ class SheetWriter:
         du, dv = u1 - u0, v1 - v0
         vis, cen = self.L("visible"), self.L("center")
         s = inst.unit.shape
+        if s.kind in ("prism", "lathe", "hull"):
+            from .draw_parts import PartDrawer
+            return PartDrawer(self, layout, view, inst, dx, dy).draw()
         ids: List[str] = []
         ui, vi, wi = VIEW_AXES[view]
         if s.kind == "cylinder" and AXIS_INDEX[s.params["axis"]] == wi:
