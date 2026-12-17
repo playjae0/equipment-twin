@@ -1,4 +1,5 @@
-"""조립 3D 미리보기 PNG (matplotlib). 확인·캡처용이며 작업대(R8)는 /api/model 데이터를 자체 WebGL 뷰어(eqtwin/ui/static/viewer.js)로 그린다."""
+"""조립 3D 미리보기 PNG. R16부터 3D는 소프트웨어 렌더러(eqtwin/geom/raster.py)로 작업대 WebGL 뷰어와 같은 모습
+(불투명·조명·유닛 색·모서리 선·바닥)을 그린다. 대조 겹침 그림(render_overlay)은 matplotlib."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,39 +10,33 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from mpl_toolkits.mplot3d.art3d import Poly3DCollection  # noqa: E402
 
 import eqtwin.io.render  # noqa: E402,F401  (한글 글꼴 목록·경고 설정 공유)
 from eqtwin.geom.build import Assembly  # noqa: E402
 
 
-def render_assembly(asm: Assembly, out: Path, highlight: Iterable[str] = (), elev=22, azim=-60,
-                    px=1200, title: str = "") -> Path:
-    hl = set(highlight)
-    fig = plt.figure(figsize=(px / 100, px / 100 * 0.75), dpi=100)
-    ax = fig.add_subplot(projection="3d")
-    for key in asm.order:
-        m = asm.world_mesh(key)
-        uid = asm.nodes[key].unit.id
-        on = key in hl or uid in hl
-        col = Poly3DCollection(m.vertices[m.faces], linewidths=0.05,
-                               facecolor=(0.9, 0.2, 0.2, 0.9) if on else (0.55, 0.65, 0.8, 0.35),
-                               edgecolor=(0.2, 0.2, 0.3, 0.15))
-        ax.add_collection3d(col)
-    lo, hi = asm.bounds()
-    span = float((hi - lo).max())
-    c = (lo + hi) / 2
-    for setter, i in ((ax.set_xlim, 0), (ax.set_ylim, 1), (ax.set_zlim, 2)):
-        setter(c[i] - span / 2, c[i] + span / 2)
-    ax.set_box_aspect((1, 1, 1))
-    ax.view_init(elev=elev, azim=azim)
-    ax.set_xlabel("X")
-    ax.set_ylabel("Y")
-    ax.set_zlabel("Z")
-    if title:
-        ax.set_title(title, fontsize=9)
+def render_assembly(asm: Assembly, out: Path, highlight: Iterable[str] = (), elev=None, azim=None,
+                    px=1200, title: str = "", view: str = "iso") -> Path:
+    """조립 → PNG. view = iso·front·top·side_right. elev·azim(도)을 주면 그 방향(위 각도·방위)으로."""
+    from eqtwin.geom.raster import Camera, Renderer, assembly_items
+    cam = Camera.named(view)
+    if elev is not None:
+        cam.pitch = float(np.radians(elev))
+    if azim is not None:
+        cam.yaw = float(np.radians(azim))
+    w, h = int(px), int(px * 0.75)
+    img = Renderer(assembly_items(asm, highlight), w, h, cam).render()
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if not title:
+        import matplotlib.image as mpimg
+        mpimg.imsave(out, img)
+        return out
+    fig = plt.figure(figsize=(w / 100, h / 100 + 0.35), dpi=100)
+    ax = fig.add_axes([0, 0, 1, h / (h + 35)])
+    ax.imshow(img)
+    ax.set_axis_off()
+    fig.suptitle(title, fontsize=10, y=0.995)
     _save(fig, out)
     return out
 

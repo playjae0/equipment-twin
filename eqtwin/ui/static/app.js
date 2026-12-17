@@ -991,6 +991,9 @@ async function init() {
   $("btnBox").disabled = true;
   $("btnFit").onclick = () => { if (S.vbHome) setViewBox(S.vbHome.slice()); };
   $("btnHome").onclick = () => homePose().catch((e) => status(e.message, true));
+  for (const [id, v] of [["btnViewIso", "iso"], ["btnViewFront", "front"], ["btnViewTop", "top"], ["btnViewSide", "side_right"]]) {
+    $(id).onclick = () => { if (S.viewer && S.viewer.setView) S.viewer.setView(v); };
+  }
   $("btnPickFiles").onclick = () => $("fileInput").click();
   $("btnPickDir").onclick = () => $("dirInput").click();
   $("fileInput").onchange = () => onPicked($("fileInput"));
