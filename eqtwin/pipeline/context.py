@@ -342,10 +342,34 @@ def ctx_s13(b: Bundle, board: Board, uid: str) -> Optional[dict]:
             continue
         groups, _ = view_groups(sd, board)
         kinds = outline_kinds([u], groups).get(u["unit_key"], {})
-        return {"unit_key": uid, "view_outlines": {v: {"kind": kinds.get(v, "rect"), "bbox": bb}
-                                                    for v, bb in u["view_bbox"].items()},
-                "view_scales": scales_of(sd, board), "sheet": sd.stem}
+        ctx = {"unit_key": uid, "view_outlines": {v: {"kind": kinds.get(v, "rect"), "bbox": bb}
+                                                   for v, bb in u["view_bbox"].items()},
+               "view_scales": scales_of(sd, board), "sheet": sd.stem}
+        ctx.update(shape_candidates(sd, board, u))
+        return ctx
     return None
+
+
+def shape_candidates(sd: SheetData, board: Board, u: dict) -> dict:
+    """유닛 뷰 윤곽(국소 mm)과 형상 후보(R15, outline-1.0). 엔티티 정보가 없으면 빈 dict."""
+    from ..sites.rules import outline as OL
+    ents = u.get("view_entities") or {}
+    if not ents:
+        return {}
+    key = ("outline", u["unit_key"], id(board))
+    if key in sd._cache:
+        return sd._cache[key]
+    try:
+        outl = OL.extract(sd.ir, roles_of(sd, board), ents, scales_of(sd, board))
+        cands = OL.candidates(outl)
+        OL.score_candidates(outl, cands)
+    except Exception as e:         # 윤곽을 못 만들면 상자 방식(이전 규칙)으로
+        out = {"outline_error": f"{type(e).__name__}: {e}"[:120]}
+    else:
+        out = {"outlines": outl, "candidates": cands, "candidate_summary": OL.summary(cands),
+               "outline_summary": OL.outline_summary(outl), "llm_hide": ["candidates", "outlines"]}
+    sd._cache[key] = out
+    return out
 
 
 def ga_dim_links(b: Bundle, board: Board) -> List[dict]:

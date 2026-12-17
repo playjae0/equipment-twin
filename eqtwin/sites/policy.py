@@ -73,6 +73,12 @@ class SiteRunner:
     def check(self, site: SiteDef, inp: SiteInput, prop: Proposal):
         """출력 계약과 자리 검증 함수를 적용한다. (모델 인스턴스 또는 None, 오류 목록)"""
         model = self.reg.output_model(site.id)
+        post = self.reg.postprocess(site.id)
+        if post is not None:
+            try:
+                prop.output = post(site, inp, dict(prop.output))
+            except ValueError as e:
+                return None, [f"postprocess: {e}"]
         try:
             out = model.model_validate(prop.output)
         except ValidationError as e:

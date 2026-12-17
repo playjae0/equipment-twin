@@ -74,6 +74,9 @@ class SiteRegistry:
     def validator(self, site_id: str):
         return load_callable(self.get(site_id).validator)
 
+    def postprocess(self, site_id: str):
+        return load_callable(self.get(site_id).postprocess)
+
     def scorer(self, site_id: str):
         return load_callable(self.get(site_id).scorer)
 

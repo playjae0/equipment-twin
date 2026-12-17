@@ -152,6 +152,13 @@ def shape_close(out, truth, rel: float = 0.01) -> float:
     t = truth["shape"]
     if o["kind"] != t["kind"]:
         return 0.0
+    if t["kind"] in ("prism", "lathe", "hull"):
+        # 윤곽 형상(R15): 부피 IoU ≥ 0.99 (경계 상자 최소 모서리를 맞춘 격자 표본)
+        from ..geom.parts import volume_iou
+        try:
+            return 1.0 if volume_iou(o, t) >= 0.99 else 0.0
+        except Exception:
+            return 0.0
     op, tp = o["params"], t["params"]
     for k, v in tp.items():
         if isinstance(v, list):

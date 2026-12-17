@@ -14,8 +14,9 @@ resolvers:
 accept_threshold: 0.8
 validator: null
 scorer: eqtwin.score.site_scorers:shape_close
-prompt: S13_shape_approx_v1.md
+prompt: S13_shape_approx_v2.md
+postprocess: eqtwin.sites.rules.unit_rules:s13_expand_candidate
 human_required: false
 aliases: []
 stage: v0
-description: 유닛 형상을 box·cylinder·extrude·revolve·library 중 하나로 근사
+description: 유닛 형상을 고른다. 윤곽 후보(box·cylinder·prism·lathe·hull, 코드가 만듦)가 있으면 후보 id로, 없으면 box·cylinder로 근사

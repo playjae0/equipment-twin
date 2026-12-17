@@ -76,6 +76,34 @@ def shape_origin(shape: dict, lo: List[float], hi: List[float]) -> List[float]:
 
 # S13 형상 근사 ---------------------------------------------------------------------
 def s13_shape_approx(site: SiteDef, inp: SiteInput) -> Optional[Proposal]:
+    """윤곽 후보(R15)가 있고 뷰 중 하나라도 사각형·원이 아니거나 구멍이 있으면 후보에서 고른다.
+    모든 뷰가 사각형(또는 원 + 사각형)이면 이전 상자·원통 규칙 그대로(M1·M2 결과 유지)."""
+    from . import outline as OL
+    cands = inp.context.get("candidates")
+    outl = inp.context.get("outlines")
+    if cands and outl and inp.context.get("shape_mode", "outline") == "outline":
+        kinds = {v: OL.view_kind(o) for v, o in outl.items()}
+        if any(k == "profile" for k in kinds.values()):
+            c, conf, why = OL.pick(cands)
+            if c is not None:
+                return Proposal(output={"shape": c["shape"], "candidate": c["id"]}, confidence=conf,
+                                evidence=[why, "뷰 " + ", ".join(f"{v}={k}" for v, k in sorted(kinds.items()))])
+    return _s13_box(site, inp)
+
+
+def s13_expand_candidate(site: SiteDef, inp: SiteInput, out: dict) -> dict:
+    """S13 후처리: candidate(C1…)가 있으면 그 후보의 형상으로 shape를 채운다. 없는 id면 ValueError."""
+    cid = out.get("candidate")
+    if not cid:
+        return out
+    cands = {c["id"]: c for c in inp.context.get("candidates") or []}
+    if cid not in cands:
+        raise ValueError(f"없는 후보 {cid} (있는 후보: {', '.join(cands) or '없음'})")
+    out["shape"] = cands[cid]["shape"]
+    return out
+
+
+def _s13_box(site: SiteDef, inp: SiteInput) -> Optional[Proposal]:
     outl = inp.context["view_outlines"]          # view → {kind, bbox}
     scales = inp.context.get("view_scales") or {}
     ext: Dict[str, float] = {}

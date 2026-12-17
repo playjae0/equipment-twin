@@ -56,7 +56,8 @@ def _plain(o: Any, max_items: int) -> Any:
 
 def serialize_context(ctx: Dict[str, Any], max_chars: int = 60000) -> str:
     """판단 자리 입력을 LLM에 보낼 JSON 글자로. DrawingIR은 요약으로 바꾸고(그림은 따로 첨부), 긴 목록은 자른다."""
-    base = {k: (ir_summary(v) if k == "ir" else v) for k, v in ctx.items()}
+    hide = set(ctx.get("llm_hide") or ()) | {"llm_hide"}
+    base = {k: (ir_summary(v) if k == "ir" else v) for k, v in ctx.items() if k not in hide}
     for n in (200, 80, 30, 10):
         text = json.dumps(_plain(base, n), ensure_ascii=False, separators=(",", ":"))
         if len(text) <= max_chars:
@@ -179,6 +180,12 @@ class LLMResolver:
 
     def _check(self, site: SiteDef, inp: SiteInput, out: dict) -> List[str]:
         model = self.reg.output_model(site.id)
+        post = self.reg.postprocess(site.id)
+        if post is not None:
+            try:
+                out = post(site, inp, dict(out))
+            except ValueError as e:
+                return [f"후처리 실패: {e}"]
         try:
             parsed = model.model_validate(out)
         except ValidationError as e:

@@ -33,6 +33,18 @@
   "properties": {
     "shape": {
       "$ref": "#/$defs/Shape"
+    },
+    "candidate": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Candidate"
     }
   },
   "required": [
