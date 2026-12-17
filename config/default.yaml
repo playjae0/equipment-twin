@@ -41,8 +41,8 @@ agent:                         # LLM 주도 에이전트(R19~). 값은 llm-probe
   context_chars: 60000         # 한 번에 보내는 글자 상한(넘으면 오래된 도구 결과부터 접는다)
   format_retries: 2            # 도구 호출 JSON 형식 오류 시 재요청 횟수
   args_depth: 3                # 도구 인자 중첩 깊이 상한(낮으면 형상 지정을 여러 번 나눠 부름)
-  max_steps: 40                # 도구 호출 상한
-  max_minutes: 20              # 시간 상한
+  max_steps: 80                # 도구 호출 상한(대본 기준 조립 10유닛 + 한 번 고침 = 43단계)
+  max_minutes: 30              # 시간 상한(llm-probe가 응답 시간으로 다시 정함)
   verify_pass: 0.9             # 투영 대조 점수 통과 기준(못 미치면 스스로 고침)
   vision: mid                  # strong | mid | weak — weak면 규칙 의견·엔티티 목록을 먼저 보여 준다
   dims_from: entities          # entities | image — 치수 값을 DXF 치수 목록에서만 쓸지 그림 읽기도 쓸지

@@ -94,7 +94,7 @@ def test_recommend_contiguous():
     rec, why = recommend(items)
     assert rec["format_retries"] == 1 and rec["args_depth"] == 1 and rec["image_px"] == 1600
     assert rec["max_images"] == 1 and rec["context_chars"] == 44000 and rec["vision"] == "strong"
-    assert rec["dims_from"] == "entities" and rec["max_minutes"] == 11
+    assert rec["dims_from"] == "entities" and rec["max_minutes"] == 21   # ceil(12 s × 80단계 × 1.3 / 60)
     assert set(why) == set(rec)
 
 

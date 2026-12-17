@@ -132,6 +132,14 @@ def cmd_mock(args) -> int:
     diffs = list(DIFFICULTIES) if args.difficulty == "all" else [args.difficulty]
     if args.action in ("gen-d3", "eval-shape"):
         return _mock_d3(args)
+    if args.action == "agent-sets":
+        from mock.agent_script import make_sets
+        sets = make_sets(out, quick=args.quick)
+        for name, s in sets.items():
+            (Path(s["dir"]) / "truth.json").write_text(json.dumps(s["truth"], ensure_ascii=False, indent=1),
+                                                       encoding="utf-8")
+            print(f"[OK] {name} ({s['kind']}) → {s['dir']}")
+        return 0
     if args.action == "eval-parse":
         from mock.eval_parse import eval_bundle
         dirs = sorted(p for p in out.iterdir() if (p / "manifest.json").exists())
@@ -600,6 +608,67 @@ def cmd_pipeline(args) -> int:
     return 0 if summ["error"] is None and res.spec is not None else 1
 
 
+def cmd_agent(args) -> int:
+    """LLM 주도 에이전트: 도면 폴더 → LLM이 도구를 불러 명세·3D·대조 → agent/(trace·result·report) + spec.json + model.glb.
+
+    모든 LLM 호출은 out/llm/calls.jsonl에 기록되고 --llm replay --replay <그 파일>로 같은 단계를 다시 만든다.
+    --llm script는 mock 정답을 아는 대본 작업자(통로 확인용, 품질 근거 아님): 폴더에 truth.json이 있어야 한다.
+    """
+    import logging
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    from .agent import rules_runner, run_agent
+    from .io.dwg import explain, prepare_drawings, scan_input
+    from .llm import LLMError, RecordingClient, make_client
+    cfg = load_config(args.config)
+    if args.max_steps:
+        cfg.setdefault("agent", {})["max_steps"] = args.max_steps
+    src, out = Path(args.path), Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    scan = scan_input(src)
+    if scan["reason"]:
+        print(f"[FAIL] {explain(scan)}")
+        return 1
+    dxf_dir, conv = prepare_drawings(src, out, cfg.get("dwg") or {})
+    from .pipeline.session import dxf_files
+    files = dxf_files(dxf_dir)
+    if not files:
+        codes = conv.codes() if conv is not None else {}
+        print(f"[FAIL] DXF 없음 {codes or ''}: {src} — DWG면 dwg.converter 설정 확인(python run.py selftest)")
+        return 1
+    kind = args.llm or cfg["llm"].get("client", "none")
+    rec = out / "llm" / "calls.jsonl"
+    if kind != "replay":
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        if rec.exists():
+            rec.unlink()
+    try:
+        if kind == "script":
+            from mock.agent_script import ScriptedAgent
+            tp = src / "truth.json"
+            if not tp.exists():
+                print(f"[FAIL] --llm script는 mock 모음 폴더(truth.json)에서만: {src} — python run.py mock agent-sets 로 생성")
+                return 1
+            faults = [x for x in (args.faults or "").split(",") if x]
+            client = RecordingClient(ScriptedAgent(json.loads(tp.read_text(encoding="utf-8")), faults), rec)
+        else:
+            client = make_client(cfg, None, kind, rec if kind != "replay" else None,
+                                 Path(args.replay) if args.replay else None)
+    except LLMError as e:
+        print(f"[FAIL] LLM 설정: {e}")
+        return 1
+    instr = list(args.instr or [])
+    res = run_agent(files, cfg, client, out, instructions=instr, eq_id=args.eq or src.name,
+                    rules=rules_runner(files), run_id=args.run_id)
+    s = res.summary()
+    print(f"[{'OK' if res.end == 'done' else 'END'}] {res.end} 단계 {res.stage}({s.get('stage_name', '')}) "
+          f"도구 {len(res.steps)}회, LLM {res.llm_calls}회 {res.llm_chars}자 {res.llm_seconds:.0f}s, "
+          f"형식 오류 {res.format_errors}, 도구 오류 {res.tool_errors}, 대조 {s['score'] if s['score'] is not None else '-'} → {out}")
+    print("    " + (res.report.splitlines() or [""])[0][:200])
+    if kind != "replay":
+        print(f"    기록 {rec} (다시 보기: python run.py agent {src} --out <새 폴더> --llm replay --replay {rec})")
+    return 0 if res.end == "done" else 2
+
+
 def cmd_ui(args) -> int:
     """작업대 화면(localhost). 도면 | 명세 | 3D, 사람 확인 큐, 명세 수정. 결과는 --work 폴더에 CLI와 같은 파일로."""
     from .pipeline.session import RunOptions
@@ -717,7 +786,8 @@ def main(argv=None) -> int:
                                      "·판단 자리 채점(eval-sites)")
     mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites", "eval-llm",
                                            "eval-diag", "eval-ui", "gen-d2", "eval-prep", "eval-region", "gen-d3",
-                                           "eval-shape"])
+                                           "eval-shape", "agent-sets"])
+    mk.add_argument("--quick", action="store_true", help="agent-sets: 단품·조립·배치 각 1개만")
     mk.add_argument("--no-e2e", action="store_true", help="eval-shape: 전체 통로 채점 생략(형상 자리 단독만)")
     mk.add_argument("--no-baseline", action="store_true", help="eval-prep: prep 없이 돌린 비교 생략")
     mk.add_argument("--limit", type=int, default=0, help="eval-region: 앞에서 N개 묶음만 (0 = 전부)")
@@ -773,6 +843,19 @@ def main(argv=None) -> int:
     lp.add_argument("--replay", help="calls.jsonl 기록으로 다시 채점(LLM 호출 없음)")
     lp.add_argument("--mock-error-rate", type=float, help="mock: 오답·형식 오류 비율(재요청 경로 확인)")
     lp.set_defaults(fn=cmd_llm_probe)
+    ag = sub.add_parser("agent", help="LLM 주도 에이전트: LLM이 도구(보기·뷰·유닛·형상·배치·3D·대조)를 불러 도면 폴더를 3D로"
+                                      " → agent/ 기록·보고 + spec.json + model.glb")
+    ag.add_argument("path", help="도면 폴더 (DXF 또는 DWG)")
+    ag.add_argument("--out", required=True, help="출력 폴더")
+    ag.add_argument("--llm", choices=["openai", "rawhttp", "replay", "script"],
+                    help="기본: 설정 llm.client. script = mock 대본 작업자(통로 확인 전용)")
+    ag.add_argument("--replay", help="--llm replay일 때 기록 파일 (이전 실행의 llm/calls.jsonl)")
+    ag.add_argument("--instr", action="append", help="사람 지시(여러 번). 예: \"유닛은 프레임·모터 2개만\"")
+    ag.add_argument("--max-steps", type=int, help="도구 호출 상한 (기본 설정 agent.max_steps)")
+    ag.add_argument("--eq", help="설비 id (기본 폴더 이름)")
+    ag.add_argument("--run-id", default="agent", help="기록 키 접두어 (replay는 같은 값)")
+    ag.add_argument("--faults", help="script 전용 오류 주입 (쉼표: format,wrong_box,wrong_shape,give_up)")
+    ag.set_defaults(fn=cmd_agent)
     pa = sub.add_parser("parse", help="DXF → DrawingIR JSON (파일 또는 폴더)")
     pa.add_argument("path")
     pa.add_argument("--out", help="IR JSON·PNG 출력 폴더")

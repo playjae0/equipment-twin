@@ -493,7 +493,7 @@ def summarize(rows: List[dict]) -> Dict[str, Any]:
 
 # ---- 권장 설정 ---------------------------------------------------------------------------------
 DEFAULT_AGENT = {"image_px": 1600, "max_images": 2, "context_chars": 60000, "format_retries": 2, "args_depth": 3,
-                 "max_steps": 40, "max_minutes": 20, "vision": "mid", "dims_from": "entities"}
+                 "max_steps": 80, "max_minutes": 30, "vision": "mid", "dims_from": "entities"}
 
 
 def contiguous_max(ok_by_size: Dict[int, bool]) -> int:
