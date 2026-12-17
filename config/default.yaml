@@ -34,6 +34,19 @@ llm:
   replay:
     log_path: ""
 
+agent:                         # LLM 주도 에이전트(R19~). 값은 llm-probe의 probe_recommend.yaml로 맞춘다
+  mode: sites                  # sites = 판단 자리 26개 통로(R1~R17) | agent = LLM이 도구를 불러 일함(R19에서 추가)
+  image_px: 1600               # 그림 첨부 해상도(긴 변 픽셀)
+  max_images: 2                # 한 번에 붙이는 그림 장 수 상한
+  context_chars: 60000         # 한 번에 보내는 글자 상한(넘으면 오래된 도구 결과부터 접는다)
+  format_retries: 2            # 도구 호출 JSON 형식 오류 시 재요청 횟수
+  args_depth: 3                # 도구 인자 중첩 깊이 상한(낮으면 형상 지정을 여러 번 나눠 부름)
+  max_steps: 40                # 도구 호출 상한
+  max_minutes: 20              # 시간 상한
+  verify_pass: 0.9             # 투영 대조 점수 통과 기준(못 미치면 스스로 고침)
+  vision: mid                  # strong | mid | weak — weak면 규칙 의견·엔티티 목록을 먼저 보여 준다
+  dims_from: entities          # entities | image — 치수 값을 DXF 치수 목록에서만 쓸지 그림 읽기도 쓸지
+
 dwg:
   converter: accoreconsole     # accoreconsole | oda | command | none(DXF 직접 투입). DXF 폴더는 어느 값이든 그대로 읽는다
   accoreconsole_path: ""       # 비우면 PATH에서 찾는다

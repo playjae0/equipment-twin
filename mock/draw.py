@@ -89,6 +89,8 @@ class SheetWriter:
         self.lo, self.hi = lo, hi
         Lx, Ly, Lz = hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]
         g = self.st.gap
+        if self.sheet.sheet_type == "part":     # 단품은 실척 1:1이라 뷰 간격을 부품 크기에 맞춘다
+            g = min(g, max(60.0, round(0.6 * max(Lx, Ly, Lz))))
         self.origin2d = {"front": (0.0, 0.0), "top": (0.0, Lz + g), "side_right": (Lx + g, 0.0)}
 
     def proj(self, view: str, p) -> Tuple[float, float]:
@@ -169,7 +171,7 @@ class SheetWriter:
             lab = self.st.view_labels.get(view)
             if lab:
                 b = self.view_bbox[view]
-                y = b[1] - (500 if view == "front" else 120)
+                y = b[1] - (120 if self.sheet.sheet_type == "part" else 500 if view == "front" else 120)
                 self.view_label_ids[view] = self.text(lab, ((b[0] + b[2]) / 2, y), h=self.st.text_h * 1.4,
                                                       align=TextEntityAlignment.MIDDLE_CENTER)
 
@@ -323,7 +325,7 @@ class SheetWriter:
         self.grow((x0, y0 - n * rh), (xs[-1], y0))
         return y0 - n * rh
 
-    def draw_bom_title(self):
+    def draw_bom_title(self, bom: bool = True):
         right = max(b[2] for b in self.view_bbox.values())
         top = max(b[3] for b in self.view_bbox.values())
         x0 = right + 400
@@ -340,7 +342,11 @@ class SheetWriter:
             rows.append([p.item, p.part_no, p.name, p.spec, qty, p.material, p.maker])
             self.bom_rows.append({"item": p.item, "part_no": p.part_no, "name": p.name, "spec": p.spec or None,
                                   "qty": float(p.qty), "material": p.material or None, "maker": p.maker or None})
-        bottom = self._table(x0, top, [w for _, w in BOM_COLS], rows)
+        if bom:
+            bottom = self._table(x0, top, [w for _, w in BOM_COLS], rows)
+        else:
+            self.bom_rows = []
+            bottom = top + 150
         self.title_fields = {
             "drawing_no": self.sheet.sheet_no, "title": self.sheet.title,
             "equipment_name": self.d.spec.equipment.name, "revision": self.d.revision,
@@ -359,11 +365,22 @@ class SheetWriter:
     def build(self):
         self.layout()
         self.draw_units()
+        if self.sheet.sheet_type == "part":     # 단품 도면(M4): 외곽 치수·표제란만, 풍선·부품표 없음
+            self.draw_part_dims()
+            self.draw_bom_title(bom=False)
+            return self.doc
         self.draw_dims()
         self.draw_balloons()
         self.draw_notes()
         self.draw_bom_title()
         return self.doc
+
+    def draw_part_dims(self):
+        """단품 도면 외곽 치수(뷰마다 가로·세로 1개씩). 자리 정답(치수 연결)은 만들지 않는다."""
+        for view in self.sheet.views:
+            b = self.view_bbox[view]
+            self._dim(view, (b[0], b[1]), (b[2], b[1]), (b[0], b[1] - 40), 0)
+            self._dim(view, (b[0], b[1]), (b[0], b[3]), (b[0] - 40, b[1]), 90)
 
     def sheet_labels(self) -> Dict[str, dict]:
         """시트 범위 자리(S01~S07, S09, S10, S12) 정답."""

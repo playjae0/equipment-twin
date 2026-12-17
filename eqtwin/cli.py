@@ -349,6 +349,52 @@ def _llm_resolver(cfg: dict, kind: Optional[str], out: Optional[Path], replay: O
     return build_resolver(cfg, client)
 
 
+def cmd_llm_probe(args) -> int:
+    """사내 LLM 성능 점검: mock 도면 문제 → probe.json(숫자·코드만) + probe_recommend.yaml(agent 설정 권장값)."""
+    import tempfile
+    from . import __version__
+    from .llm import LLMError, make_client
+    from .llm.probe import ITEMS, build_cases, lines, oracle_for, run_probe
+    cfg = load_config(args.config)
+    kind = args.llm or cfg["llm"].get("client", "none")
+    if args.replay:
+        kind = "replay"
+    if kind in ("none", "", None):
+        print("[FAIL] llm.client가 none. config/inhouse.yaml에 client: openai 를 적거나 --llm mock 으로 구조만 확인")
+        return 1
+    items = [x.strip() for x in (args.items or ",".join(ITEMS)).split(",") if x.strip()]
+    bad = [x for x in items if x not in ITEMS]
+    if bad:
+        print(f"[FAIL] 알 수 없는 항목 {bad} (가능: {', '.join(ITEMS)})")
+        return 1
+    out = Path(args.out)
+    rec = None
+    if kind != "replay":
+        rec = out / "llm" / "calls.jsonl"
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        if rec.exists():
+            rec.unlink()
+    if args.mock_error_rate is not None:
+        cfg["llm"].setdefault("mock", {})["error_rate"] = args.mock_error_rate
+    with tempfile.TemporaryDirectory() as work:
+        from mock.probe_sheets import make_sheets
+        cases = build_cases(Path(work), quick=args.quick, items=items, sheets_fn=make_sheets)
+        try:
+            client = make_client(cfg, oracle_for(cases), kind, record_path=rec,
+                                 replay_path=Path(args.replay) if args.replay else None)
+        except LLMError as e:
+            print(f"[FAIL] {e}")
+            return 1
+        res = run_probe(client, cases, out, quick=args.quick, retries=args.retries, client_kind=kind,
+                        version=__version__)
+    for ln in lines(res):
+        print(ln)
+    print(f"결과: {out / 'probe.json'} (반출 가능: 숫자·코드만) · 권장 설정: {out / 'probe_recommend.yaml'}")
+    if rec is not None:
+        print(f"호출 기록: {rec} (사내 보관, 반출 금지: 프롬프트·그림 해시 포함. --replay 로 다시 채점)")
+    return 0
+
+
 def cmd_llm(args) -> int:
     """LLM 연결 확인(ping)·프롬프트 파일 확인(prompts)·프롬프트 보기(show)."""
     from .llm import LLMError, LLMRequest, Message, extract_json, make_client, parse_envelope
@@ -717,6 +763,16 @@ def main(argv=None) -> int:
     lm.add_argument("--client", choices=["mock", "openai", "rawhttp"], help="기본: 설정 llm.client")
     lm.add_argument("--image", action="store_true", help="ping에 작은 그림을 붙여 비전 입력도 확인")
     lm.set_defaults(fn=cmd_llm)
+    lp = sub.add_parser("llm-probe", help="사내 LLM 성능 점검(JSON 준수·도면 종류·뷰 상자·치수 읽기·그림 장 수·입력 길이·응답 시간)"
+                                         " → probe.json(숫자만) + probe_recommend.yaml")
+    lp.add_argument("--llm", choices=["mock", "openai", "rawhttp"], help="기본: 설정 llm.client")
+    lp.add_argument("--out", default="runs/probe", help="결과 폴더 (기본 runs/probe)")
+    lp.add_argument("--quick", action="store_true", help="짧은 점검(약 20회 호출). 기본은 전체(약 70회)")
+    lp.add_argument("--items", help="쉼표로 항목 선택: json,sheet_type,views,dims,images,context")
+    lp.add_argument("--retries", type=int, default=2, help="형식 오류 시 재요청 횟수 (기본 2)")
+    lp.add_argument("--replay", help="calls.jsonl 기록으로 다시 채점(LLM 호출 없음)")
+    lp.add_argument("--mock-error-rate", type=float, help="mock: 오답·형식 오류 비율(재요청 경로 확인)")
+    lp.set_defaults(fn=cmd_llm_probe)
     pa = sub.add_parser("parse", help="DXF → DrawingIR JSON (파일 또는 폴더)")
     pa.add_argument("path")
     pa.add_argument("--out", help="IR JSON·PNG 출력 폴더")
