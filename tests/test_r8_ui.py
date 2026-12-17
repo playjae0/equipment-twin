@@ -51,7 +51,7 @@ def client(cfg, tmp_path):
     from eqtwin.ui.app import create_app
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        c = TestClient(create_app(cfg, tmp_path / "ui"))
+        c = TestClient(create_app({**cfg, "agent": {**(cfg.get("agent") or {}), "mode": "sites"}}, tmp_path / "ui"))
     return c
 
 
@@ -73,7 +73,8 @@ def test_js_syntax():
 
 
 def test_api_flow(client, M1):
-    assert client.get("/api/state").json() == {"opened": False}
+    st = client.get("/api/state").json()
+    assert st["opened"] is False and st["mode"] == "sites" and st["agent"]["status"] == "idle"
     assert client.get("/").status_code == 200
     fo = client.get("/api/folders").json()
     assert any(f["name"] == "m1_d0_s000" for f in fo["folders"])

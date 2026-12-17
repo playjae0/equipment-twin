@@ -115,7 +115,7 @@ def _client(cfg, work):
     from fastapi.testclient import TestClient
 
     from eqtwin.ui.app import create_app
-    return TestClient(create_app(cfg, work))
+    return TestClient(create_app({**cfg, "agent": {**(cfg.get("agent") or {}), "mode": "sites"}}, work))
 
 
 def _cfg(conv_cfg):

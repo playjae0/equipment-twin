@@ -669,6 +669,22 @@ def cmd_agent(args) -> int:
     return 0 if res.end == "done" else 2
 
 
+def _script_factory(faults: Optional[str] = None):
+    """작업대용 대본 작업자(밖 시험·시연 전용). 도면 폴더(또는 올린 폴더)의 truth.json이 정답."""
+    from mock.agent_script import ScriptedAgent
+
+    from .llm import RecordingClient
+    from .ui.workbench import WorkbenchError
+
+    def make(src: Path, kind, rec: Path):
+        tp = Path(src) / "truth.json"
+        if not tp.exists():
+            raise WorkbenchError(f"script는 truth.json이 있는 mock 모음에서만: {src} (python run.py mock agent-sets)")
+        fl = [x for x in (faults or "").split(",") if x]
+        return RecordingClient(ScriptedAgent(json.loads(tp.read_text(encoding="utf-8")), fl), rec)
+    return make
+
+
 def cmd_ui(args) -> int:
     """작업대 화면(localhost). 도면 | 명세 | 3D, 사람 확인 큐, 명세 수정. 결과는 --work 폴더에 CLI와 같은 파일로."""
     from .pipeline.session import RunOptions
@@ -680,9 +696,14 @@ def cmd_ui(args) -> int:
     fx = args.fixture
     if fx == "auto" and start is not None:
         fx = str(start / "labels.json") if (start / "labels.json").exists() else None
-    opts = RunOptions(llm=args.llm, fixture=fx, diag=True if args.diag else None)
+    factory = None
+    if args.llm == "script":
+        factory = _script_factory(args.faults)
+    if args.mode:
+        cfg.setdefault("agent", {})["mode"] = args.mode
+    opts = RunOptions(llm=None if args.llm == "script" else args.llm, fixture=fx, diag=True if args.diag else None)
     serve(cfg, work, args.host or ucfg.get("host", "127.0.0.1"), int(args.port or ucfg.get("port", 8000)),
-          start, opts, open_browser=not args.no_browser)
+          start, opts, open_browser=not args.no_browser, agent_factory=factory)
     return 0
 
 
@@ -866,7 +887,10 @@ def main(argv=None) -> int:
     ui.add_argument("--work", help="작업 폴더 (기본 <run_dir>/ui). 설비마다 하위 폴더에 CLI와 같은 파일 저장")
     ui.add_argument("--host", help="기본 설정 ui.host (127.0.0.1)")
     ui.add_argument("--port", type=int, help="기본 설정 ui.port (8000)")
-    ui.add_argument("--llm", choices=["none", "mock", "openai", "rawhttp"], help="기본: 설정 llm.client")
+    ui.add_argument("--llm", choices=["none", "mock", "openai", "rawhttp", "script"],
+                    help="기본: 설정 llm.client. script = 에이전트를 mock 대본 작업자로(밖 시험·시연, truth.json 필요)")
+    ui.add_argument("--mode", choices=["agent", "sites"], help="작업대 방식 (기본 설정 agent.mode)")
+    ui.add_argument("--faults", help="script 전용 오류 주입 (쉼표: format,wrong_box,wrong_shape,give_up)")
     ui.add_argument("--fixture", help="정답 레이블 JSON 또는 auto(폴더의 labels.json, mock 전용)")
     ui.add_argument("--diag", action="store_true", help="자기 대조 불통 시 진단 루프")
     ui.add_argument("--no-browser", action="store_true", help="브라우저를 자동으로 열지 않음")

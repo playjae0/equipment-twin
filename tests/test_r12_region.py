@@ -194,7 +194,7 @@ def test_api_endpoints(M, D2, tmp_path):
     from eqtwin.ui.app import create_app
     c = load_config()
     c["sites"]["resolver_override"] = {"S02": ["human"]}
-    cl = TestClient(create_app(c, tmp_path / "ui"))
+    cl = TestClient(create_app({**c, "agent": {**(c.get("agent") or {}), "mode": "sites"}}, tmp_path / "ui"))
     b = M["d0"]
     assert cl.post("/api/open", json={"path": str(b), "fixture": "auto"}).status_code == 200
     q = next(x for x in cl.get("/api/queue").json() if x["site"] == "S02")
@@ -240,7 +240,7 @@ def _free_port() -> int:
 def region_smoke(cfg: dict, mode: str, folder: Path, work: Path, arg: str = "") -> dict:
     import uvicorn
     from eqtwin.ui.app import create_app
-    srv = uvicorn.Server(uvicorn.Config(create_app(cfg, work), host="127.0.0.1", port=_free_port(), log_level="warning"))
+    srv = uvicorn.Server(uvicorn.Config(create_app({**cfg, "agent": {**(cfg.get("agent") or {}), "mode": "sites"}}, work), host="127.0.0.1", port=_free_port(), log_level="warning"))
     t = threading.Thread(target=srv.run, daemon=True)
     t.start()
     t0 = time.time()

@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from ..pipeline.session import RunOptions
+from .agent_job import AgentJob, ClientFactory
 from .workbench import (Workbench, WorkbenchError, default_drawings_root, folders_note, list_folders,
                         new_upload_folder, upload_root, upload_target)
 
@@ -81,17 +82,32 @@ class EditReq(BaseModel):
     value: Dict[str, Any]
 
 
+class AgentStartReq(BaseModel):
+    path: str
+    llm: Optional[str] = None
+    instr: List[str] = []
+    cont: bool = False                 # 이전 실행의 작업 상태에서 이어서(지시 누적)
+    max_steps: Optional[int] = None
+
+
+class AgentInstrReq(BaseModel):
+    text: str
+
+
 class PoseReq(BaseModel):
     q: Dict[str, float]
 
 
 def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
-               start_opts: Optional[RunOptions] = None) -> FastAPI:
+               start_opts: Optional[RunOptions] = None, agent_factory: Optional[ClientFactory] = None) -> FastAPI:
     wb = Workbench(cfg, work_root)
+    job = AgentJob(wb, agent_factory)
+    mode = str((cfg.get("agent") or {}).get("mode", "agent"))
     ucfg = cfg.get("ui") or {}
     app = FastAPI(title="eqtwin 작업대", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.wb = wb
-    if start is not None:
+    app.state.job = job
+    if start is not None and mode == "sites":
         wb.open(start, start_opts or RunOptions())
 
     @app.exception_handler(WorkbenchError)
@@ -106,7 +122,41 @@ def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
 
     @app.get("/api/state")
     def state():
-        return wb.state()
+        st = wb.state()
+        st["mode"] = mode
+        if start is not None:
+            st["start"] = str(start)
+        st["agent"] = {k: v for k, v in job.state(10 ** 9).items() if k != "steps"}
+        return st
+
+    # ---- LLM 에이전트(R20) ----------------------------------------------------------------
+    @app.post("/api/agent/start")
+    def agent_start(req: AgentStartReq):
+        return job.start(Path(req.path), req.llm or None, req.instr, req.cont, req.max_steps)
+
+    @app.get("/api/agent/state")
+    def agent_state(since: int = 0):
+        return job.state(since)
+
+    @app.post("/api/agent/instr")
+    def agent_instr(req: AgentInstrReq):
+        return job.instruct(req.text)
+
+    @app.post("/api/agent/stop")
+    def agent_stop():
+        return job.stop()
+
+    @app.get("/api/agent/img/{n}/{k}.png")
+    def agent_img(n: int, k: int):
+        return Response(job.image(n, k), media_type="image/png")
+
+    @app.get("/api/agent/model")
+    def agent_model():
+        return job.model()
+
+    @app.get("/api/agent/file/{name}")
+    def agent_file(name: str):
+        return FileResponse(job.file(name), filename=name)
 
     @app.get("/api/folders")
     def folders(root: Optional[str] = None):
@@ -262,12 +312,13 @@ def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
 
 
 def serve(cfg: dict, work_root: Path, host: str, port: int, start: Optional[Path] = None,
-          start_opts: Optional[RunOptions] = None, open_browser: bool = True) -> None:
+          start_opts: Optional[RunOptions] = None, open_browser: bool = True,
+          agent_factory: Optional[ClientFactory] = None) -> None:
     import threading
     import webbrowser
 
     import uvicorn
-    app = create_app(cfg, work_root, start, start_opts)
+    app = create_app(cfg, work_root, start, start_opts, agent_factory)
     url = f"http://{host}:{port}"
     print(f"작업대: {url}  (끝내려면 Ctrl+C)")
     if open_browser:
