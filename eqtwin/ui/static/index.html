@@ -25,8 +25,13 @@
   <button id="btnRerun" title="사람 답을 반영해 자리부터 다시 실행">다시 실행(사람 답 반영)</button>
   <span id="files"></span>
 </header>
-<div id="summary">DWG·DXF 파일이나 설비 폴더를 이 창에 끌어다 놓으면 올리고 바로 실행합니다. 이미 있는 폴더는 목록에서 고르고 [열기·실행]을 누르세요.</div>
-<div id="dropOverlay" class="hidden"><div>여기에 놓으면 새 설비로 올리고 바로 실행합니다<br>
+<div id="flowBar">
+  <span class="step" id="flow1">① 도면 넣기</span><span class="step" id="flow2">② 고르기·진단</span><span class="step" id="flow3">③ 범위 지정</span><span class="step" id="flow4">④ 제안 확인</span><span class="step" id="flow5">⑤ 명세·3D</span>
+  <span id="flowTodo"></span>
+  <span id="flowWhy"></span>
+</div>
+<div id="summary">DWG·DXF 파일이나 설비 폴더를 이 창에 끌어다 놓으면 올리고 도면을 조사합니다(한 설비 도면뿐이면 바로 실행). 이미 있는 폴더는 목록에서 고르세요.</div>
+<div id="dropOverlay" class="hidden"><div>여기에 놓으면 새 설비로 올리고 도면을 조사합니다(한 설비 도면뿐이면 바로 실행)<br>
   <span class="small">DWG·DXF 파일 여러 개 = 설비 1대 · 폴더 = 도면이 바로 든 폴더마다 설비 1대</span></div></div>
 <main>
   <section id="paneDrawing">
@@ -52,7 +57,8 @@
     <div id="tabPick" class="tabBody hidden">
       <div id="pickHead" class="hint">[도면 고르기]를 누르면 폴더 안 도면마다 처리 가능성(자동 가능 · 영역 지정 필요 · 3D화 어려움)과 이유를 보여 줍니다.</div>
       <div id="pickList"></div>
-      <div class="detailHead"><button id="btnPickSave">고른 도면으로 저장·실행</button>
+      <div class="detailHead"><button id="btnCropOk" title="미리보기의 붉은 상자(제안 범위)가 이번 설비 도곽을 감싸고 있으면 누릅니다">범위 맞음</button>
+        <button id="btnPickSave">고른 도면으로 저장·실행</button>
         <button id="btnPickClear" title="저장한 고르기(prep.json)를 지우고 폴더 전부로">고르기 지우기</button></div>
       <div id="pickMsg" class="msg"></div>
     </div>

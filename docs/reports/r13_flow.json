@@ -1,0 +1,367 @@
+{
+ "note": "R13 처음 사용자 시나리오(tools/eval_flow.py). mock D2 섞인 폴더, 사내 LLM 자리는 정답 레이블 mock(right_low: 카드 OK가 맞는 제안), 상자는 정답 범위.",
+ "runs": 20,
+ "done": 20,
+ "rows": [
+  {
+   "b": "m1_s0",
+   "var": "follow",
+   "done": true,
+   "stuck": null,
+   "units": 9,
+   "truth": 9,
+   "verify": "3/3",
+   "clicks": 21,
+   "draws": 0,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 3.0
+  },
+  {
+   "b": "m1_s0",
+   "var": "redraw",
+   "done": true,
+   "stuck": null,
+   "units": 9,
+   "truth": 9,
+   "verify": "3/3",
+   "clicks": 20,
+   "draws": 1,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.4
+  },
+  {
+   "b": "m1_s1",
+   "var": "follow",
+   "done": true,
+   "stuck": null,
+   "units": 9,
+   "truth": 9,
+   "verify": "3/3",
+   "clicks": 21,
+   "draws": 0,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.1
+  },
+  {
+   "b": "m1_s1",
+   "var": "redraw",
+   "done": true,
+   "stuck": null,
+   "units": 9,
+   "truth": 9,
+   "verify": "3/3",
+   "clicks": 20,
+   "draws": 1,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.4
+  },
+  {
+   "b": "m1_s2",
+   "var": "follow",
+   "done": true,
+   "stuck": null,
+   "units": 9,
+   "truth": 9,
+   "verify": "3/3",
+   "clicks": 21,
+   "draws": 0,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 1.8
+  },
+  {
+   "b": "m1_s2",
+   "var": "redraw",
+   "done": true,
+   "stuck": null,
+   "units": 9,
+   "truth": 9,
+   "verify": "3/3",
+   "clicks": 20,
+   "draws": 1,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.1
+  },
+  {
+   "b": "m1_s3",
+   "var": "follow",
+   "done": true,
+   "stuck": null,
+   "units": 9,
+   "truth": 9,
+   "verify": "3/3",
+   "clicks": 21,
+   "draws": 0,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.3
+  },
+  {
+   "b": "m1_s3",
+   "var": "redraw",
+   "done": true,
+   "stuck": null,
+   "units": 9,
+   "truth": 9,
+   "verify": "3/3",
+   "clicks": 20,
+   "draws": 1,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.5
+  },
+  {
+   "b": "m1_s4",
+   "var": "follow",
+   "done": true,
+   "stuck": null,
+   "units": 9,
+   "truth": 9,
+   "verify": "3/3",
+   "clicks": 21,
+   "draws": 0,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.2
+  },
+  {
+   "b": "m1_s4",
+   "var": "redraw",
+   "done": true,
+   "stuck": null,
+   "units": 9,
+   "truth": 9,
+   "verify": "3/3",
+   "clicks": 20,
+   "draws": 1,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.5
+  },
+  {
+   "b": "m2_s0",
+   "var": "follow",
+   "done": true,
+   "stuck": null,
+   "units": 7,
+   "truth": 7,
+   "verify": "2/2",
+   "clicks": 17,
+   "draws": 0,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.5
+  },
+  {
+   "b": "m2_s0",
+   "var": "redraw",
+   "done": true,
+   "stuck": null,
+   "units": 7,
+   "truth": 7,
+   "verify": "2/2",
+   "clicks": 16,
+   "draws": 1,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.8
+  },
+  {
+   "b": "m2_s1",
+   "var": "follow",
+   "done": true,
+   "stuck": null,
+   "units": 7,
+   "truth": 7,
+   "verify": "2/2",
+   "clicks": 17,
+   "draws": 0,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.4
+  },
+  {
+   "b": "m2_s1",
+   "var": "redraw",
+   "done": true,
+   "stuck": null,
+   "units": 7,
+   "truth": 7,
+   "verify": "2/2",
+   "clicks": 16,
+   "draws": 1,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.8
+  },
+  {
+   "b": "m2_s2",
+   "var": "follow",
+   "done": true,
+   "stuck": null,
+   "units": 7,
+   "truth": 7,
+   "verify": "2/2",
+   "clicks": 17,
+   "draws": 0,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 2.8
+  },
+  {
+   "b": "m2_s2",
+   "var": "redraw",
+   "done": true,
+   "stuck": null,
+   "units": 7,
+   "truth": 7,
+   "verify": "2/2",
+   "clicks": 16,
+   "draws": 1,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 3.0
+  },
+  {
+   "b": "m2_s3",
+   "var": "follow",
+   "done": true,
+   "stuck": null,
+   "units": 7,
+   "truth": 7,
+   "verify": "2/2",
+   "clicks": 17,
+   "draws": 0,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 3.2
+  },
+  {
+   "b": "m2_s3",
+   "var": "redraw",
+   "done": true,
+   "stuck": null,
+   "units": 7,
+   "truth": 7,
+   "verify": "2/2",
+   "clicks": 16,
+   "draws": 1,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 3.7
+  },
+  {
+   "b": "m2_s4",
+   "var": "follow",
+   "done": true,
+   "stuck": null,
+   "units": 7,
+   "truth": 7,
+   "verify": "2/2",
+   "clicks": 17,
+   "draws": 0,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 3.9
+  },
+  {
+   "b": "m2_s4",
+   "var": "redraw",
+   "done": true,
+   "stuck": null,
+   "units": 7,
+   "truth": 7,
+   "verify": "2/2",
+   "clicks": 16,
+   "draws": 1,
+   "steps": [
+    3,
+    2,
+    4,
+    5
+   ],
+   "s": 4.0
+  }
+ ]
+}
