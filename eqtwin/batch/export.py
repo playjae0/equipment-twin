@@ -138,18 +138,22 @@ def build_summary(batch: dict) -> dict:
     return out
 
 
-def check_export(obj: Any) -> List[str]:
-    """반출 요약 검사. 위반 목록(비면 통과). 키·글자 값은 허용 목록만, 숫자 2개 이상이 든 목록(좌표 모양)은 금지."""
+def check_export(obj: Any, keys=None, texts=None) -> List[str]:
+    """반출 요약 검사. 위반 목록(비면 통과). 키·글자 값은 허용 목록만, 숫자 2개 이상이 든 목록(좌표 모양)은 금지.
+
+    keys·texts를 주면 그 허용 목록으로 검사한다(agent-bench 요약)."""
     bad: List[str] = []
+    allowed = _ALLOWED_TEXT if texts is None else set(texts) | {__version__}
+    kset = _KEYS if keys is None else set(keys)
 
     def text_ok(s: str) -> bool:
-        return (s in _ALLOWED_TEXT or bool(SITE_ID.match(s)) or bool(ALIAS.match(s)) or bool(_ISO.match(s))
+        return (s in allowed or bool(SITE_ID.match(s)) or bool(ALIAS.match(s)) or bool(_ISO.match(s))
                 or bool(_PY.match(s)) or (bool(_VER.match(s)) and s == __version__))
 
     def walk(x: Any, path: str) -> None:
         if isinstance(x, dict):
             for k, v in x.items():
-                if not isinstance(k, str) or not (k in _KEYS or text_ok(k)):
+                if not isinstance(k, str) or not (k in kset or text_ok(k)):
                     bad.append(f"{path}: 허용되지 않은 키 {k!r}")
                 walk(v, f"{path}.{k}")
         elif isinstance(x, list):
