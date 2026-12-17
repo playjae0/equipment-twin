@@ -47,7 +47,7 @@ async function guard(label, fn) {
 function noUnitsMsg() {
   const s = (S.state && S.state.summary) || {};
   if (!s.no_units) return null;
-  return `${s.error} → [사람 확인 큐] 탭에서 답하고 [다시 실행]`;
+  return `${s.error} → [사람 확인 큐] 탭에서 답하고 [답 반영해 다시 만들기]`;
 }
 
 // ---- 폴더·실행 -------------------------------------------------------------------------
@@ -168,10 +168,10 @@ async function uploadGroups(items) {
   const sk = skipped.length ? ` · 도면이 아닌 파일 ${skipped.length}개 제외` : "";
   if (cleanSurvey()) {
     await openFolder();
-    if ($("status").className !== "err") status(`올리기 ${S.lastUpload.files}개 → ${groups[0].name} 열기·실행 완료${rest}${sk}`);
+    if ($("status").className !== "err") status(`올리기 ${S.lastUpload.files}개 → ${groups[0].name} 3D 만들기 완료${rest}${sk}`);
     S.lastUpload.opened = true;
   } else {
-    status(`올리기 ${S.lastUpload.files}개 → 다른 도면이 섞여 있거나 범위가 필요해 [도면 고르기]에서 멈췄습니다. 위 막대의 안내를 따르세요${rest}${sk}`);
+    status(`올리기 ${S.lastUpload.files}개 → 다른 도면이 섞여 있거나 범위가 필요해 도면 검사 결과에서 멈췄습니다. 위 막대의 안내를 따르세요${rest}${sk}`);
     S.lastUpload.opened = false;
   }
   return S.lastUpload;
@@ -207,7 +207,7 @@ function bindDrop() {
 async function openFolder() {
   const path = $("folderPath").value.trim();
   if (!path) { status("설비 폴더 경로가 비었습니다", true); return; }
-  await guard("열기·실행", async () => {
+  await guard("3D 만들기", async () => {
     S.state = await api("POST", "/api/open", {
       path, llm: $("optLlm").value || null, fixture: $("optFixture").checked ? "auto" : null,
       diag: $("optDiag").checked, resume: $("optResume").checked,
@@ -221,7 +221,7 @@ async function openFolder() {
 }
 
 async function rerun() {
-  await guard("다시 실행", async () => {
+  await guard("답 반영해 다시 만들기", async () => {
     S.state = await api("POST", "/api/rerun");
     S.sheetData = {}; S.q = {};
     await refreshAll(false);
@@ -264,7 +264,7 @@ function renderSheetTabs() {
   t.innerHTML = "";
   for (const s of S.sheets) {
     t.appendChild(el("button", {
-      class: "sheet" + (s.stem === S.sheet ? " on" : ""), title: `${s.type} · 유닛 ${s.units}`,
+      class: "sheet" + (s.stem === S.sheet ? " on" : ""), title: `이 도면 보기 · ${s.type} · 유닛 ${s.units}`,
       onclick: async () => { S.sheet = s.stem; renderSheetTabs(); await loadSheet(); highlight(); },
     }, s.stem));
   }
@@ -497,13 +497,13 @@ function showQueue(key) {
   $("qDesc").textContent = q.description || "";
   const who = q.answered ? "저장된 답" : q.provisional ? "제안" : "";
   $("qCard").textContent = q.summary ? `${who}: ${q.summary}` :
-    (q.box ? "제안 없음 — 도면에 [상자 그리기]로 범위를 그리거나 [고치기]로 직접 답하세요" : "제안 없음 — [고치기]로 직접 답하세요");
+    (q.box ? "제안 없음 — 도면에 [범위 상자 그리기]로 범위를 그리거나 [답 직접 쓰기]로 직접 답하세요" : "제안 없음 — [답 직접 쓰기]로 직접 답하세요");
   $("btnOk").disabled = !q.can_ok;
   $("qEdit").open = !q.summary && !q.box;
   $("qJson").value = JSON.stringify(q.template, null, 2);
   $("qCtx").textContent = q.context_preview || "";
   $("qSchema").textContent = q.schema ? JSON.stringify(q.schema, null, 2) : "";
-  setMsg("qMsg", q.applied ? "다시 실행에서 반영되었습니다" : q.answered ? "답을 저장했습니다. 남은 항목에 답한 뒤 [다시 실행]으로 반영하세요" : "");
+  setMsg("qMsg", q.applied ? "다시 실행에서 반영되었습니다" : q.answered ? "답을 저장했습니다. 남은 항목에 답한 뒤 [답 반영해 다시 만들기]로 반영하세요" : "");
   setBoxTarget();
   if (q.unit) selectUnit(q.unit, true);
   else if (q.sheet && (q.sheet !== S.sheet || S.pickFile) && S.sheets.find((s) => s.stem === q.sheet)) {
@@ -526,7 +526,7 @@ function goNext(msg) {
   const n = nextCard();
   if (n) { showQueue(n); return msg + " — 다음 항목"; }
   const left = S.queue.filter((q) => !q.applied && !q.answered).length;
-  return left ? msg : msg + " — 모든 항목에 답했습니다. [다시 실행]으로 반영하세요";
+  return left ? msg : msg + " — 모든 항목에 답했습니다. [답 반영해 다시 만들기]로 반영하세요";
 }
 
 async function okAnswer() {
@@ -565,7 +565,7 @@ async function saveAnswer() {
   await guard("답 저장", async () => {
     const r = await api("POST", "/api/answer", { key: q.key, output });
     if (!r.ok) { setMsg("qMsg", "검사 불통: " + r.errors.join(" / "), true); throw new Error("검사 불통"); }
-    setMsg("qMsg", `저장했습니다(사람 답 ${r.answers}건). [다시 실행]으로 반영하세요`);
+    setMsg("qMsg", `저장했습니다(사람 답 ${r.answers}건). [답 반영해 다시 만들기]로 반영하세요`);
     S.state.answers = r.answers; renderSummary();
     await refreshQueue();
   });
@@ -609,7 +609,7 @@ function setBoxTarget() {
     t.q.site === "S02" ? "뷰 하나를 감싸게 그리세요(종류 먼저 고르기)" :
     t.q.site === "S07" ? "유닛 하나를 한 뷰에서 감싸게 그리세요(뷰마다 한 번)" : "남길 범위를 그리세요";
   $("boxHint").textContent = S.boxMode ? hint : "";
-  $("qBoxHint").textContent = t && t.kind === "queue" ? "도면에 [상자 그리기]로 답할 수 있습니다: " + hint : "";
+  $("qBoxHint").textContent = t && t.kind === "queue" ? "도면에 [범위 상자 그리기]로 답할 수 있습니다: " + hint : "";
 }
 
 function setBoxMode(on) {
@@ -634,7 +634,7 @@ async function finishBox(box) {
       setBoxMode(false);
       renderPick();
       await showPickFile(t.file);
-      setMsg("pickMsg", `${t.file}: 범위를 지정했습니다. 다 고르면 [고른 도면으로 저장·실행]`);
+      setMsg("pickMsg", `${t.file}: 범위를 지정했습니다. 다 고르면 [고른 도면으로 3D 만들기]`);
     });
     return;
   }
@@ -648,8 +648,8 @@ async function finishBox(box) {
     S.state.answers = r.answers; renderSummary();
     await refreshQueue();
     showQueue(q.key);
-    const tie = r.ties && r.ties.length ? ` · 상자만으로 정할 수 없는 곳 ${r.ties.length}군데(같은 모양이 겹침) — [고치기]로 확인하세요` : "";
-    setMsg("qMsg", `상자를 답으로 저장: ${r.summary}${tie}. 더 그리거나 [건너뛰기]로 다음 항목, 다 하면 [다시 실행]`, !!tie);
+    const tie = r.ties && r.ties.length ? ` · 상자만으로 정할 수 없는 곳 ${r.ties.length}군데(같은 모양이 겹침) — [답 직접 쓰기]로 확인하세요` : "";
+    setMsg("qMsg", `상자를 답으로 저장: ${r.summary}${tie}. 더 그리거나 [나중에 하기]로 다음 항목, 다 하면 [답 반영해 다시 만들기]`, !!tie);
   });
 }
 
@@ -659,7 +659,8 @@ const VERDICT = { auto: "자동 가능", needs_region: "영역 지정 필요", h
 async function surveyFolder() {
   const path = $("folderPath").value.trim();
   if (!path) { status("설비 폴더 경로가 비었습니다", true); return; }
-  await guard("도면 고르기(조사)", async () => {
+  let warn = "";
+  await guard("도면 검사하기", async () => {
     S.survey = await api("POST", "/api/survey", { path, llm: $("optLlm").value || null });
     S.pickDraft = JSON.parse(JSON.stringify(S.survey.saved_prep || S.survey.prep));
     S.pickFile = null; S.flowMode = "pick";
@@ -671,7 +672,11 @@ async function surveyFolder() {
     const c = S.survey.counts;
     setMsg("pickMsg", S.survey.saved_prep ? "저장된 고르기를 불러왔습니다" :
       `제안: ${c.selected}/${c.files}장 고름 (자동 가능 ${c.auto} · 영역 지정 필요 ${c.needs_region} · 3D화 어려움 ${c.hard})`);
+    // DWG 일부를 DXF로 못 바꾼 경우(전부 실패는 서버가 오류로 돌려준다): 조용히 목록에서 빠지지 않게 알린다
+    const cv = S.survey.convert;
+    if (cv && cv.message) { warn = cv.message; setMsg("pickMsg", cv.message, true); }
   });
+  if (warn) status(warn + " — 목록에는 바뀐 도면만 있습니다. 변환 기록: 작업 폴더 dxf/convert.json", true);
 }
 
 function draftOf(file) { return (S.pickDraft ? S.pickDraft.sheets : []).filter((x) => x.file === file); }
@@ -683,7 +688,8 @@ function renderPick() {
   const c = S.survey.counts;
   $("pCount").textContent = `(${S.pickDraft.sheets.length}/${c.files})`;
   $("pickHead").textContent = `${S.survey.folder} · 도면 ${c.files}장 · 제안 묶음 ${S.survey.proposed_group || "없음"}` +
-    (S.survey.queue.length ? ` · 사람 판정 필요 ${S.survey.queue.length}` : "");
+    (S.survey.queue.length ? ` · 사람 판정 필요 ${S.survey.queue.length}` : "") +
+    (S.survey.convert && S.survey.convert.failed.length ? ` · DXF 변환 실패 ${S.survey.convert.failed.length}` : "");
   for (const f of S.survey.files) {
     const row = el("div", { class: "pick" + (f.file === S.pickFile ? " on" : ""), id: "pickRow_" + S.survey.files.indexOf(f) });
     row.dataset.file = f.file;
@@ -721,11 +727,11 @@ async function showPickFile(file) {
   setBoxTarget();
   const f = S.survey.files.find((x) => x.file === file) || {};
   status(`${file}: ${VERDICT[f.verdict] || "-"} — ${(f.reasons || []).join("; ")}` +
-    (f.verdict === "needs_region" ? " → [상자 그리기]로 3D로 만들 범위를 그리세요" : ""));
+    (f.verdict === "needs_region" ? " → [범위 상자 그리기]로 3D로 만들 범위를 그리세요" : ""));
 }
 
 async function savePick() {
-  if (!S.survey) { status("먼저 [도면 고르기]를 누르세요", true); return; }
+  if (!S.survey) { status("먼저 [도면 검사하기]를 누르세요", true); return; }
   await guard("고르기 저장", async () => {
     const r = await api("POST", "/api/prep", { path: S.survey.src, prep: S.pickDraft });
     setMsg("pickMsg", `저장: 도면 ${r.sheets}장(범위 ${r.cropped}) → 실행합니다`);
@@ -912,15 +918,15 @@ function computeFlow() {
       const more = need.length > 1 ? ` (범위 확인 남은 도면 ${need.length}장)` : "";
       if (S.pickFile !== f) return F(3, `③ '${f}'은 한 장에 다른 도면이 섞여 있어 3D로 만들 범위가 필요합니다. 노란 테두리의 이 행을 눌러 도면을 띄우세요${more}`, $("pickList").querySelectorAll("#pickRow_" + i)[0]);
       if (S.boxMode) return F(3, `③ 도면 위에서 마우스를 끌어 이번 설비 도곽(테두리)을 감싸세요${more}`, $("svg"));
-      if (has) return F(3, `③ 가운데 붉은 상자가 제안 범위입니다. 이번 설비 도곽을 감싸고 있으면 [범위 맞음], 아니면 [상자 그리기]로 다시 그리세요${more}`, $("btnCropOk"));
-      return F(3, `③ [상자 그리기]를 누른 뒤 도면에서 이번 설비 도곽을 끌어서 감싸세요${more}`, $("btnBox"));
+      if (has) return F(3, `③ 가운데 붉은 상자가 제안 범위입니다. 이번 설비 도곽을 감싸고 있으면 [제안 범위 확정], 아니면 [범위 상자 그리기]로 다시 그리세요${more}`, $("btnCropOk"));
+      return F(3, `③ [범위 상자 그리기]를 누른 뒤 도면에서 이번 설비 도곽을 끌어서 감싸세요${more}`, $("btnBox"));
     }
     const nc = sel.filter((x) => x.crop).length;
-    return F(2, `② 고른 도면 ${files.length}장${nc ? `(범위 ${nc}개)` : ""}. 체크가 맞으면 [고른 도면으로 저장·실행]을 누르세요`, $("btnPickSave"));
+    return F(2, `② 고른 도면 ${files.length}장${nc ? `(범위 ${nc}개)` : ""}. 체크가 맞으면 [고른 도면으로 3D 만들기]을 누르세요`, $("btnPickSave"));
   }
   if (!st.opened) {
     if (!$("folderPath").value.trim()) return F(1, "① 도면(DWG·DXF) 파일이나 설비 폴더를 이 창에 끌어다 놓으세요. 이미 있는 폴더는 위 목록에서 고르세요.", $("folderSel"));
-    return F(1, "① 폴더를 골랐습니다. [도면 고르기]를 눌러 이 폴더 도면을 조사하세요(한 설비 도면뿐이면 [열기·실행]도 됩니다)", $("btnSurvey"));
+    return F(1, "① 폴더를 골랐습니다. [도면 검사하기]를 눌러 이 폴더 도면의 종류·변환 결과를 검사하세요(한 설비 도면뿐이면 [3D 만들기 시작]을 바로 눌러도 됩니다)", $("btnSurvey"));
   }
   const s = st.summary || {};
   const open = S.queue.filter((q) => !q.applied);
@@ -929,18 +935,18 @@ function computeFlow() {
   const stuck = s.no_units ? `막힌 이유: ${s.no_units.stage}` : "";
   if (wait.length) {
     const fresh = wait.filter((q) => !S.skipped[q.key]);
-    if (!fresh.length) return F(4, `④ 건너뛴 항목 ${wait.length}건이 남았습니다. 답한 것을 반영하려면 [다시 실행], 남은 것은 큐 목록에서 골라 답하세요`,
+    if (!fresh.length) return F(4, `④ 건너뛴 항목 ${wait.length}건이 남았습니다. 답한 것을 반영하려면 [답 반영해 다시 만들기], 남은 것은 큐 목록에서 골라 답하세요`,
       pend.length ? $("btnRerun") : null, stuck);
     if (curTab() !== "queue") return F(4, `④ 확인할 제안 ${wait.length}건이 있습니다. 노란 테두리의 [사람 확인 큐] 탭을 누르세요`, tabBtn("queue"), stuck);
     const q = S.queue.find((x) => x.key === S.qkey && !x.applied && !x.answered);
     if (!q) return F(4, `④ 확인할 제안 ${wait.length}건: 목록에서 '대기' 항목을 고르세요`, $("queueList").firstChild, stuck);
-    if (q.can_ok) return F(4, `④ 확인할 제안 ${wait.length}건. 카드 문장이 도면과 맞으면 [OK], 틀리면 [고치기], 모르면 [건너뛰기]. 마지막 OK에서 자동으로 다시 실행합니다`, $("btnOk"), stuck);
+    if (q.can_ok) return F(4, `④ 확인할 제안 ${wait.length}건. 카드 문장이 도면과 맞으면 [제안대로 저장], 틀리면 [답 직접 쓰기], 모르면 [나중에 하기]. 마지막 항목을 저장하면 자동으로 다시 만듭니다`, $("btnOk"), stuck);
     if (q.box) return F(4, S.boxMode ? "④ 도면 위에서 마우스를 끌어 카드 아래 안내대로 상자를 그리세요" :
-      "④ 이 항목은 제안이 없습니다. [상자 그리기]로 도면에 답하거나 [고치기]로 직접 쓰세요", S.boxMode ? $("svg") : $("btnBox"), stuck);
-    return F(4, "④ 이 항목은 제안이 없습니다. [고치기]를 눌러 답을 직접 쓰고 [답 저장]", $("btnFix"), stuck);
+      "④ 이 항목은 제안이 없습니다. [범위 상자 그리기]로 도면에 답하거나 [답 직접 쓰기]로 직접 쓰세요", S.boxMode ? $("svg") : $("btnBox"), stuck);
+    return F(4, "④ 이 항목은 제안이 없습니다. [답 직접 쓰기]를 눌러 답을 직접 쓰고 [쓴 답 저장]", $("btnFix"), stuck);
   }
-  if (pend.length) return F(4, `④ 저장한 답 ${pend.length}건이 아직 반영되지 않았습니다. [다시 실행]을 누르세요`, $("btnRerun"), stuck);
-  if (s.no_units) return F(5, "⑤ 확인할 항목은 없지만 유닛이 0개입니다. [도면 고르기]로 범위를 다시 지정하세요", $("btnSurvey"), stuck);
+  if (pend.length) return F(4, `④ 저장한 답 ${pend.length}건이 아직 반영되지 않았습니다. [답 반영해 다시 만들기]을 누르세요`, $("btnRerun"), stuck);
+  if (s.no_units) return F(5, "⑤ 확인할 항목은 없지만 유닛이 0개입니다. [도면 검사하기]로 범위를 다시 지정하세요", $("btnSurvey"), stuck);
   const bad = (s.verify_sheets || 0) - (s.verify_ok || 0);
   if (bad > 0) return F(5, `⑤ 유닛 ${s.units}개를 만들었지만 자기 대조 불통 도면 ${bad}장이 있습니다. [문제·대조] 탭에서 어느 뷰가 다른지 보세요`,
     curTab() === "issues" ? null : tabBtn("issues"), `자기 대조 ${s.verify_ok}/${s.verify_sheets} 통과`, false);

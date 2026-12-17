@@ -96,7 +96,7 @@ const txt = path.join(path.dirname(htmlPath), "style.css");   // 도면이 아�
       await app.savePick();
     }
     R.nounit_opened = S.state.opened === true && !!(S.state.summary || {}).no_units;
-    R.nounit_status = failed() && $("status").textContent.includes("NO_UNITS") && $("status").textContent.includes("다시 실행");
+    R.nounit_status = failed() && $("status").textContent.includes("NO_UNITS") && $("status").textContent.includes("다시 만들기");
     R.nounit_empty3d = !!S.model && (S.model.instances || []).length === 0;
     R.nounit_flow = S.flow && { step: S.flow.step, blocked: S.flow.blocked, why: S.flow.why, todo: S.flow.todo, act: S.flow.act ? S.flow.act.id : null };
   }

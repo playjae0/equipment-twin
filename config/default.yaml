@@ -43,6 +43,7 @@ dwg:
   out_version: ACAD2018        # ACAD2018 | ACAD2013 | ACAD2010 | ACAD2007
   command: []                  # converter: command일 때 명령 목록. {in}·{out}·{out_dir} 자리
   timeout_s: 180               # 파일 1개 변환 시간 상한
+  temp_dir: ""                 # 변환 임시 폴더 상위(영문·공백 없는 경로). 비우면 시스템 임시 → C:\Users\Public\eqtwin_tmp → 프로그램 폴더 runs\_dwgtmp 중 영문인 첫 곳
 
 diag:
   enabled: false               # true면 pipeline 자기 대조가 불통일 때 진단 루프(S22~S24)를 돈다 (--diag와 같음)

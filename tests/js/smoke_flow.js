@@ -81,7 +81,7 @@ async function main() {
       if (!box) { R.stuck = "도면에 그릴 상자를 모름: " + f.todo; break; }
       await app.finishBox(box); R.draws += 1;
     } else if (variant === "redraw" && e.id === "btnCropOk") {
-      if (!f.todo.includes("[상자 그리기]")) { R.stuck = "다시 그리기 안내 없음"; break; }
+      if (!f.todo.includes("[범위 상자 그리기]")) { R.stuck = "다시 그리기 안내 없음"; break; }
       R.redraw_clicks = (R.redraw_clicks || 0) + 1;
       await $("btnBox").click();
     } else {
