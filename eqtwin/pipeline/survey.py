@@ -31,6 +31,9 @@ def judge(runner, stem: str, stats: dict, ir=None) -> dict:
     ctx = {"stats": stats}
     if ir is not None:
         ctx["ir"] = ir       # LLM 그림 첨부용(규칙은 쓰지 않음)
+    key = f"S26|sheet:{stem}"
+    if key in runner.queue.answers:      # 사람이 판정·범위를 정했으면 규칙·LLM보다 먼저(R12: 사람이 그린 범위가 이김)
+        return {**runner.queue.answers[key], "by": "human", "confidence": 1.0, "queued": False}
     d = runner.run(SiteInput(site_id="S26", scope_id=f"sheet:{stem}", context=ctx))
     out, by, conf = None, None, None
     if d.accepted:
@@ -109,6 +112,10 @@ def survey(folder: Path, cfg: Optional[dict] = None, llm=None, answers: Optional
         else:
             f["selected"] = f.get("group") == proposed
             f["why"] = f"도번 묶음 {proposed}" if f["selected"] else f"다른 묶음({f.get('group') or '도번 없음'})"
+        if f.get("by") == "human" and f.get("verdict") == "needs_region" and f.get("regions"):
+            f["selected"] = True              # 사람이 범위를 그린 도면은 그 범위로 고른다(R12)
+            f["crops"] = [list(r) for r in f["regions"]]
+            f["why"] = "사람이 범위를 지정함"
         if f["selected"] and f.get("verdict") == "needs_region" and not f["crops"]:
             f["crops"] = [list(r) for r in (f.get("regions") or [])][:1]
     sv = {"version": SURVEY_VERSION, "folder": str(folder), "files": files, "groups": order,

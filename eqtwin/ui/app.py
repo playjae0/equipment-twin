@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -53,6 +53,27 @@ class UploadReq(BaseModel):
 class AnswerReq(BaseModel):
     key: str
     output: Dict[str, Any]
+
+
+class OkReq(BaseModel):
+    key: str
+    auto_rerun: bool = True            # 남은 항목이 없으면 바로 다시 실행
+
+
+class BoxReq(BaseModel):
+    key: str
+    box: List[float]                   # 도면 좌표 x0, y0, x1, y1
+    kind: Optional[str] = None         # S02 뷰 종류
+    label: Optional[str] = None
+    unit_key: Optional[str] = None     # S07: 없으면 새 유닛
+    view_id: Optional[str] = None      # S07: 없으면 상자 중심이 든 뷰
+    auto_rerun: bool = False
+
+
+class SurveyBoxReq(BaseModel):
+    path: str
+    file: str
+    box: List[float]
 
 
 class EditReq(BaseModel):
@@ -128,7 +149,9 @@ def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
         if fx == "auto":
             p = Path(req.path) / "labels.json"
             fx = str(p) if p.exists() else None
-        return wb.open(Path(req.path), RunOptions(llm=req.llm or None, fixture=fx or None, diag=req.diag),
+        fsites = str((cfg.get("ui") or {}).get("fixture_sites", "S08,S20"))
+        return wb.open(Path(req.path), RunOptions(llm=req.llm or None, fixture=fx or None, diag=req.diag,
+                                                  fixture_sites=fsites),
                        resume=req.resume, use_prep=req.use_prep)
 
     @app.post("/api/survey")
@@ -138,6 +161,14 @@ def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
     @app.post("/api/survey/answer")
     def survey_answer(req: PrepAnswerReq):
         return wb.survey_answer(Path(req.path), req.key, req.output)
+
+    @app.get("/api/survey/sheet")
+    def survey_sheet(path: str, file: str):
+        return wb.survey_sheet(Path(path), file)
+
+    @app.post("/api/survey/box")
+    def survey_box(req: SurveyBoxReq):
+        return wb.survey_box(Path(req.path), req.file, req.box)
 
     @app.post("/api/prep")
     def prep_save(req: PrepReq):
@@ -193,6 +224,14 @@ def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
     @app.post("/api/answer")
     def answer(req: AnswerReq):
         return wb.answer(req.key, req.output)
+
+    @app.post("/api/answer/ok")
+    def answer_ok(req: OkReq):
+        return wb.answer_ok(req.key, req.auto_rerun)
+
+    @app.post("/api/answer/box")
+    def answer_box(req: BoxReq):
+        return wb.box_answer(req.key, req.box, req.kind, req.label, req.unit_key, req.view_id, req.auto_rerun)
 
     @app.post("/api/unanswer")
     def unanswer(req: AnswerReq):
