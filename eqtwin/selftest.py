@@ -156,6 +156,22 @@ def _probe() -> Check:
     return ("OK" if ok else "FAIL"), "llm-probe 구조(mock)", f"사례 {len(cases)}건, 반출 검사 {'통과' if ok else '실패'}"
 
 
+def _agent(cfg: dict) -> Check:
+    """에이전트 통로를 대본 작업자(mock 단품 1건)로 돈다: 도구 호출·기록·3D·대조·보고. 사내 LLM 품질은 agent-bench로 잰다."""
+    from mock.agent_script import ScriptedAgent, make_sets
+
+    from .agent import run_agent
+    from .pipeline.session import dxf_files
+    with tempfile.TemporaryDirectory(prefix="eqtwin_agent_") as td:
+        sets = make_sets(Path(td) / "s", quick=True)
+        s = next(v for v in sets.values() if v["kind"] == "part")
+        out = Path(td) / "o"
+        res = run_agent(dxf_files(s["dir"]), cfg, ScriptedAgent(s["truth"]), out)
+        ok = res.end == "done" and (out / "model.glb").exists() and (out / "agent" / "trace.jsonl").exists()
+        score = res.verify.get("score") if res.verify else None
+    return ("OK" if ok else "FAIL"), "에이전트 통로(대본)", f"끝 {res.end}, 도구 {len(res.steps)}회, 대조 {score}"
+
+
 def run(config: str | None = None, e2e: bool = True, report: str | None = None,
         echo: Callable[[str], None] = print) -> int:
     checks: List[Check] = [("OK", "eqtwin", __version__), _python()]
@@ -188,6 +204,10 @@ def run(config: str | None = None, e2e: bool = True, report: str | None = None,
                 checks.append(_probe())
             except Exception as e:  # noqa: BLE001
                 checks.append(("FAIL", "llm-probe 구조(mock)", f"{type(e).__name__}: {e}"))
+            try:
+                checks.append(_agent(cfg))
+            except Exception as e:  # noqa: BLE001
+                checks.append(("FAIL", "에이전트 통로(대본)", f"{type(e).__name__}: {e}"))
     for st, name, msg in checks:
         echo(f"[{st}] {name}: {msg}")
     nf = sum(1 for c in checks if c[0] == "FAIL")
