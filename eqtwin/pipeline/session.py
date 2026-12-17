@@ -24,6 +24,7 @@ class RunOptions:
     fixture_sites: str = "S08,S20"
     diag: Optional[bool] = None          # None → 설정 diag.enabled
     max_iter: Optional[int] = None       # None → 설정 diag.max_iter
+    prep: Optional[str] = None           # 도면 고르기·범위 파일(prep.json). 없으면 폴더 DXF 전부, 범위 없이
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -41,6 +42,7 @@ class Session:
     answers: Dict[str, dict] = field(default_factory=dict)
     edits: List[dict] = field(default_factory=list)
     convert: Optional[dict] = None       # DWG 변환 결과(있을 때만, eqtwin.io.dwg.ConvertReport.to_dict)
+    prep: Optional[dict] = None          # 적용한 prep.json 내용(있을 때만)
 
 
 class NoDrawingsError(FileNotFoundError):
@@ -89,6 +91,17 @@ def run_bundle(src: Path, cfg: dict, opts: RunOptions, answers: Optional[Dict[st
             raise NoDrawingsError(f"DWG를 DXF로 바꾸지 못함 {codes}: {src}{hint}",
                                   sorted(codes, key=lambda c: -codes[c])[0])
         raise NoDrawingsError(f"DXF 없음: {src}", "NO_DRAWINGS")
+    prep, sources = None, list(files)
+    if opts.prep:
+        from .prep import PrepError, load_prep, sources_from_prep
+        try:
+            prep = load_prep(Path(opts.prep))
+            sources = sources_from_prep(dxf_dir, prep)
+        except PrepError as e:
+            raise NoDrawingsError(f"{e} — 작업대 '도면 고르기'에서 다시 저장하거나 --prep 없이 실행", "PREP_INVALID") from e
+        if not sources:
+            raise NoDrawingsError(f"prep에 고른 도면이 없음: {opts.prep}", "PREP_EMPTY")
+        files = sorted({s.path for s in sources})
     lab = load_json_file(Path(opts.fixture), None) if opts.fixture else None
     fixture = None
     if lab is not None and opts.fixture_sites:
@@ -104,14 +117,17 @@ def run_bundle(src: Path, cfg: dict, opts: RunOptions, answers: Optional[Dict[st
     pipe = Pipeline(runner, diag=bool(dcfg.get("enabled", False)) if opts.diag is None else bool(opts.diag),
                     max_iter=int(opts.max_iter or dcfg.get("max_iter", 5)))
     edits = list(edits or [])
-    res = pipe.run(files, edits=edits)
+    res = pipe.run(sources, edits=edits)
     return Session(Path(src), files, opts, pipe, res, resolver, answers, edits,
-                   conv.to_dict() if conv is not None else None)
+                   conv.to_dict() if conv is not None else None, prep)
 
 
-def full_summary(res: PipelineResult) -> dict:
-    """res.summary() + 유닛 0개일 때 막힌 단계(no_units). CLI·일괄·작업대가 같은 요약을 쓴다."""
+def full_summary(res: PipelineResult, prep: Optional[dict] = None) -> dict:
+    """res.summary() + 유닛 0개일 때 막힌 단계(no_units) + (있으면) 적용한 prep 요약. CLI·일괄·작업대가 같은 요약을 쓴다."""
     summ = res.summary()
+    if prep is not None:
+        summ["prep"] = {"sheets": len(prep["sheets"]), "cropped": sum(1 for x in prep["sheets"] if x.get("crop")),
+                        "group": prep.get("group")}
     if res.spec is not None and not res.spec.units:
         # 유닛 0개: 어느 단계에서 0이 됐는지 숫자로 남기고 3D(glb)는 만들지 않는다(빈 장면은 trimesh 예외)
         summ["no_units"] = unit_trace(res)
@@ -130,19 +146,23 @@ def write_outputs(ses: Session, out: Path) -> dict:
         (out / "llm").mkdir(exist_ok=True)
         (out / "llm" / "trace.json").write_text(json.dumps(ses.resolver.trace, ensure_ascii=False, indent=1),
                                                 encoding="utf-8")
-    summ = full_summary(res)
+    summ = full_summary(res, ses.prep)
     diag_p = out / "diag.json"
     if res.diag is not None:
         diag_p.write_text(json.dumps(res.diag, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
     elif diag_p.exists():
         diag_p.unlink()
-    (out / "report.json").write_text(json.dumps({"summary": summ, "verify": res.verify,
-                                                 "issues": [i.model_dump() for i in res.issues]},
-                                                ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "calls.jsonl").write_text(dump_calls(res.runner.log.calls), encoding="utf-8")
     (out / "human_queue.json").write_text(json.dumps(
         [{"key": k, "site": v.site_id, "scope": v.scope_id} for k, v in res.runner.queue.items.items()],
         ensure_ascii=False, indent=1), encoding="utf-8")
+    if ses.prep is not None:
+        from .prep import PREP_FILE, save_prep
+        if Path(ses.options.prep).resolve() != (out / PREP_FILE).resolve():
+            save_prep(out / PREP_FILE, ses.prep)
+    (out / "report.json").write_text(json.dumps({"summary": summ, "verify": res.verify,
+                                                 "issues": [i.model_dump() for i in res.issues]},
+                                                ensure_ascii=False, indent=1), encoding="utf-8")
     for name, data in ((ANSWERS_FILE, ses.answers), (EDITS_FILE, ses.edits)):
         p = out / name
         if data:

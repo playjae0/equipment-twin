@@ -23,6 +23,7 @@ from ..sites.base import Proposal
 from ..spec.edit import EDIT_FIELDS, edit_fields, unit_edit_ops
 
 CTX_PREVIEW_CHARS = 4000
+PREP_ANSWERS_FILE = "prep_answers.json"
 CIRCLE_SEGS = 48
 
 
@@ -72,10 +73,117 @@ class Workbench:
         self.work: Optional[Path] = None
         self.q: Dict[str, float] = {}
         self._sheet_cache: Dict[str, dict] = {}
+        self._thumb_ir: Dict[str, Any] = {}
+
+    # ---- 도면 고르기(흐름 ①②③) ------------------------------------------------------
+    def _work_of(self, src: Path) -> Path:
+        return self.work_root / Path(src).name
+
+    def _dxf_dir(self, src: Path) -> Path:
+        from ..io.dwg import prepare_drawings
+        src = Path(src)
+        scan = scan_input(src)
+        if scan["reason"]:
+            raise WorkbenchError(explain(scan))
+        dxf_dir, _ = prepare_drawings(src, self._work_of(src), self.cfg.get("dwg") or {})
+        return Path(dxf_dir)
+
+    def survey(self, src: Path, llm: Optional[str] = None) -> dict:
+        """폴더 도면 조사(CLI `prep`과 같은 함수). 저장된 prep.json이 있으면 그것을, 없으면 제안을 함께 돌려준다."""
+        from ..cli import _llm_resolver
+        from ..pipeline.prep import PREP_FILE, PrepError, load_prep
+        from ..pipeline.survey import survey, write_survey
+        src = Path(src)
+        with self.lock:
+            dxf_dir = self._dxf_dir(src)
+            work = self._work_of(src)
+            work.mkdir(parents=True, exist_ok=True)
+            try:
+                resolver = _llm_resolver(self.cfg, llm, work / "prep", None, None)
+            except Exception as e:  # noqa: BLE001
+                raise WorkbenchError(f"LLM 설정: {e}") from None
+            answers = load_json_file(work / PREP_ANSWERS_FILE, {})
+            sv = survey(dxf_dir, self.cfg, llm=resolver, answers=answers)
+            sv["src"] = str(src)
+            write_survey(sv, work)
+            saved = None
+            if (work / PREP_FILE).exists():
+                try:
+                    saved = load_prep(work / PREP_FILE)
+                except PrepError as e:
+                    sv["saved_prep_error"] = str(e)
+            sv["saved_prep"] = saved
+            sv["answers"] = answers
+            return sv
+
+    def survey_answer(self, src: Path, key: str, output: Optional[dict]) -> dict:
+        """처리 가능성(S26) 사람 판정 저장(None이면 지움) 후 다시 조사."""
+        from ..sites.registry import SiteRegistry
+        if not key.startswith("S26|sheet:"):
+            raise WorkbenchError(f"처리 가능성 항목이 아님: {key}")
+        work = self._work_of(src)
+        answers = load_json_file(work / PREP_ANSWERS_FILE, {})
+        if output is None:
+            answers.pop(key, None)
+        else:
+            try:
+                answers[key] = SiteRegistry.load().output_model("S26").model_validate(output).model_dump(mode="json")
+            except Exception as e:  # noqa: BLE001
+                raise WorkbenchError(f"판정 형식 오류: {e}") from None
+        work.mkdir(parents=True, exist_ok=True)
+        (work / PREP_ANSWERS_FILE).write_text(json.dumps(answers, ensure_ascii=False, indent=1), encoding="utf-8")
+        return self.survey(src)
+
+    def save_prep(self, src: Path, prep: dict) -> dict:
+        """사람이 확정한 고르기·범위 저장 → <작업 폴더>/prep.json (CLI --prep과 같은 파일)."""
+        from ..pipeline.prep import PREP_FILE, PrepError, check_prep, save_prep, sources_from_prep
+        src = Path(src)
+        try:
+            check_prep(prep)
+            sources_from_prep(self._dxf_dir(src), prep)
+        except PrepError as e:
+            raise WorkbenchError(str(e)) from None
+        if not prep["sheets"]:
+            raise WorkbenchError("고른 도면이 없음 — 3D로 만들 도면을 하나 이상 고르세요")
+        p = save_prep(self._work_of(src) / PREP_FILE, prep)
+        return {"saved": str(p), "sheets": len(prep["sheets"]),
+                "cropped": sum(1 for x in prep["sheets"] if x.get("crop"))}
+
+    def clear_prep(self, src: Path) -> dict:
+        from ..pipeline.prep import PREP_FILE
+        p = self._work_of(src) / PREP_FILE
+        if p.exists():
+            p.unlink()
+        return {"cleared": True}
+
+    def thumb(self, src: Path, file: str, box: Optional[List[float]] = None, px: Optional[int] = None) -> bytes:
+        """도면 고르기 미리보기 PNG(전체 또는 상자 부분)."""
+        import tempfile
+        from ..io.dxf_parser import parse_dxf
+        from ..io.render import render_ir
+        if Path(file).name != file:
+            raise WorkbenchError(f"파일 이름만: {file}")
+        p = self._dxf_dir(src) / file
+        if p.suffix.lower() == ".dwg":
+            p = p.with_suffix(".dxf")
+        if not p.exists():
+            raise WorkbenchError(f"도면 없음: {file}")
+        px = int(px or (self.cfg.get("prep") or {}).get("thumb_px", 360))
+        key = (str(p), p.stat().st_mtime)
+        if self._thumb_ir.get("key") != key:
+            self._thumb_ir = {"key": key, "ir": parse_dxf(p).ir}
+        with tempfile.TemporaryDirectory() as td:
+            out = render_ir(self._thumb_ir["ir"], Path(td) / "t.png", region=tuple(box) if box else None,
+                            px=max(120, min(px, 1600)), show_text=False)
+            return Path(out).read_bytes()
 
     # ---- 열기·실행 -----------------------------------------------------------------
-    def open(self, src: Path, opts: RunOptions, resume: bool = True) -> dict:
-        """설비 폴더를 연다. resume이면 작업 폴더에 남은 사람 답·수정을 이어서 쓴다."""
+    def open(self, src: Path, opts: RunOptions, resume: bool = True, use_prep: bool = True) -> dict:
+        """설비 폴더를 연다. resume이면 작업 폴더에 남은 사람 답·수정을 이어서 쓴다.
+
+        use_prep이고 작업 폴더에 prep.json(도면 고르기 저장)이 있으면 그 도면·범위만 쓴다(CLI --prep과 같음).
+        """
+        from ..pipeline.prep import PREP_FILE
         src = Path(src)
         scan = scan_input(src)
         if scan["reason"]:
@@ -83,6 +191,10 @@ class Workbench:
         work = self.work_root / src.name
         answers = load_json_file(work / ANSWERS_FILE, {}) if resume else {}
         edits = load_json_file(work / EDITS_FILE, []) if resume else []
+        if use_prep and opts.prep is None and (work / PREP_FILE).exists():
+            opts.prep = str(work / PREP_FILE)
+        elif not use_prep:
+            opts.prep = None
         return self._run(src, opts, answers, edits, work)
 
     def _run(self, src: Path, opts: RunOptions, answers: dict, edits: list, work: Path) -> dict:
@@ -120,7 +232,7 @@ class Workbench:
             return {"opened": False}
         s = self.ses
         return {"opened": True, "src": str(s.src), "work": str(self.work), "options": s.options.to_dict(),
-                "summary": full_summary(s.result), "answers": len(s.answers), "edits": len(s.edits),
+                "summary": full_summary(s.result, s.prep), "answers": len(s.answers), "edits": len(s.edits),
                 "edit_error": s.result.edit_error,
                 "files": sorted(p.name for p in self.work.iterdir() if p.is_file()) if self.work.exists() else []}
 

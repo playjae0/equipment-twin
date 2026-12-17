@@ -6,8 +6,8 @@
 
 | 항목 | 내용 |
 |---|---|
-| 진행 회차 | 밖 작업 R1~R9 완료(G3), 사내 S1 수정 R10. 다음은 R11 작업대 중심 흐름 (회차별 결과는 `STATUS.md`) |
-| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 25개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), 명세 → 3D(glb, 노드 계층·관절), 투영 대조(유닛별 IoU·mm 오차), 오류 주입 7종, 규칙 판단 19자리, 전체 통로(DXF 폴더 → 판단 자리 → 명세 → glb → 자기 대조, 미채택은 사람 확인 큐), 자리별 채점(단독·전체 통로), LLM 어댑터(OpenAI 형식·원시 HTTP·Mock·Replay, JSON 약속 규약·재요청, 프롬프트 19자리, 호출 기록·재생), 진단 루프(대조 → 원인 S22 → 수정안 S23 → 재대조, 개선 시 채택·아니면 되돌림, 반복 상한·이관 S24), 작업대 화면(도면 끌어다 놓기·파일 올리기, 도면·명세·3D 3분할, 유닛 동시 강조, 사람 확인 큐 답·다시 실행, 명세 편집·되돌리기, 관절 슬라이더, 결과 = CLI), DWG 변환 래퍼(accoreconsole·ODA·명령 틀), 일괄 실행(설비별 예외 격리·결과 코드·자리별 통계·정답 대조), 반출 요약(숫자·코드만, 누출 검사), 반입 zip(MANIFEST·lock 파일), CLI(`selftest`, `sites`, `schema`, `mock`, `parse`, `build`, `pipeline`, `llm`, `ui`, `dwg`, `batch`, `export-summary`), CI(시험 + 반입 zip 점검) |
+| 진행 회차 | 밖 작업 R1~R9 완료(G3), 사내 S1 수정 R10, 작업대 흐름 R11(도면 조사·범위). 다음 R12 화면 고르기·상자 지정 (회차별 결과는 `STATUS.md`) |
+| 동작하는 것 | 명세·도면 IR·판단 기록 데이터 계약, 판단 자리 26개 정의·적재·실행 정책, 설정, mock 도면 생성기(M1·M2, 난이도 D0·D1, 정답 명세·자리 레이블), DXF 파서(블록 전개, 치수·글자·표·풍선 추출, 손상 파일 복구), IR 렌더러(영역 자르기·강조), 명세 → 3D(glb, 노드 계층·관절), 투영 대조(유닛별 IoU·mm 오차), 오류 주입 7종, 규칙 판단 19자리, 전체 통로(DXF 폴더 → 판단 자리 → 명세 → glb → 자기 대조, 미채택은 사람 확인 큐), 자리별 채점(단독·전체 통로), LLM 어댑터(OpenAI 형식·원시 HTTP·Mock·Replay, JSON 약속 규약·재요청, 프롬프트 19자리, 호출 기록·재생), 진단 루프(대조 → 원인 S22 → 수정안 S23 → 재대조, 개선 시 채택·아니면 되돌림, 반복 상한·이관 S24), 작업대 화면(도면 끌어다 놓기·파일 올리기, 도면·명세·3D 3분할, 유닛 동시 강조, 사람 확인 큐 답·다시 실행, 명세 편집·되돌리기, 관절 슬라이더, 결과 = CLI), DWG 변환 래퍼(accoreconsole·ODA·명령 틀), 일괄 실행(설비별 예외 격리·결과 코드·자리별 통계·정답 대조), 반출 요약(숫자·코드만, 누출 검사), 반입 zip(MANIFEST·lock 파일), 도면 조사(섞인 폴더에서 같은 설비 도면 묶음 찾기, 도곽 찾기, 처리 가능성 S26 판정, 범위 자르기 → prep.json), CLI(`selftest`, `prep`, `sites`, `schema`, `mock`, `parse`, `build`, `pipeline`, `llm`, `ui`, `dwg`, `batch`, `export-summary`), CI(시험 + 반입 zip 점검) |
 | 사내에서 확인할 것 | 실제 AutoCAD 변환, 사내 LLM 응답 형식·정답률, 작업대 브라우저 표시(점검표 B), 실도면 규칙 정답률 (`docs/handoff/06_사내_안내서.md` 9장) |
 | 최종 형태 | `python tools/make_package.py`로 만든 zip을 회사 PC에 풀고 `pip install -r requirements-lock.txt` → `python run.py selftest` → `python run.py ui`로 `http://127.0.0.1:8000` 작업대, `python run.py batch <폴더> --export <폴더>`로 여러 설비 일괄 실행과 반출 요약 |
 
@@ -36,6 +36,10 @@ python run.py pipeline mock/out/m1_d0_s000 --out out/m1d --diag    # 자기 대�
 python run.py mock eval-diag --paths --report out/r7.json     # 진단 루프·주체별 통로 측정 (약 8분)
 python run.py ui                                               # 작업대 http://127.0.0.1:8000 (설비 폴더 목록 = mock/out, DWG·DXF를 끌어다 놓아도 됨)
 python run.py pipeline mock/out/m1_d0_s000 --out out/m1h --answers runs/ui/m1_d0_s000/human_answers.json --edits runs/ui/m1_d0_s000/edits.json   # 작업대 결과를 CLI로 재현
+python run.py mock gen-d2                                       # 섞인 도면 mock 40묶음 → mock/out_d2
+python run.py prep mock/out_d2/m1_d2_s000 --out out/prep         # 도면 조사 → survey.json, prep.json
+python run.py pipeline mock/out_d2/m1_d2_s000 --out out/m1p --prep out/prep/prep.json
+python run.py mock eval-prep --report out/r11.json             # 조사·범위 채점 (약 70초)
 python run.py mock eval-ui --captures out/cap --report out/r8.json   # 작업대 점검 (약 1.5분, node가 있으면 화면 조작 시험 포함)
 python run.py dwg <DWG 폴더> --out out/dxf                     # DWG → DXF 변환만 (사내: accoreconsole)
 python run.py batch mock/out --out out/batch --llm mock --fixture auto --export out/export   # 일괄 실행 + 반출 요약

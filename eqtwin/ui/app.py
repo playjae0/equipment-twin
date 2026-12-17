@@ -18,7 +18,7 @@ from .workbench import (Workbench, WorkbenchError, default_drawings_root, folder
 
 STATIC = Path(__file__).resolve().parent / "static"
 DOWNLOADABLE = {"spec.json", "model.glb", "model.joints.json", "report.json", "human_queue.json", "calls.jsonl",
-                "human_answers.json", "edits.json", "diag.json"}
+                "human_answers.json", "edits.json", "diag.json", "prep.json", "survey.json"}
 
 
 class OpenReq(BaseModel):
@@ -27,6 +27,23 @@ class OpenReq(BaseModel):
     fixture: Optional[str] = None      # "auto" = 폴더의 labels.json
     diag: Optional[bool] = None
     resume: bool = True
+    use_prep: bool = True              # 작업 폴더의 prep.json(도면 고르기)을 쓸지
+
+
+class SurveyReq(BaseModel):
+    path: str
+    llm: Optional[str] = None
+
+
+class PrepReq(BaseModel):
+    path: str
+    prep: Dict[str, Any]
+
+
+class PrepAnswerReq(BaseModel):
+    path: str
+    key: str
+    output: Optional[Dict[str, Any]] = None
 
 
 class UploadReq(BaseModel):
@@ -112,7 +129,34 @@ def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
             p = Path(req.path) / "labels.json"
             fx = str(p) if p.exists() else None
         return wb.open(Path(req.path), RunOptions(llm=req.llm or None, fixture=fx or None, diag=req.diag),
-                       resume=req.resume)
+                       resume=req.resume, use_prep=req.use_prep)
+
+    @app.post("/api/survey")
+    def survey(req: SurveyReq):
+        return wb.survey(Path(req.path), req.llm or None)
+
+    @app.post("/api/survey/answer")
+    def survey_answer(req: PrepAnswerReq):
+        return wb.survey_answer(Path(req.path), req.key, req.output)
+
+    @app.post("/api/prep")
+    def prep_save(req: PrepReq):
+        return wb.save_prep(Path(req.path), req.prep)
+
+    @app.post("/api/prep/clear")
+    def prep_clear(req: SurveyReq):
+        return wb.clear_prep(Path(req.path))
+
+    @app.get("/api/thumb.png")
+    def thumb(path: str, file: str, box: Optional[str] = None, px: Optional[int] = None):
+        b = None
+        if box:
+            try:
+                b = [float(v) for v in box.split(",")]
+                assert len(b) == 4
+            except (ValueError, AssertionError):
+                raise HTTPException(400, "box=x0,y0,x1,y1") from None
+        return Response(wb.thumb(Path(path), file, b, px), media_type="image/png")
 
     @app.post("/api/rerun")
     def rerun():

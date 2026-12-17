@@ -8,8 +8,8 @@ REG = SiteRegistry.load()
 
 
 def test_25_sites_loaded_with_contracts():
-    assert len(REG) == 25
-    assert [s.number for s in REG.all()] == list(range(1, 26))
+    assert len(REG) == 26
+    assert [s.number for s in REG.all()] == list(range(1, 27))
     assert len(REG) <= MAX_ACTIVE_SITES
     for s in REG.all():
         assert s.output in OUTPUT_MODELS

@@ -127,7 +127,25 @@ def _codes(summ: dict, ses, eq_out: Path) -> List[str]:
     return codes
 
 
-def run_one(src: Path, eq_out: Path, cfg: dict, opts: RunOptions, fixture_auto: bool) -> dict:
+def auto_prep(src: Path, eq_out: Path, cfg: dict, opts: RunOptions) -> dict:
+    """설비 폴더 조사 → 제안 prep.json(eq_out). 반환: 숫자만(고른 도면·범위·어려움·사람 확인)."""
+    from ..cli import _llm_resolver
+    from ..io.dwg import prepare_drawings
+    from ..pipeline.prep import PREP_FILE, save_prep
+    from ..pipeline.survey import survey, write_survey
+    eq_out.mkdir(parents=True, exist_ok=True)
+    dxf_dir, _ = prepare_drawings(src, eq_out, cfg.get("dwg") or {})
+    sv = survey(dxf_dir, cfg, llm=_llm_resolver(cfg, opts.llm, eq_out / "prep", None, None))
+    write_survey(sv, eq_out)
+    if sv["prep"]["sheets"]:
+        save_prep(eq_out / PREP_FILE, sv["prep"])
+    c = sv["counts"]
+    return {"files": c["files"], "selected": c["selected"], "needs_region": c["needs_region"], "hard": c["hard"],
+            "cropped": sum(1 for x in sv["prep"]["sheets"] if x.get("crop")), "queue": len(sv["queue"])}
+
+
+def run_one(src: Path, eq_out: Path, cfg: dict, opts: RunOptions, fixture_auto: bool,
+            prep_auto: bool = False) -> dict:
     t0 = time.time()
     item: dict = {"name": src.name, "codes": [], "seconds": 0.0, "summary": None, "sites": {}, "score": None,
                   "labeled": (src / LABELS).exists(), "error": None, "exception": None}
@@ -144,6 +162,17 @@ def run_one(src: Path, eq_out: Path, cfg: dict, opts: RunOptions, fixture_auto: 
         if (opts.llm or cfg["llm"].get("client")) == "mock":
             o = replace(o, fixture_sites="")       # mock LLM: 정답은 oracle로만, 자리를 직접 채우지 않음
     try:
+        if prep_auto:
+            from ..io.dwg import explain, scan_input
+            from ..pipeline.session import NoDrawingsError
+            sc = scan_input(src)
+            if sc["reason"]:
+                raise NoDrawingsError(explain(sc), sc["reason"])
+            item["prep"] = auto_prep(src, eq_out, cfg, o)
+            if not item["prep"]["selected"]:
+                raise NoDrawingsError(f"도면 조사: 3D로 만들 도면을 고르지 못함(어려움 {item['prep']['hard']}장)",
+                                      "PREP_EMPTY")
+            o = replace(o, prep=str(eq_out / "prep.json"))
         ses = run_bundle(src, cfg, o, out=eq_out)
         summ = write_outputs(ses, eq_out)
         item["summary"] = {k: summ.get(k) for k in ("units", "site_calls", "accepted", "provisional", "human_queue",
@@ -175,7 +204,7 @@ def run_one(src: Path, eq_out: Path, cfg: dict, opts: RunOptions, fixture_auto: 
 
 def run_batch(root: Path, out: Path, cfg: dict, opts: RunOptions, fixture_auto: bool = False,
               limit: Optional[int] = None, only: Optional[List[str]] = None, resume: bool = False,
-              log: Callable[[str], None] = print) -> dict:
+              log: Callable[[str], None] = print, prep_auto: bool = False) -> dict:
     root, out = Path(root), Path(out)
     out.mkdir(parents=True, exist_ok=True)
     eqs = find_equipment(root)
@@ -201,7 +230,7 @@ def run_batch(root: Path, out: Path, cfg: dict, opts: RunOptions, fixture_auto: 
             except Exception:  # noqa: BLE001
                 item = None
         if item is None:
-            item = run_one(src, eq_out, cfg, opts, fixture_auto)
+            item = run_one(src, eq_out, cfg, opts, fixture_auto, prep_auto)
             eq_out.mkdir(parents=True, exist_ok=True)
             prev.write_text(json.dumps(item, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
             reused = ""
@@ -212,7 +241,9 @@ def run_batch(root: Path, out: Path, cfg: dict, opts: RunOptions, fixture_auto: 
         s = item.get("summary") or {}
         log(f"[{i}/{len(eqs)}] {item['alias']} {src.name}: {' '.join(item['codes'])} "
             f"유닛 {s.get('units', 0)}, 사람 확인 {s.get('human_queue', 0)}, "
-            f"대조 {s.get('verify_ok', 0)}/{s.get('verify_sheets', 0)}, {item['seconds']} s{reused}")
+            f"대조 {s.get('verify_ok', 0)}/{s.get('verify_sheets', 0)}, {item['seconds']} s{reused}"
+            + (f" | 도면 조사: {item['prep']['selected']}/{item['prep']['files']}장 고름, 범위 {item['prep']['cropped']}, "
+               f"어려움 {item['prep']['hard']}" if item.get("prep") else ""))
         if not item.get("summary") and item.get("error") and "EXCEPTION" not in item["codes"]:
             log(f"    {item['error']}")
         elif "NO_UNITS" in item["codes"] and s.get("error"):
@@ -228,7 +259,7 @@ def run_batch(root: Path, out: Path, cfg: dict, opts: RunOptions, fixture_auto: 
         "run": {"llm_client": opts.llm or cfg["llm"].get("client", "none"),
                 "dwg_converter": (cfg.get("dwg") or {}).get("converter", "none"),
                 "diag": bool((cfg.get("diag") or {}).get("enabled", False)) if opts.diag is None else bool(opts.diag),
-                "fixture": bool(fixture_auto)},
+                "fixture": bool(fixture_auto), "prep_auto": bool(prep_auto)},
         "counts": {"equipment": len(items), "completed": sum(1 for it in items if it.get("summary") and not {"PIPELINE_ERROR", "NO_UNITS"} & set(it.get("codes", []))),
                    "by_code": counts},
         "items": items,

@@ -511,3 +511,45 @@ def _min_origin(units: List[dict]) -> Dict[str, tuple]:
             o = out.get(v)
             out[v] = (b[0], b[1]) if o is None else (min(o[0], b[0]), min(o[1], b[1]))
     return out
+
+
+# S26 처리 가능성 ------------------------------------------------------------------
+FEAS_MIN_GEOM = 30          # 도형이 이보다 적으면 형상이 없는 도면(메모·목록·표지)
+FEAS_OUTSIDE = 0.03         # 도곽 밖 도형·글자 비율이 이보다 크면 범위 지정 필요
+
+
+def s26_feasibility(site: SiteDef, inp: SiteInput) -> Optional[Proposal]:
+    """도면 숫자(stats: eqtwin.pipeline.prep.sheet_stats)로 auto / needs_region / hard 판정.
+
+    확실한 경우만 높은 신뢰도를 준다. 도곽을 못 찾은 도면은 0.6(→ LLM·사람 확인).
+    """
+    st = inp.context.get("stats")
+    if not isinstance(st, dict):
+        return None
+    geo, nf = int(st.get("geom_entities", 0)), int(st.get("n_frames", 0))
+    frames = [tuple(f["bbox"]) for f in st.get("frames", [])]
+    outside = float(st.get("outside_ratio", 0.0))
+    ev = [f"도형 {geo}, 글자 {st.get('texts', 0)}, 치수 {st.get('dimensions', 0)}, 도곽 {nf}, 도곽 밖 {outside:.1%}"]
+    if geo < FEAS_MIN_GEOM:
+        return Proposal(output={"verdict": "hard", "reasons": [
+            f"도형이 {geo}개뿐 — 형상을 그린 도면이 아님(메모·목록·표지로 보임)"], "regions": []},
+            confidence=0.9, evidence=ev)
+    big = [f for f in st.get("frames", []) if int(f.get("geom_entities", 0)) >= FEAS_MIN_GEOM]
+    if nf >= 2:
+        nos = [f.get("drawing_no") or "도번 없음" for f in st.get("frames", [])]
+        why = [f"도곽 {nf}개 — 한 장에 도면 여러 개({', '.join(nos)})"]
+        if outside > FEAS_OUTSIDE:
+            why.append(f"도곽 밖에도 도형·글자 {outside:.0%}(메모·개정 표·스케치 등)")
+        conf = 0.9 if len(big) >= 1 else 0.6
+        return Proposal(output={"verdict": "needs_region", "reasons": why, "regions": frames},
+                        confidence=conf, evidence=ev)
+    if nf == 1:
+        if outside > FEAS_OUTSIDE:
+            return Proposal(output={"verdict": "needs_region", "reasons": [
+                f"도곽 밖에 도형·글자 {outside:.0%} — 메모·개정 표·다른 그림이 섞임, 도곽 안만 쓰기를 권함"],
+                "regions": frames}, confidence=0.85, evidence=ev)
+        return Proposal(output={"verdict": "auto", "reasons": [
+            f"도곽 1개, 도곽 밖 {outside:.0%} — 그대로 처리"], "regions": []}, confidence=0.9, evidence=ev)
+    return Proposal(output={"verdict": "auto", "reasons": [
+        "도곽을 찾지 못함 — 도면 전체를 한 설비로 보고 처리(범위가 섞였으면 상자로 지정)"], "regions": []},
+        confidence=0.6, evidence=ev)

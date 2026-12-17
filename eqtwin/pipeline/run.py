@@ -143,14 +143,19 @@ class Pipeline:
         return ren
 
     # ---- 본 흐름 ----------------------------------------------------------------------
-    def run(self, paths: Sequence[Path], edits: Optional[Sequence[dict]] = None) -> PipelineResult:
+    def run(self, paths: Sequence, edits: Optional[Sequence[dict]] = None) -> PipelineResult:
         t0 = time.time()
+        from .prep import SheetSource, crop_ir
         sheets, skipped = [], []
-        for p in sorted(paths, key=lambda p: Path(p).stem):
+        srcs = [p if isinstance(p, SheetSource) else SheetSource(Path(p)) for p in paths]
+        for s in sorted(srcs, key=lambda s: s.stem):
             try:
-                sheets.append(C.SheetData(Path(p), parse_dxf(Path(p)).ir))
+                ir = parse_dxf(Path(s.path)).ir
+                if s.crop is not None:   # 설비 범위(prep.json crop): 상자 안 도형만 남긴다
+                    ir = crop_ir(ir, s.crop)
+                sheets.append(C.SheetData(Path(s.path).with_name(s.stem + Path(s.path).suffix), ir))
             except Exception as e:  # 읽지 못한 도면은 건너뛰고 기록한다
-                skipped.append(f"{Path(p).name}: {type(e).__name__}: {e}")
+                skipped.append(f"{Path(s.path).name}: {type(e).__name__}: {e}")
         b = C.Bundle(sheets)
         res = PipelineResult(bundle=b, board=C.Board(), runner=self.runner, skipped=skipped)
         for i, msg in enumerate(skipped):
@@ -408,6 +413,8 @@ def default_runner(fixture_labels: Optional[Dict] = None, log_path: Optional[Pat
         resolvers["fixture"] = FixtureResolver(fixture_labels)
     for s in default_rules():
         overrides.setdefault(s, ["rule"] + (["llm"] if llm is not None and rule_fallback else []) + ["human"])
+    if llm is not None:
+        overrides["S26"] = ["rule", "llm", "human"]   # 처리 가능성: 규칙이 확신 못 하면 LLM이 그림을 보고 판정
     return SiteRunner(reg, resolvers, log=CallLog(log_path), overrides=overrides)
 
 

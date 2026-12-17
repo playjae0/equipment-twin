@@ -37,6 +37,13 @@ class S02Out(BaseModel):
     views: List[ViewItem]
 
 
+class S26Out(BaseModel):
+    """처리 가능성(작업대 흐름 ②). regions = 남길 범위 후보(보통 도곽 상자), needs_region일 때 쓴다."""
+    verdict: Literal["auto", "needs_region", "hard"]
+    reasons: List[str] = Field(default_factory=list)
+    regions: List[BBox2] = Field(default_factory=list)
+
+
 class CorrPair(BaseModel):
     view_a: str
     group_a: str

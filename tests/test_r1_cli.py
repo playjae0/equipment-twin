@@ -10,7 +10,7 @@ def test_selftest_ok():
 def test_schema_export(tmp_path):
     assert main(["schema", "--out", str(tmp_path)]) == 0
     files = list(tmp_path.glob("*.schema.json"))
-    assert len(files) == 28
+    assert len(files) == 29  # R11 S26Out 추가
     spec = json.loads((tmp_path / "EquipmentSpec.schema.json").read_text(encoding="utf-8"))
     assert "units" in spec["properties"]
 
