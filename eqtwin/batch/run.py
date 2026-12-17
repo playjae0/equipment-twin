@@ -18,7 +18,7 @@ from typing import Callable, Dict, List, Optional
 
 from .. import __version__
 from ..pipeline.session import RunOptions, run_bundle, write_outputs
-from .codes import LLM_OUTCOME, exception_code
+from .codes import EQUIPMENT_CODES, LLM_OUTCOME, exception_code
 
 BATCH_FILE = "batch.json"
 ITEM_FILE = "batch_item.json"
@@ -105,9 +105,11 @@ def _codes(summ: dict, ses, eq_out: Path) -> List[str]:
         codes += sorted(conv.get("codes", {}))
     if summ.get("skipped_sheets"):
         codes.append("DXF_SKIPPED")
-    if ses.result.spec is None or summ.get("error") and not str(summ["error"]).startswith("glb:"):
+    if summ.get("no_units"):
+        codes.append("NO_UNITS")
+    elif ses.result.spec is None or summ.get("error") and not str(summ["error"]).startswith("glb:"):
         codes.append("PIPELINE_ERROR")
-    if ses.result.spec is not None and not (eq_out / "model.glb").exists():
+    if ses.result.spec is not None and not summ.get("no_units") and not (eq_out / "model.glb").exists():
         codes.append("GLB_FAIL")
     if summ.get("validation_errors"):
         codes.append("SPEC_INVALID")
@@ -120,7 +122,7 @@ def _codes(summ: dict, ses, eq_out: Path) -> List[str]:
     if summ.get("human_queue"):
         codes.append("HUMAN_PENDING")
     if ses.result.spec is not None and not any(c in codes for c in ("PIPELINE_ERROR", "SPEC_INVALID", "VERIFY_FAIL",
-                                                                    "GLB_FAIL")):
+                                                                    "GLB_FAIL", "NO_UNITS")):
         codes.insert(0, "OK")
     return codes
 
@@ -146,7 +148,7 @@ def run_one(src: Path, eq_out: Path, cfg: dict, opts: RunOptions, fixture_auto: 
         summ = write_outputs(ses, eq_out)
         item["summary"] = {k: summ.get(k) for k in ("units", "site_calls", "accepted", "provisional", "human_queue",
                                                      "open_issues", "verify_ok", "verify_sheets", "min_view_iou",
-                                                     "diag", "validation_errors", "skipped_sheets", "error")}
+                                                     "diag", "validation_errors", "skipped_sheets", "error", "no_units")}
         item["summary"]["sheets"] = len(summ.get("sheets") or [])
         item["codes"] = _codes(summ, ses, eq_out)
         item["sites"] = site_stats(ses.result, getattr(ses.resolver, "trace", None))
@@ -156,8 +158,10 @@ def run_one(src: Path, eq_out: Path, cfg: dict, opts: RunOptions, fixture_auto: 
             item["convert"] = {"converter": ses.convert.get("converter"), "codes": ses.convert.get("codes")}
     except FileNotFoundError as e:
         msg = str(e)
-        dwg = [c for c in ("DWG_TOOL_MISSING", "DWG_TIMEOUT", "DWG_FAILED", "DWG_NO_OUTPUT") if c in msg]
-        item["codes"] = dwg or ["NO_DRAWINGS"]
+        code = getattr(e, "code", "NO_DRAWINGS")
+        if code == "NOT_DRAWING_FILE":
+            code = "NO_DRAWINGS"
+        item["codes"] = [code if code in EQUIPMENT_CODES else "NO_DRAWINGS"]
         item["error"] = msg
     except Exception as e:  # noqa: BLE001 - 설비 1대의 실패가 일괄 실행을 멈추지 않게
         item["codes"] = ["EXCEPTION"]
@@ -175,6 +179,9 @@ def run_batch(root: Path, out: Path, cfg: dict, opts: RunOptions, fixture_auto: 
     root, out = Path(root), Path(out)
     out.mkdir(parents=True, exist_ok=True)
     eqs = find_equipment(root)
+    # 결과 폴더(--out)가 기준 폴더 안에 있으면 설비로 세지 않는다
+    outr = out.resolve()
+    eqs = [p for p in eqs if p.resolve() != outr and outr not in p.resolve().parents]
     if only:
         eqs = [p for p in eqs if p.name in set(only)]
     if limit:
@@ -206,6 +213,10 @@ def run_batch(root: Path, out: Path, cfg: dict, opts: RunOptions, fixture_auto: 
         log(f"[{i}/{len(eqs)}] {item['alias']} {src.name}: {' '.join(item['codes'])} "
             f"유닛 {s.get('units', 0)}, 사람 확인 {s.get('human_queue', 0)}, "
             f"대조 {s.get('verify_ok', 0)}/{s.get('verify_sheets', 0)}, {item['seconds']} s{reused}")
+        if not item.get("summary") and item.get("error") and "EXCEPTION" not in item["codes"]:
+            log(f"    {item['error']}")
+        elif "NO_UNITS" in item["codes"] and s.get("error"):
+            log(f"    {s['error']}")
     counts: Dict[str, int] = {}
     for it in items:
         for c in it["codes"]:
@@ -218,7 +229,7 @@ def run_batch(root: Path, out: Path, cfg: dict, opts: RunOptions, fixture_auto: 
                 "dwg_converter": (cfg.get("dwg") or {}).get("converter", "none"),
                 "diag": bool((cfg.get("diag") or {}).get("enabled", False)) if opts.diag is None else bool(opts.diag),
                 "fixture": bool(fixture_auto)},
-        "counts": {"equipment": len(items), "completed": sum(1 for it in items if it.get("summary") and "PIPELINE_ERROR" not in it.get("codes", [])),
+        "counts": {"equipment": len(items), "completed": sum(1 for it in items if it.get("summary") and not {"PIPELINE_ERROR", "NO_UNITS"} & set(it.get("codes", []))),
                    "by_code": counts},
         "items": items,
     }

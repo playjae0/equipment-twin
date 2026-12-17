@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from .run import Pipeline, PipelineResult, default_runner
+from .run import Pipeline, PipelineResult, default_runner, no_units_message, unit_trace
 
 ANSWERS_FILE = "human_answers.json"
 EDITS_FILE = "edits.json"
@@ -43,6 +43,14 @@ class Session:
     convert: Optional[dict] = None       # DWG 변환 결과(있을 때만, eqtwin.io.dwg.ConvertReport.to_dict)
 
 
+class NoDrawingsError(FileNotFoundError):
+    """읽을 도면이 없음. code = PATH_MISSING | NOT_DRAWING_FILE | NO_DRAWINGS | DRAWINGS_IN_SUBFOLDERS | DWG_*"""
+
+    def __init__(self, msg: str, code: str):
+        super().__init__(msg)
+        self.code = code
+
+
 def dxf_files(src: Path) -> List[Path]:
     src = Path(src)
     if src.is_dir():
@@ -66,14 +74,21 @@ def run_bundle(src: Path, cfg: dict, opts: RunOptions, answers: Optional[Dict[st
     import tempfile
     logging.getLogger("ezdxf").setLevel(logging.ERROR)
     from ..cli import _llm_resolver
-    from ..io.dwg import prepare_drawings
+    from ..io.dwg import explain, prepare_drawings, scan_input
+    scan = scan_input(Path(src))
+    if scan["reason"]:
+        raise NoDrawingsError(explain(scan), scan["reason"])
     work = Path(out) if out is not None else Path(tempfile.mkdtemp(prefix="eqtwin_dxf_"))
     dxf_dir, conv = prepare_drawings(Path(src), work, cfg.get("dwg") or {})
     files = dxf_files(dxf_dir)
     if not files:
         if conv is not None:
-            raise FileNotFoundError(f"DXF 없음 (DWG 변환 {conv.codes()}): {src}")
-        raise FileNotFoundError(f"DXF 없음: {src}")
+            codes = conv.codes()
+            hint = " — dwg.converter·도구 경로 설정 확인(python run.py selftest)" if "DWG_TOOL_MISSING" in codes else \
+                f" — 변환 기록 {work / 'dxf' / 'convert.json'}"
+            raise NoDrawingsError(f"DWG를 DXF로 바꾸지 못함 {codes}: {src}{hint}",
+                                  sorted(codes, key=lambda c: -codes[c])[0])
+        raise NoDrawingsError(f"DXF 없음: {src}", "NO_DRAWINGS")
     lab = load_json_file(Path(opts.fixture), None) if opts.fixture else None
     fixture = None
     if lab is not None and opts.fixture_sites:
@@ -94,6 +109,16 @@ def run_bundle(src: Path, cfg: dict, opts: RunOptions, answers: Optional[Dict[st
                    conv.to_dict() if conv is not None else None)
 
 
+def full_summary(res: PipelineResult) -> dict:
+    """res.summary() + 유닛 0개일 때 막힌 단계(no_units). CLI·일괄·작업대가 같은 요약을 쓴다."""
+    summ = res.summary()
+    if res.spec is not None and not res.spec.units:
+        # 유닛 0개: 어느 단계에서 0이 됐는지 숫자로 남기고 3D(glb)는 만들지 않는다(빈 장면은 trimesh 예외)
+        summ["no_units"] = unit_trace(res)
+        summ["error"] = summ["error"] or no_units_message(summ["no_units"])
+    return summ
+
+
 def write_outputs(ses: Session, out: Path) -> dict:
     """CLI `pipeline`과 같은 파일을 쓴다. 사람 답·수정이 있으면 human_answers.json·edits.json도."""
     from ..geom.build import Assembly
@@ -105,7 +130,7 @@ def write_outputs(ses: Session, out: Path) -> dict:
         (out / "llm").mkdir(exist_ok=True)
         (out / "llm" / "trace.json").write_text(json.dumps(ses.resolver.trace, ensure_ascii=False, indent=1),
                                                 encoding="utf-8")
-    summ = res.summary()
+    summ = full_summary(res)
     diag_p = out / "diag.json"
     if res.diag is not None:
         diag_p.write_text(json.dumps(res.diag, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
@@ -126,10 +151,15 @@ def write_outputs(ses: Session, out: Path) -> dict:
             p.unlink()
     if res.spec is not None:
         (out / "spec.json").write_text(res.spec.model_dump_json(indent=1), encoding="utf-8")
-        try:
-            Assembly(res.spec, None).export_glb(out / "model.glb")
-        except Exception as e:  # noqa: BLE001
-            summ["error"] = summ["error"] or f"glb: {type(e).__name__}: {e}"
+        if summ.get("no_units"):
+            for stale in (out / "model.glb", out / "model.joints.json"):
+                if stale.exists():
+                    stale.unlink()
+        else:
+            try:
+                Assembly(res.spec, None).export_glb(out / "model.glb")
+            except Exception as e:  # noqa: BLE001
+                summ["error"] = summ["error"] or f"glb: {type(e).__name__}: {e}"
     return summ
 
 

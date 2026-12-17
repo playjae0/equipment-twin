@@ -409,3 +409,46 @@ def default_runner(fixture_labels: Optional[Dict] = None, log_path: Optional[Pat
     for s in default_rules():
         overrides.setdefault(s, ["rule"] + (["llm"] if llm is not None and rule_fallback else []) + ["human"])
     return SiteRunner(reg, resolvers, log=CallLog(log_path), overrides=overrides)
+
+
+def unit_trace(res: PipelineResult) -> dict:
+    """유닛이 어느 단계에서 0이 됐는지 보는 숫자: 도면별 엔티티 수, 도면 종류(S01), 뷰 수(S02),
+    유닛 영역 수(S07, 미정이면 None), 사람 확인 대기 자리. 도면 글자·좌표는 넣지 않는다."""
+    bd = res.board
+    sheets = []
+    for sd in res.bundle.sheets:
+        sc = sd.scope
+        s01, s02, s07 = bd.get("S01", sc), bd.get("S02", sc), bd.get("S07", sc)
+        sheets.append({
+            "entities": len(sd.ir.entities),
+            "sheet_type": (s01 or {}).get("sheet_type"),
+            "views": len(s02["views"]) if s02 else None,
+            "units": len(s07["units"]) if s07 else None,
+            "queued": sorted({v.site_id for v in res.runner.queue.items.values() if v.scope_id == sc}),
+        })
+    unnamed = sum(1 for i in res.site_issues if i.site == "S10" and "이름을 정하지 못함" in i.message)
+    if not sheets or sum(s["entities"] for s in sheets) == 0:
+        stage = "파싱: 읽은 도형 0개(모델 공간이 비었거나 외부 참조·도면 영역(배치)에만 그려짐)"
+    elif all(s["sheet_type"] == "excluded" for s in sheets):
+        stage = "도면 종류(S01): 모든 도면이 제외(excluded)로 판정"
+    elif all(not s["views"] for s in sheets):
+        stage = "뷰 나누기(S02): 뷰를 찾지 못함"
+    elif all(s["units"] is None for s in sheets):
+        stage = "유닛 영역(S07): 결과 미정(사람 확인 대기)"
+    elif all(not s["units"] for s in sheets):
+        stage = "유닛 영역(S07): 유닛 0개로 판정(풍선·부품표·반복 근거 없음)"
+    elif unnamed:
+        stage = (f"유닛 이름(S10): 유닛 영역 {sum(s['units'] or 0 for s in sheets)}개를 찾았으나 {unnamed}개가 "
+                 f"풍선·부품표·반복 근거가 없어 이름을 못 정해 명세에서 빠짐")
+    else:
+        stage = "명세 작성: 유닛 영역은 있으나 명세로 넘어오지 못함(report.json issues 확인)"
+    return {"sheets": sheets, "human_queue": len(res.runner.queue.items), "unnamed": unnamed, "stage": stage}
+
+
+def no_units_message(trace: dict) -> str:
+    ss = trace["sheets"]
+    def j(key):
+        return "/".join("미정" if s[key] is None else str(s[key]) for s in ss)
+    return (f"유닛 0개 — 3D(glb) 생략 [NO_UNITS]. 막힌 단계: {trace['stage']}. "
+            f"도면 {len(ss)}장: 도형 {j('entities')}, 종류 {j('sheet_type')}, 뷰 {j('views')}, "
+            f"S07 유닛 {j('units')}, 사람 확인 {trace['human_queue']}건")

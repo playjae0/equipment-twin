@@ -40,14 +40,158 @@ async function guard(label, fn) {
   try { await fn(); status(label + " 완료"); } catch (e) { status(label + " 실패: " + e.message, true); }
 }
 
+// 유닛 0개(NO_UNITS)면 3D가 없으므로 막힌 단계와 다음 할 일을 오류 줄로 보인다
+function noUnitsMsg() {
+  const s = (S.state && S.state.summary) || {};
+  if (!s.no_units) return null;
+  return `${s.error} → [사람 확인 큐] 탭에서 답하고 [다시 실행]`;
+}
+
 // ---- 폴더·실행 -------------------------------------------------------------------------
 async function loadFolders() {
   const d = await api("GET", "/api/folders");
   const sel = $("folderSel");
   sel.innerHTML = "";
-  sel.appendChild(el("option", { value: "" }, `폴더 목록 (${d.root})`));
-  for (const f of d.folders) sel.appendChild(el("option", { value: f.path }, `${f.name} · DXF ${f.dxf}${f.dwg ? ` · DWG ${f.dwg}` : ""}${f.labels ? " · 정답" : ""}`));
+  sel.appendChild(el("option", { value: "" }, `폴더 목록 (${d.folders.length}개, 기준 ${d.root})`));
+  for (const f of d.folders) {
+    const tag = f.source === "upload" ? "올림: " : "";
+    sel.appendChild(el("option", { value: f.path }, `${tag}${f.name} · DXF ${f.dxf}${f.dwg ? ` · DWG ${f.dwg}` : ""}${f.labels ? " · 정답" : ""}`));
+  }
   sel.onchange = () => { if (sel.value) $("folderPath").value = sel.value; };
+  S.folderNote = d.note || "";
+  return d;
+}
+
+// ---- 끌어다 놓기·파일 올리기 -----------------------------------------------------------
+// 설비 1대 = 도면이 바로 든 폴더 1개. 파일만 놓으면 그 파일들이 설비 1대, 폴더를 놓으면 도면이 든 폴더마다 1대.
+const DRAW_EXT = /\.(dwg|dxf)$/i;
+
+function groupFiles(items) {
+  // items: [{file, rel}] rel = "폴더/하위/파일.dwg" 또는 "파일.dwg"
+  const map = new Map(), skipped = [];
+  for (const it of items) {
+    const name = it.file.name;
+    if (!DRAW_EXT.test(name)) { skipped.push(it.rel || name); continue; }
+    const parts = String(it.rel || name).split("/").filter(Boolean);
+    const dir = parts.slice(0, -1).join("/");
+    if (!map.has(dir)) map.set(dir, []);
+    map.get(dir).push(it.file);
+  }
+  const groups = [];
+  for (const [dir, files] of map) {
+    const stem = files[0].name.replace(/\.[^.]+$/, "");
+    groups.push({ name: dir ? dir.split("/").pop() : stem, dir, files });
+  }
+  groups.sort((a, b) => a.dir.localeCompare(b.dir));
+  return { groups, skipped };
+}
+
+function readEntry(entry, prefix, out) {
+  // FileSystemEntry(끌어다 놓은 폴더) → [{file, rel}]. readEntries는 한 번에 일부만 주므로 빈 배열까지 반복.
+  if (entry.isFile) {
+    return new Promise((res, rej) => entry.file((f) => { out.push({ file: f, rel: prefix + entry.name }); res(); }, rej));
+  }
+  if (!entry.isDirectory) return Promise.resolve();
+  const reader = entry.createReader();
+  const next = () => new Promise((res, rej) => reader.readEntries(res, rej));
+  return (async () => {
+    for (;;) {
+      const batch = await next();
+      if (!batch.length) break;
+      for (const e of batch) await readEntry(e, prefix + entry.name + "/", out);
+    }
+  })();
+}
+
+function takeDrop(dt) {
+  // drop 이벤트 안에서 바로(동기) 꺼내야 한다. 이벤트가 끝나면 DataTransfer가 비워진다.
+  const entries = [], loose = [];
+  const items = dt && dt.items ? Array.from(dt.items) : [];
+  for (const it of items) {
+    if (it.kind && it.kind !== "file") continue;
+    const en = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
+    if (en) entries.push(en); else { const f = it.getAsFile && it.getAsFile(); if (f) loose.push(f); }
+  }
+  if (!items.length && dt && dt.files) for (const f of Array.from(dt.files)) loose.push(f);
+  return { entries, loose };
+}
+
+async function collectDrop(taken) {
+  const out = taken.loose.map((f) => ({ file: f, rel: f.webkitRelativePath || f.name }));
+  for (const en of taken.entries) await readEntry(en, "", out);
+  return out;
+}
+
+async function uploadOne(folder, file) {
+  const r = await fetch(`/api/upload/file?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(file.name)}`,
+    { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+  let data = null;
+  try { data = await r.json(); } catch (e) { data = null; }
+  if (!r.ok) throw new Error((data && (data.error || data.detail)) || `${r.status} ${r.statusText}`);
+  return data;
+}
+
+async function uploadGroups(items) {
+  const { groups, skipped } = groupFiles(items);
+  S.lastUpload = { groups: groups.length, files: 0, skipped: skipped.length, paths: [] };
+  if (!groups.length) {
+    status(`올릴 도면이 없습니다: .dwg·.dxf 파일이 아님${skipped.length ? ` (${skipped.slice(0, 3).join(", ")}${skipped.length > 3 ? " 외" : ""})` : ""}`, true);
+    return S.lastUpload;
+  }
+  try {
+    for (const g of groups) {
+      const made = await api("POST", "/api/upload/new", { name: g.name });
+      let i = 0;
+      for (const f of g.files) {
+        i += 1;
+        status(`올리는 중: ${made.folder} ${i}/${g.files.length} ${f.name}`);
+        await uploadOne(made.folder, f);
+        S.lastUpload.files += 1;
+      }
+      S.lastUpload.paths.push(made.path);
+    }
+  } catch (e) {
+    status("올리기 실패: " + e.message, true);
+    return S.lastUpload;
+  }
+  await loadFolders();
+  const first = S.lastUpload.paths[0];
+  $("folderPath").value = first;
+  $("folderSel").value = first;
+  await openFolder();
+  if ($("status").className !== "err") {
+    const rest = groups.length > 1 ? ` · 나머지 ${groups.length - 1}대는 폴더 목록에 있음` : "";
+    const sk = skipped.length ? ` · 도면이 아닌 파일 ${skipped.length}개 제외` : "";
+    status(`올리기 ${S.lastUpload.files}개 → ${groups[0].name} 열기·실행 완료${rest}${sk}`);
+  }
+  return S.lastUpload;
+}
+
+async function handleDrop(dt) {
+  const taken = takeDrop(dt);
+  const items = await collectDrop(taken);
+  return uploadGroups(items);
+}
+
+function onPicked(input) {
+  const files = Array.from(input.files || []);
+  input.value = "";
+  return uploadGroups(files.map((f) => ({ file: f, rel: f.webkitRelativePath || f.name })));
+}
+
+function bindDrop() {
+  if (typeof window === "undefined" || !window.addEventListener) return;
+  const ov = $("dropOverlay");
+  let depth = 0;
+  const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+  window.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth += 1; ov.classList.remove("hidden"); });
+  window.addEventListener("dragleave", (e) => { if (!hasFiles(e)) return; depth -= 1; if (depth <= 0) { depth = 0; ov.classList.add("hidden"); } });
+  window.addEventListener("dragover", (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+  window.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; ov.classList.add("hidden");
+    handleDrop(e.dataTransfer).catch((err) => status("올리기 실패: " + err.message, true));
+  });
 }
 
 async function openFolder() {
@@ -60,6 +204,8 @@ async function openFolder() {
     });
     S.sheetData = {}; S.unit = null; S.qkey = null; S.q = {};
     await refreshAll(true);
+    const nu = noUnitsMsg();
+    if (nu) throw new Error(nu);
   });
 }
 
@@ -68,6 +214,8 @@ async function rerun() {
     S.state = await api("POST", "/api/rerun");
     S.sheetData = {}; S.q = {};
     await refreshAll(false);
+    const nu = noUnitsMsg();
+    if (nu) throw new Error(nu);
   });
 }
 
@@ -90,6 +238,7 @@ function renderSummary() {
   ];
   if (s.diag) parts.push(`진단 ${s.diag.status} (${s.diag.iterations}회)`);
   if (st.edit_error) parts.push(`수정 적용 실패: ${st.edit_error}`);
+  if (s.no_units) parts.push("3D 없음(유닛 0개)");
   $("summary").textContent = parts.join("  |  ");
   const files = $("files");
   files.innerHTML = "";
@@ -474,6 +623,11 @@ async function init() {
   $("btnUnanswer").onclick = clearAnswer;
   $("btnFit").onclick = () => { if (S.vbHome) setViewBox(S.vbHome.slice()); };
   $("btnHome").onclick = () => homePose().catch((e) => status(e.message, true));
+  $("btnPickFiles").onclick = () => $("fileInput").click();
+  $("btnPickDir").onclick = () => $("dirInput").click();
+  $("fileInput").onchange = () => onPicked($("fileInput"));
+  $("dirInput").onchange = () => onPicked($("dirInput"));
+  bindDrop();
   bindSvg();
   try {
     S.viewer = new Viewer($("gl"));
@@ -486,9 +640,10 @@ async function init() {
       $("folderPath").value = S.state.src;
       await refreshAll(true);
       status("준비됨");
-    } else status("설비 폴더를 고르세요");
+    } else status(S.folderNote ? `${S.folderNote} — 도면을 끌어다 놓아도 됩니다` : "도면을 끌어다 놓거나 설비 폴더를 고르세요");
   } catch (e) { status("초기화 실패: " + e.message, true); }
 }
 
 if (typeof window !== "undefined" && !window.__EQTWIN_TEST__) window.addEventListener("DOMContentLoaded", init);
-if (typeof module !== "undefined") module.exports = { S, init, selectUnit, openFolder, rerun, applyEdit, undoEdit, saveAnswer, clearAnswer, homePose, switchTab, highlight, pickSheet };
+if (typeof module !== "undefined") module.exports = {
+    noUnitsMsg, S, init, groupFiles, takeDrop, collectDrop, handleDrop, uploadGroups, onPicked, selectUnit, openFolder, rerun, applyEdit, undoEdit, saveAnswer, clearAnswer, homePose, switchTab, highlight, pickSheet };

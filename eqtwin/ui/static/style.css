@@ -46,3 +46,7 @@ pre { max-height: 200px; overflow: auto; background: #f6f7f9; font-size: 11px; m
 #joints input[type=range] { flex: 1; }
 footer#status { padding: 3px 8px; background: #2d3e50; color: #fff; font-size: 12px; min-height: 1.6em; }
 footer#status.err { background: #8a1f1f; }
+#dropOverlay { position: fixed; inset: 0; z-index: 50; background: rgba(45, 62, 80, 0.82); color: #fff;
+  display: flex; align-items: center; justify-content: center; text-align: center; font-size: 20px;
+  border: 4px dashed #cfe3ff; pointer-events: none; }
+#dropOverlay .small { color: #dde6f0; font-size: 13px; }

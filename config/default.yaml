@@ -55,3 +55,5 @@ ui:
   port: 8000
   drawings_root: ""            # 작업대 폴더 목록의 기준 폴더(설비 1대 = DXF 폴더 1개). 비우면 mock/out
   work_dir: ""                 # 작업대 산출물 폴더. 비우면 run_dir/ui
+  upload_dir: ""               # 작업대에 끌어다 놓은 도면을 두는 폴더(설비마다 하위 폴더). 비우면 run_dir/uploads
+  upload_max_mb: 300           # 끌어다 놓기 파일 1개 최대 크기

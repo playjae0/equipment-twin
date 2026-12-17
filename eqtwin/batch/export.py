@@ -120,12 +120,12 @@ def build_summary(batch: dict) -> dict:
                 w["missing"] += int(sc.get("missing") or 0)
                 w["equipment"].append(alias)
     for r in sites.values():
-        r["conf_mean"] = round(r.pop("_cs") / r["_cn"], 4) if r["_cn"] else None
-        r.pop("_cn")
+        cs, cn = r.pop("_cs"), r.pop("_cn")      # 신뢰도 없는 자리(사람 큐뿐)도 임시 키를 반드시 지운다
+        r["conf_mean"] = round(cs / cn, 4) if cn else None
         if "score" in r:
             g = r["score"]
             g["mean"] = round(g.pop("_sum") / g["n"], 4) if g["n"] else None
-    out["counts"] = {"equipment": len(items), "completed": sum(1 for it in items if it.get("summary") and "PIPELINE_ERROR" not in it.get("codes", [])),
+    out["counts"] = {"equipment": len(items), "completed": sum(1 for it in items if it.get("summary") and not {"PIPELINE_ERROR", "NO_UNITS"} & set(it.get("codes", []))),
                      "labeled": sum(1 for it in items if it.get("labeled")), "by_code": dict(sorted(by_code.items()))}
     out["equipment"] = eq_rows
     out["sites"] = dict(sorted(sites.items()))
