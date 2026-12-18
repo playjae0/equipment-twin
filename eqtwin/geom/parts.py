@@ -9,8 +9,9 @@
 
 prism  {axis, length, outer, holes}: 단면을 axis 방향으로 length만큼 돌출. 구멍은 관통.
        단면 좌표 (a, b) = axis가 시선인 뷰의 좌표(Z→top (x,y), Y→front (x,z), X→side_right (y,z)).
-lathe  {axis, length, profile}: profile [[t, r], ...] (t = 축 방향 0..length, r = 반지름)을 축 둘레로 회전.
-       축은 단면 좌표 (R, R)을 지난다(R = 최대 반지름). 계단은 같은 t를 두 번 쓴다.
+lathe  {axis, length, profile, inner?}: profile [[t, r], ...] (t = 축 방향 0..length, r = 반지름 ≥ 0)을 축 둘레로 회전.
+       축은 단면 좌표 (R, R)을 지난다(R = 최대 반지름). 계단은 같은 t를 두 번 쓴다. 끝 r = 0(원뿔 꼭짓점) 허용.
+       inner [[t, r], ...]: 속빔(구멍) 반지름. 없으면 속이 찬 회전체.
 hull   {size, views}: views {front|top|side_right: {outer, holes}} 윤곽의 교집합(뷰 교차).
        없는 뷰는 경계 사각형. 한 축을 따라 층으로 잘라 층마다 단면을 돌출해 쌓는다.
 
@@ -163,13 +164,21 @@ def prism_mesh(p) -> trimesh.Trimesh:
     return _mesh(V, F)
 
 
-def lathe_profile(p) -> np.ndarray:
-    prof = np.asarray(p["profile"], dtype=float)
+def _profile(raw, what: str) -> np.ndarray:
+    prof = np.asarray(raw, dtype=float)
     if prof.ndim != 2 or prof.shape[1] != 2 or len(prof) < 2:
-        raise PartError("lathe profile은 [[t, r], ...] 2점 이상")
-    if (np.diff(prof[:, 0]) < -1e-9).any() or (prof[:, 1] <= 0).any():
-        raise PartError("lathe profile은 t 오름차순, r > 0")
+        raise PartError(f"lathe {what}은 [[t, r], ...] 2점 이상")
+    if (np.diff(prof[:, 0]) < -1e-9).any() or (prof[:, 1] < 0).any() or prof[:, 1].max() <= 0:
+        raise PartError(f"lathe {what}은 t 오름차순, r ≥ 0, 최대 r > 0")
     return prof
+
+
+def lathe_profile(p) -> np.ndarray:
+    return _profile(p["profile"], "profile")
+
+
+def lathe_inner(p) -> Optional[np.ndarray]:
+    return _profile(p["inner"], "inner") if p.get("inner") else None
 
 
 def lathe_radius(p) -> float:
@@ -180,8 +189,9 @@ def lathe_mesh(p) -> trimesh.Trimesh:
     prof = lathe_profile(p)
     ax = _axis(p)
     R = float(prof[:, 1].max())
-    line = np.vstack([[0.0, prof[0, 0]], prof[:, ::-1], [0.0, prof[-1, 0]]])     # (r, t)
-    m = trimesh.creation.revolve(line, sections=LATHE_SECTIONS)
+    half = lathe_half(p)
+    ring = np.asarray(orient(half, 1.0).exterior.coords)             # (t, r), 닫힌 고리
+    m = trimesh.creation.revolve(ring[:, ::-1], sections=LATHE_SECTIONS)
     if ax == "X":
         m.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, (0, 1, 0)))
         m.apply_translation((0, R, R))
@@ -367,9 +377,20 @@ def contains(shape: dict, pts: np.ndarray) -> np.ndarray:
 
 
 def lathe_half(p) -> Polygon:
+    """(t, r) 반단면. inner가 있으면 그 아래(속빔)를 뺀다."""
     prof = lathe_profile(p)
     ring = [(prof[0, 0], 0.0)] + [tuple(q) for q in prof] + [(prof[-1, 0], 0.0)]
-    return make_poly(ring)
+    half = make_poly(ring)
+    inn = lathe_inner(p)
+    if inn is not None:
+        hole = make_poly([(inn[0, 0], 0.0)] + [tuple(q) for q in inn] + [(inn[-1, 0], 0.0)])
+        half = half.difference(hole)
+        if half.is_empty or half.area <= 0:
+            raise PartError("lathe inner가 profile보다 크다")
+        if isinstance(half, MultiPolygon):
+            raise PartError("lathe inner가 회전체를 두 조각으로 나눈다")
+        half = orient(half, 1.0)
+    return half
 
 
 def view_silhouettes(shape: dict) -> Dict[str, Polygon]:
@@ -387,7 +408,13 @@ def view_silhouettes(shape: dict) -> Dict[str, Polygon]:
             a, b, t = PLANE[_axis(p)]
             R = lathe_radius(p)
             if t == wi:
-                out[v] = make_poly(circle_poly(R, R, R, 128))
+                inn = lathe_inner(p)
+                prof = lathe_profile(p)
+                holes = []
+                if inn is not None and inn[0, 0] <= prof[0, 0] + 1e-6 and inn[-1, 0] >= prof[-1, 0] - 1e-6 \
+                        and inn[:, 1].min() > 0:
+                    holes = [circle_poly(R, R, float(inn[:, 1].min()), 128)]
+                out[v] = make_poly(circle_poly(R, R, R, 128), holes)
             else:
                 prof = lathe_profile(p)
                 top = [(q[0], R + q[1]) for q in prof]
