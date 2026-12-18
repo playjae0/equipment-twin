@@ -1,12 +1,11 @@
-"""사내 실행 한 번(`python run.py inhouse <DXF 폴더>`): 판 확인 → llm-probe → 권장 설정 → flow-bench → 반출 묶음.
+"""사내 실행 한 번(`python run.py inhouse <도면 폴더>`): 판 확인 → llm-probe → 도면 읽기 → 반출 묶음.
 
-1 판 확인   eqtwin 판·Python·패키지(requirements-lock.txt 대비)·반입 묶음·LLM 설정·키 환경변수. FAIL이면 멈춘다.
-2 probe     mock 문제로 사내 LLM 성능 점검(quick 기본, --probe full|skip). runs/inhouse/<시각>/probe/
-3 설정      probe_recommend.yaml(agent·flow·llm 온도)을 지금 설정 위에 덮어 config_used.yaml로 저장
-4 bench     그 설정으로 폴더의 DXF 전부에 워크플로우(문서 08) 무개입 실행. 호출마다 토큰·초 한 줄
-5 반출      export/ = probe.json + flow_bench_summary.json·md + inhouse.json(숫자·코드만, 반출 검사 통과)
+1 판 확인   eqtwin 판·Python·패키지(requirements-lock.txt 대비)·반입 묶음·LLM 설정. FAIL이면 멈춘다.
+2 probe     정답을 아는 작은 문제(연결·JSON·그림·CadQuery 코드)로 사내 LLM을 잰다. --probe skip이면 건너뜀
+3 도면 읽기  DWG는 DXF로 바꾸고 장마다 엔티티 수를 센다(S0). 장 이름은 S001처럼 번호로만 남긴다
+4 반출      export/ = inhouse.json(+ probe.json), 숫자·코드만. 반출 검사를 통과해야 쓴다
 
-장별 과정(그림·요청 원문·glb)과 config_used.yaml은 사내 보관. 밖으로 가져올 것은 export/ 폴더 하나.
+밖으로 가져올 것은 export/ 폴더 하나. 나머지(변환한 DXF, LLM 호출 기록)는 사내 보관.
 """
 from __future__ import annotations
 
@@ -14,22 +13,20 @@ import copy
 import json
 import shutil
 import sys
-import tempfile
 import time
 from datetime import datetime
 from importlib import metadata
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
-
-import yaml
+from typing import Callable, List, Optional, Tuple
 
 from . import __version__
 from .config import ROOT
 
 Check = Tuple[str, str, str]
-INHOUSE_FORMAT = "eqtwin-inhouse/1"
+INHOUSE_FORMAT = "eqtwin-inhouse/2"
 LOCK = ROOT / "requirements-lock.txt"
-MIN_PY = (3, 10)
+STAT_TYPES = ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "SPLINE", "ELLIPSE", "INSERT", "DIMENSION", "TEXT",
+              "MTEXT", "HATCH", "LEADER", "MULTILEADER")
 
 
 def lock_diff(lock: Path = LOCK) -> Tuple[List[str], List[str]]:
@@ -53,11 +50,8 @@ def lock_diff(lock: Path = LOCK) -> Tuple[List[str], List[str]]:
 
 
 def version_checks(cfg: dict, kind: str) -> List[Check]:
-    from .selftest import _llm, _manifest, _packages
-    out: List[Check] = [("OK", "eqtwin 판", f"{__version__} (inhouse 명령은 0.25.0부터. 없다고 나오면 main을 새로 받기)")]
-    v = sys.version_info
-    out.append(("OK" if (v.major, v.minor) >= MIN_PY else "FAIL", "Python",
-                f"{v.major}.{v.minor}.{v.micro}" + ("" if (v.major, v.minor) >= MIN_PY else " (3.10 이상 필요)")))
+    from .selftest import _llm, _manifest, _packages, _python
+    out: List[Check] = [("OK", "eqtwin 판", __version__), _python()]
     out += [c for c in _packages() if c[0] != "OK"] or [("OK", "패키지", "필수 패키지 import 전부 됨")]
     missing, other = lock_diff()
     if missing or other:
@@ -70,60 +64,67 @@ def version_checks(cfg: dict, kind: str) -> List[Check]:
     c2["llm"]["client"] = kind
     st, name, msg = _llm(c2)
     if kind in ("none", "", None):
-        st, msg = "FAIL", "llm.client = none. config/inhouse.yaml에 client: openai(주소·모델) 또는 --llm mock(구조 확인)"
+        st, msg = "WARN", "llm.client = none: probe를 건너뜀. config/inhouse.yaml에 client: openai(주소·모델)"
     elif st == "WARN" and kind in ("openai", "rawhttp"):
         st = "FAIL"   # 주소·모델·키가 없으면 probe가 첫 호출에서 멈춘다
     out.append((st, name, msg))
     return out
 
 
-def merge(base: dict, over: dict) -> dict:
-    out = copy.deepcopy(base)
-    for k, v in (over or {}).items():
-        out[k] = merge(out.get(k) or {}, v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
-    return out
-
-
-def _client(cfg: dict, kind: str, oracle=None, record: Optional[Path] = None):
-    from .llm import make_client
+def _client(cfg: dict, kind: str, record: Optional[Path] = None):
+    from .llm import ScriptClient, make_client
+    if kind == "script":
+        from .llm.probe import oracle
+        return ScriptClient(fn=oracle)
     c = copy.deepcopy(cfg)
     if kind.startswith("exchange:"):
         c["llm"].setdefault("exchange", {})["dir"] = kind.split(":", 1)[1]
         kind = "exchange"
-    return make_client(c, oracle, kind, record_path=record)
+    return make_client(c, kind, record_path=record)
 
 
-def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, probe: str = "quick",
-                limit: Optional[int] = None, log: Callable[[str], None] = print,
-                sheets_fn: Optional[Callable] = None, flow_fn: Optional[Callable] = None) -> Tuple[int, dict]:
-    """(종료 코드, inhouse.json 내용). 0 = 다섯 단계 끝, 1 = 판 확인 FAIL·입력 없음·오류, 2 = exchange 답 대기.
-    sheets_fn·flow_fn = probe 문제 도면(mock.probe_sheets, cli.py가 넣는다. eqtwin은 mock을 import하지 않는다)."""
-    from .flow.bench import export_summary, lines as bench_lines, run_flow_bench
+def sheet_numbers(st: dict) -> dict:
+    """io.sheet.stats → 반출용 숫자(레이어·선 종류 이름은 빼고 개수만)."""
+    t = st["types"]
+    out = {"entities": st["total"]["entities"], "blocks": st["total"]["blocks"], "layers": len(st["layers"]),
+           "linetypes": len(st["linetypes"]), "other_types": sum(v for k, v in t.items() if k not in STAT_TYPES)}
+    out.update({k.lower(): t.get(k, 0) for k in STAT_TYPES})
+    lt = {k.upper(): v for k, v in st["linetypes"].items()}
+    out["hidden_like"] = sum(v for k, v in lt.items() if "HID" in k or "DASH" in k)
+    out["center_like"] = sum(v for k, v in lt.items() if "CENT" in k)
+    return out
+
+
+def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, probe: str = "run",
+                limit: Optional[int] = None, log: Callable[[str], None] = print) -> Tuple[int, dict]:
+    """(종료 코드, inhouse.json 내용). 0 = 끝, 1 = 판 확인 FAIL·입력 없음·오류, 2 = exchange 답 대기."""
+    from .io import sheet as SH
+    from .io.dwg import prepare_drawings
     from .llm.base import LLMError
     from .llm.clients import ExchangePending
-    from .llm.probe import ITEMS, build_cases, check_exportable, lines as probe_lines, oracle_for, run_probe
+    from .llm.probe import check_exportable, lines as probe_lines, run_probe
 
     t_all = time.time()
     root = Path(root)
     out = Path(out) if out else ROOT / cfg.get("run_dir", "runs") / "inhouse" / datetime.now().strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     exp = out / "export"
-    res: dict = {"format": INHOUSE_FORMAT, "version": __version__, "client": kind.split(":", 1)[0], "probe": probe,
-                 "steps": {}, "checks": {}, "seconds": {}}
+    kind0 = kind.split(":", 1)[0]
+    res: dict = {"format": INHOUSE_FORMAT, "version": __version__, "client": kind0, "steps": {}, "checks": {},
+                 "seconds": {}}
 
     def done(code: int) -> Tuple[int, dict]:
         res["seconds"]["total"] = round(time.time() - t_all, 1)
         exp.mkdir(parents=True, exist_ok=True)
         bad = check_exportable(res)
-        if bad:   # 코드·숫자만 남기고 다시 검사(여기 걸리면 프로그램 결함)
+        if bad:   # 코드·숫자만 남겨야 한다(여기 걸리면 프로그램 결함)
             raise ValueError("inhouse.json 반출 검사 실패: " + ", ".join(bad[:5]))
         (exp / "inhouse.json").write_text(json.dumps(res, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         return code, res
 
-    # 1 판 확인
-    log(f"[1/5] 판 확인 (eqtwin {__version__})")
+    log(f"[1/4] 판 확인 (eqtwin {__version__})")
     t0 = time.time()
-    checks = version_checks(cfg, kind.split(":", 1)[0])
+    checks = version_checks(cfg, kind0)
     for st, name, msg in checks:
         log(f"  [{st}] {name}: {msg}")
     keymap = {"eqtwin 판": "eqtwin", "Python": "python", "패키지 고정판": "lock", "반입 묶음 무결성": "manifest",
@@ -138,100 +139,77 @@ def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, pr
         return done(1)
     res["steps"]["check"] = "ok"
     if not root.exists():
-        log(f"[FAIL] DXF 폴더 없음: {root}")
+        log(f"[FAIL] 도면 폴더 없음: {root}")
         res["steps"]["input"] = "missing"
         return done(1)
 
-    # 2 probe
-    rec_yaml = None
-    if probe == "skip":
-        log("[2/5] llm-probe 건너뜀(--probe skip): 지금 설정 그대로")
+    if probe == "skip" or kind0 in ("none", ""):
+        log("[2/4] llm-probe 건너뜀")
         res["steps"]["probe"] = "skip"
     else:
-        log(f"[2/5] llm-probe ({probe}): mock 문제로 사내 LLM 점검. 사례마다 한 줄(초·토큰)")
+        log("[2/4] llm-probe: 사례마다 한 줄(초·토큰)")
         t0 = time.time()
         pdir = out / "probe"
-        rec = pdir / "llm" / "calls.jsonl"
-        rec.parent.mkdir(parents=True, exist_ok=True)
+        rec = pdir / "calls.jsonl"
+        pdir.mkdir(parents=True, exist_ok=True)
         try:
-            with tempfile.TemporaryDirectory() as work:
-                cases = build_cases(Path(work), quick=probe == "quick", items=ITEMS, sheets_fn=sheets_fn,
-                                    flow_fn=flow_fn)
-                client = _client(cfg, kind, oracle_for(cases), None if kind.startswith("exchange") else rec)
-                pres = run_probe(client, cases, pdir, quick=probe == "quick", client_kind=kind.split(":", 1)[0],
-                                 version=__version__, log=log)
+            client = _client(cfg, kind, None if kind.startswith("exchange") else rec)
+            pres = run_probe(client, pdir, echo=lambda s: log("  " + s))
         except ExchangePending as e:
             log(f"[대기] exchange 답 필요: {e.request_path} — 답 파일을 채운 뒤 같은 명령을 다시 실행")
             res["steps"]["probe"] = "pending"
             return done(2)
-        except (LLMError, OSError, ValueError) as e:
+        except (LLMError, OSError, ValueError, RuntimeError) as e:
             log(f"[FAIL] llm-probe: {type(e).__name__}: {str(e)[:300]}")
             res["steps"]["probe"] = "error"
             return done(1)
         for ln in probe_lines(pres):
             log(ln)
-        rec_yaml = pdir / "probe_recommend.yaml"
         exp.mkdir(parents=True, exist_ok=True)
         shutil.copy(pdir / "probe.json", exp / "probe.json")
         res["steps"]["probe"] = "ok"
         res["seconds"]["probe"] = round(time.time() - t0, 1)
-        res["probe_usage"] = {k: pres["items"]["usage"][k] for k in ("n_calls", "with_tokens", "in_tokens", "out_tokens")}
+        res["probe"] = {k: {kk: v.get(kk) for kk in ("cases", "final_ok", "iou", "run_ok", "in_tokens", "out_tokens")
+                            if kk in v} for k, v in pres["items"].items()}
 
-    # 3 설정
-    log("[3/5] 권장 설정 반영 → config_used.yaml")
-    cfg2 = cfg
-    if rec_yaml is not None:
-        over = yaml.safe_load(rec_yaml.read_text(encoding="utf-8")) or {}
-        cfg2 = merge(cfg, over)
-        for k in ("flow", "agent"):
-            log(f"  {k}: " + ", ".join(f"{a}={b}" for a, b in (over.get(k) or {}).items()))
-        t = ((over.get("llm") or {}).get("openai") or {}).get("temperature")
-        if t is not None:
-            log(f"  llm.openai.temperature={t}")
-    (out / "config_used.yaml").write_text(yaml.safe_dump(cfg2, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    fl = cfg2.get("flow") or {}
-    res["flow_used"] = {k: fl.get(k) for k in ("region_px", "zoom_px", "max_images", "max_calls")}
-    res["flow_used"]["temperature"] = ((cfg2.get("llm") or {}).get("openai") or {}).get("temperature", 0.0)
-    res["steps"]["config"] = "ok"
-
-    # 4 bench
-    log(f"[4/5] flow-bench: {root} (호출마다 한 줄: 단계·입력/출력 토큰·초·그림)")
+    log(f"[3/4] 도면 읽기: {root}")
     t0 = time.time()
-    bdir = out / "bench"
-
-    def factory(sd: Path):
-        return _client(cfg2, kind)
-
-    def show(i, n, it):
-        l = it["llm"] or {}
-        log(f"  [{i}/{n}] {it['alias']} {it['status']} {it['kind'] or '-'} 계획 {it['how'] or '-'} 수정 {it['fixes']} "
-            f"LLM {l.get('calls', 0)}회 {l.get('in_tokens', 0)}+{l.get('out_tokens', 0)} 토큰 {it['seconds']} s")
     try:
-        brep = run_flow_bench(root, bdir, factory, kind.split(":", 1)[0], limit=limit,
-                              max_calls=int(fl.get("max_calls") or 4), on_item=show, on_call=log, look=fl)
-    except (LLMError, OSError) as e:
-        log(f"[FAIL] flow-bench: {type(e).__name__}: {str(e)[:300]}")
-        res["steps"]["bench"] = "error"
+        dxf_dir, rep = prepare_drawings(root, out / "work", cfg.get("dwg") or {})
+    except OSError as e:
+        log(f"[FAIL] 도면 준비: {type(e).__name__}: {e}")
+        res["steps"]["read"] = "error"
         return done(1)
-    if not brep["items"]:
-        log(f"[FAIL] DXF 0개: {root} (DWG는 먼저 python run.py dwg <폴더>)")
-        res["steps"]["bench"] = "no_dxf"
+    if rep is not None:
+        res["convert"] = {"total": len(rep.items), "ok": rep.ok, "codes": rep.codes()}
+        log(f"  DWG {len(rep.items)}개 → DXF {rep.ok}개" + (f" ({rep.message()})" if rep.failed else ""))
+    files = sorted(list(dxf_dir.glob("*.dxf")) + list(dxf_dir.glob("*.DXF")), key=lambda p: p.name.lower())
+    if limit:
+        files = files[:limit]
+    rows = []
+    for i, p in enumerate(files, 1):
+        alias = f"S{i:03d}"
+        t1 = time.time()
+        try:
+            nums = sheet_numbers(SH.stats(SH.load(p)))
+            row = {"sheet": alias, "code": "READ_OK", **nums}
+        except Exception as e:   # noqa: BLE001 - 장별 실패를 코드로 남기고 계속
+            row = {"sheet": alias, "code": "READ_FAIL", "error": type(e).__name__}
+        row["sec"] = round(time.time() - t1, 2)
+        rows.append(row)
+        log(f"  {alias} {row['code']} 엔티티 {row.get('entities', '-')} 치수 {row.get('dimension', '-')} "
+            f"숨은선 {row.get('hidden_like', '-')} {row['sec']} s")
+    res["sheets"] = rows
+    res["steps"]["read"] = "ok" if rows else "no_dxf"
+    res["seconds"]["read"] = round(time.time() - t0, 1)
+    if not rows:
+        log(f"[FAIL] DXF 0개: {root}")
         return done(1)
-    for ln in bench_lines(brep):
-        log(ln)
-    a = brep["aggregate"]
-    res["steps"]["bench"] = "ok"
-    res["seconds"]["bench"] = round(time.time() - t0, 1)
-    res["bench"] = {"sheets": a["sheets"], "pass": a["pass"], "status": a["status"], "how": a["how"],
-                    "calls_per_sheet": a.get("calls_per_sheet"), "tokens_per_sheet": a.get("tokens_per_sheet"),
-                    "seconds_per_sheet": a.get("seconds_per_sheet"), "tokens": a["llm"]["total"]["tokens"]}
 
-    # 5 반출
-    log("[5/5] 반출 묶음")
-    export_summary(brep, exp)
+    log("[4/4] 반출 묶음")
     res["steps"]["export"] = "ok"
     code, res = done(0)
     log(f"반출할 것: {exp} 폴더 하나 (" + ", ".join(sorted(p.name for p in exp.iterdir())) + ") — 숫자·코드만")
-    log(f"사내 보관: {out} (config_used.yaml, probe/llm, bench/S001… 그림·요청 원문·glb)")
+    log(f"사내 보관: {out}")
     log(f"걸린 시간 {res['seconds']['total']} s")
     return code, res

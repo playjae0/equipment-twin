@@ -3,13 +3,9 @@ __pycache__/
 .venv/
 venv/
 runs/
-mock/out/
 dist/
 *.egg-info/
 .pytest_cache/
 samples/
 out/
 config/inhouse.yaml
-mock/out_d2/
-mock/out_d3/
-mock/out_d4/

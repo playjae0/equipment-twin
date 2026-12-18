@@ -17,10 +17,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-INCLUDE_DIRS = ["eqtwin", "mock", "prompts", "docs", "tests", "tools"]
+INCLUDE_DIRS = ["eqtwin", "docs", "tests", "tools"]
 INCLUDE_FILES = ["run.py", "README.md", "STATUS.md", "requirements.txt", "requirements-lock.txt",
                  "requirements-dev.txt", "pyproject.toml", "config/default.yaml", "config/inhouse.example.yaml"]
-EXCLUDE_PARTS = {"__pycache__", ".pytest_cache", "out"}       # mock/out 등 생성물
+EXCLUDE_PARTS = {"__pycache__", ".pytest_cache", "out"}
 EXCLUDE_SUFFIX = {".pyc", ".pyo"}
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)
 
@@ -47,7 +47,7 @@ def build(out_dir: Path, root: Path = ROOT) -> Path:
     from eqtwin import __version__
     files = collect(root)
     man = {"name": "eqtwin", "version": __version__, "commit": commit(root),
-           "python": "3.10-3.12 (3.11 권장)", "install": "python -m pip install -r requirements-lock.txt",
+           "python": "3.11-3.12", "install": "python -m pip install -r requirements-lock.txt",
            "files": {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
     sha = man["commit"][:7] or "nogit"
     top = f"eqtwin-{__version__}"
