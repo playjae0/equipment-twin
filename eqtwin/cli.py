@@ -251,6 +251,10 @@ def _print_calls(rep: dict) -> None:
     print(f"  LLM 합계: {t['calls']}회, 입력 {t['in_tokens']} · 출력 {t['out_tokens']} 토큰({t['tokens']}), {t['seconds']} s")
 
 
+def _flow_max_calls(args, cfg) -> int:
+    return int(args.max_calls or (cfg.get("flow") or {}).get("max_calls") or 4)
+
+
 def cmd_flow(args) -> int:
     """도구형 워크플로우 한 장 실행(문서 08). 계획 파일이 없으면 LLM(S1 영역 라벨·S2 계획·S6 수정)."""
     from .flow.run import run_flow
@@ -268,7 +272,9 @@ def cmd_flow(args) -> int:
         plan_fn = rule_plan_fn
         print("LLM none: S2 계획은 규칙 후보 1위(기준선). LLM 실행은 --llm openai·rawhttp·exchange:폴더")
     rep = run_flow(Path(args.dxf), Path(args.out), plan=plan, plan_fn=plan_fn, client=client, regions=args.regions,
-                   confirm=args.regions_confirm, instructions=" ".join(args.instr or []), max_calls=args.max_calls)
+                   confirm=args.regions_confirm, instructions=" ".join(args.instr or []),
+                   max_calls=_flow_max_calls(args, cfg), on_call=print if client is not None else None,
+                   look=cfg.get("flow") or {})
     for st in rep["stages"]:
         extra = st.get("error") or st.get("summary") or st.get("how") or ""
         print(f"{st['stage']} {'OK' if st['ok'] else 'FAIL'} {st['sec']}s {extra}")
@@ -310,8 +316,10 @@ def cmd_flow_bench(args) -> int:
         l = it["llm"] or {}
         print(f"  [{i}/{n}] {it['alias']} {it['status']} {it['kind'] or '-'} 계획 {it['how'] or '-'} 수정 {it['fixes']} "
               f"LLM {l.get('calls', 0)}회 {l.get('in_tokens', 0)}+{l.get('out_tokens', 0)} 토큰 {it['seconds']} s", flush=True)
-    rep = run_flow_bench(root, out, factory, kind, limit=args.limit, max_calls=args.max_calls,
-                         instructions=" ".join(args.instr or []), on_item=show)
+    rep = run_flow_bench(root, out, factory, kind, limit=args.limit, max_calls=_flow_max_calls(args, cfg),
+                         instructions=" ".join(args.instr or []), on_item=show,
+                         on_call=(lambda ln: print(ln, flush=True)) if client is not None else None,
+                         look=cfg.get("flow") or {})
     if not rep["items"]:
         print(f"[FAIL] DXF 0개: {root}")
         return 1
@@ -323,6 +331,22 @@ def cmd_flow_bench(args) -> int:
         for p in export_summary(rep, exp):
             print("반출:", p)
     return 0
+
+
+def cmd_inhouse(args) -> int:
+    """사내 실행 한 번: 판 확인 → llm-probe → 권장 설정 → flow-bench → 반출 묶음(export/ 폴더 하나)."""
+    import logging
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    from mock.probe_sheets import make_flow_sheets, make_sheets
+    from .inhouse import run_inhouse
+    cfg = load_config(args.config)
+    kind = args.llm or cfg["llm"].get("client", "none")
+    if args.mock_error_rate is not None:
+        cfg["llm"].setdefault("mock", {})["error_rate"] = args.mock_error_rate
+    code, _ = run_inhouse(Path(args.root), cfg, kind, Path(args.out) if args.out else None, probe=args.probe,
+                          limit=args.limit, log=lambda s: print(s, flush=True), sheets_fn=make_sheets,
+                          flow_fn=make_flow_sheets)
+    return code
 
 
 def cmd_mock(args) -> int:
@@ -589,8 +613,9 @@ def cmd_llm_probe(args) -> int:
     if args.mock_error_rate is not None:
         cfg["llm"].setdefault("mock", {})["error_rate"] = args.mock_error_rate
     with tempfile.TemporaryDirectory() as work:
-        from mock.probe_sheets import make_sheets
-        cases = build_cases(Path(work), quick=args.quick, items=items, sheets_fn=make_sheets)
+        from mock.probe_sheets import make_flow_sheets, make_sheets
+        cases = build_cases(Path(work), quick=args.quick, items=items, sheets_fn=make_sheets,
+                            flow_fn=make_flow_sheets)
         try:
             client = make_client(cfg, oracle_for(cases), kind, record_path=rec,
                                  replay_path=Path(args.replay) if args.replay else None)
@@ -1038,7 +1063,7 @@ def main(argv=None) -> int:
     fl.add_argument("--regions-confirm", default="human", choices=["human", "auto", "none"],
                     help="human = 영역 확인에서 멈춤(기본), auto = 규칙·LLM 라벨이 같으면 진행, none = 멈추지 않음")
     fl.add_argument("--instr", action="append", help="사람 지시(S2에 붙음)")
-    fl.add_argument("--max-calls", type=int, default=4, help="한 장 LLM 호출 상한(기본 4)")
+    fl.add_argument("--max-calls", type=int, default=None, help="한 장 LLM 호출 상한(기본 config flow.max_calls = 4)")
     fl.add_argument("--out", default="runs/flow/one", help="산출 폴더")
     fl.set_defaults(fn=cmd_flow)
     fb = sub.add_parser("flow-bench", help="폴더의 DXF 전부에 워크플로우를 무개입으로 → flow_bench.json(장별 상태·호출·토큰·시간)")
@@ -1046,10 +1071,19 @@ def main(argv=None) -> int:
     fb.add_argument("--llm", help="openai | rawhttp | exchange:폴더 (기본: 설정 llm.client)")
     fb.add_argument("--out", default=None, help="결과 폴더(기본 runs/flow/<시각>)")
     fb.add_argument("--limit", type=int, default=None)
-    fb.add_argument("--max-calls", type=int, default=4)
+    fb.add_argument("--max-calls", type=int, default=None)
     fb.add_argument("--instr", action="append")
     fb.add_argument("--export", nargs="?", const="__out__", default=None, help="반출 요약 폴더(숫자만, 도면 이름 없음)")
     fb.set_defaults(fn=cmd_flow_bench)
+    ih = sub.add_parser("inhouse", help="사내 실행 한 번: 판 확인 → llm-probe → 권장 설정 → flow-bench → 반출 묶음(export/)")
+    ih.add_argument("root", help="DXF 폴더(하위 폴더 포함). DWG는 먼저 python run.py dwg")
+    ih.add_argument("--llm", help="openai | rawhttp | exchange:폴더 | mock(구조 확인) (기본: 설정 llm.client)")
+    ih.add_argument("--probe", default="quick", choices=["quick", "full", "skip"],
+                    help="llm-probe 범위(quick 기본 약 40회 호출, full 약 160회, skip = 지금 설정 그대로)")
+    ih.add_argument("--limit", type=int, default=None, help="bench에 돌릴 DXF 수 상한")
+    ih.add_argument("--out", default=None, help="결과 폴더(기본 runs/inhouse/<시각>)")
+    ih.add_argument("--mock-error-rate", type=float, default=None, help=argparse.SUPPRESS)
+    ih.set_defaults(fn=cmd_inhouse)
     pl = sub.add_parser("pipeline", help="DXF 폴더(설비 1대) → 설비 명세·glb·호출 기록·사람 확인 큐")
     pl.add_argument("path", help="설비 1대의 DXF 폴더")
     pl.add_argument("--out", required=True, help="출력 폴더")

@@ -28,7 +28,8 @@ def find_dxfs(root: Path) -> List[Path]:
 
 def run_flow_bench(root: Path, out: Path, client_factory: Callable[[Path], object], client_name: str,
                    limit: Optional[int] = None, max_calls: int = 4, instructions: str = "",
-                   on_item: Optional[Callable[[int, int, dict], None]] = None) -> dict:
+                   on_item: Optional[Callable[[int, int, dict], None]] = None,
+                   on_call: Optional[Callable[[str], None]] = None, look: Optional[dict] = None) -> dict:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     files = find_dxfs(root)[: limit or None]
@@ -41,7 +42,7 @@ def run_flow_bench(root: Path, out: Path, client_factory: Callable[[Path], objec
         try:
             cl = client_factory(sd)
             rep = run_flow(f, sd, client=cl, plan_fn=None if cl is not None else rule_plan_fn, confirm="none",
-                           max_calls=max_calls, instructions=instructions)
+                           max_calls=max_calls, instructions=instructions, on_call=on_call, look=look)
         except Exception as e:  # noqa: BLE001 - 한 장 실패는 기록하고 계속
             rep = {"status": "error", "error": f"{type(e).__name__}: {e}", "stages": [], "llm": summarize_calls([])}
         rows = []

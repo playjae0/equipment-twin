@@ -166,7 +166,10 @@ class FlowJob:
     def _run(self, dxf, out, client, regions, confirm, instr) -> None:
         try:
             rep = run_flow(dxf, out, client=client, plan_fn=None if client is not None else rule_plan_fn,
-                           regions=regions, confirm=confirm, instructions=instr)
+                           regions=regions, confirm=confirm, instructions=instr,
+                           max_calls=int((self.cfg.get("flow") or {}).get("max_calls") or 4),
+                           look=self.cfg.get("flow") or {},
+                           on_call=(lambda ln: print("[작업대]" + ln, flush=True)) if client is not None else None)
             with self.lock:
                 self.report, self.status = rep, rep.get("status") or "error"
                 self.error = rep.get("error")

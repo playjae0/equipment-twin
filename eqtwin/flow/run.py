@@ -34,7 +34,7 @@ from . import regions as RG
 from .calls import CallLog, Caller
 from .index import Index, build_index
 from .llm_plan import evaluate, extract_json, request_fix, request_plan
-from .look import region_image
+from .look import REGION_PX, region_image
 from .shapes import shape_mesh
 
 PlanFn = Callable[[Index, Path], dict]
@@ -53,8 +53,10 @@ def _load(x) -> Optional[dict]:
 
 def run_flow(dxf: Path, out: Path, plan: Optional[dict] = None, plan_fn: Optional[PlanFn] = None,
              index: Optional[Index] = None, client=None, regions: Union[None, dict, str, Path] = None,
-             confirm: str = "none", max_fix: int = 2, instructions: str = "", max_calls: int = 4) -> dict:
-    """한 장 실행. 계획은 plan > plan_fn > client(LLM S2) 순서로 쓴다. 실패해도 report.json은 항상 쓴다."""
+             confirm: str = "none", max_fix: int = 2, instructions: str = "", max_calls: int = 4,
+             on_call: Optional[Callable[[str], None]] = None, look: Optional[dict] = None) -> dict:
+    """한 장 실행. 계획은 plan > plan_fn > client(LLM S2) 순서로 쓴다. 실패해도 report.json은 항상 쓴다.
+    on_call = 호출마다 한 줄(토큰·초). look = 그림 설정 {region_px, zoom_px, max_images}(config flow 절, 빼면 기본값)."""
     dxf, out = Path(dxf), Path(out)
     out.mkdir(parents=True, exist_ok=True)
     for stale in ("calls.jsonl", "model.glb", "verify.json", "bound.json", "shape.json", "plan.json", "plan_s2.json"):
@@ -67,7 +69,8 @@ def run_flow(dxf: Path, out: Path, plan: Optional[dict] = None, plan_fn: Optiona
     notes: List[str] = []
     rep: Dict = {"flow": FLOW_VERSION, "sheet": dxf.stem, "status": "error", "ok": False, "pass": False,
                  "stages": stages, "notes": notes}
-    log = CallLog(out, getattr(client, "name", "") if client else "")
+    look = {k: int(v) for k, v in (look or {}).items() if k in ("region_px", "zoom_px", "max_images") and v}
+    log = CallLog(out, getattr(client, "name", "") if client else "", echo=on_call)
     caller = Caller(client, log) if client is not None else None
 
     def call(stage, system, user, images, fr):
@@ -115,7 +118,7 @@ def run_flow(dxf: Path, out: Path, plan: Optional[dict] = None, plan_fn: Optiona
         else:
             doc = RG.propose(idx)
             if caller is not None and idx.regions:
-                img = region_image(ir, idx)
+                img = region_image(ir, idx, px=look.get("region_px", REGION_PX))
                 text = call("S1", RG.S1_SYSTEM, RG.label_prompt(idx), [img], 0)
                 labels, errs = RG.parse_labels(extract_json(text) or {}, doc)
                 if errs:
@@ -156,7 +159,7 @@ def run_flow(dxf: Path, out: Path, plan: Optional[dict] = None, plan_fn: Optiona
                 stage("S2", t0, False, error=f"{type(e).__name__}: {e}")
                 return finish("error", error="S2 해석 계획 실패")
         if plan is None and caller is not None:
-            plan, how = request_plan(call, ir, idx, notes, instructions, left)
+            plan, how = request_plan(call, ir, idx, notes, instructions, left, look=look)
         if plan is None:
             stage("S2", t0, False, error="계획 없음")
             return finish("error", error="계획 없음(plan, plan_fn 또는 LLM 필요)")
@@ -180,7 +183,7 @@ def run_flow(dxf: Path, out: Path, plan: Optional[dict] = None, plan_fn: Optiona
             t1 = time.time()
             cur_ver = best.get("verify") or {"items": [{"check": "build", "pass": False, "detail": "; ".join(best["errors"])}],
                                              "summary": "; ".join(best["errors"])}
-            newp = request_fix(call, ir, idx, best.get("plan") or plan, cur_ver, fixes, notes)
+            newp = request_fix(call, ir, idx, best.get("plan") or plan, cur_ver, fixes, notes, look=look)
             if newp is None:
                 stage("S6", t1, False, attempt=fixes, error="형식 오류")
                 continue

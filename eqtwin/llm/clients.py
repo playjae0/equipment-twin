@@ -172,7 +172,8 @@ class OpenAIClient:
         self.http = _http_client(timeout_s, transport, verify_tls)
 
     def complete(self, req: LLMRequest) -> LLMResponse:
-        body = {"model": self.model, "messages": openai_messages(req.messages), "temperature": self.temperature}
+        temp = req.meta.get("temperature", self.temperature)   # llm-probe agree 항목이 요청마다 바꾼다
+        body = {"model": self.model, "messages": openai_messages(req.messages), "temperature": temp}
         body.update(self.extra)
         headers = {"Content-Type": "application/json"}
         if self.key:
@@ -212,6 +213,7 @@ class RawHTTPClient:
         user_t = next((m.text for m in reversed(req.messages) if m.role == "user"), "")
         prompt = "\n\n".join(f"[{m.role}]\n{m.text}" for m in req.messages)
         values = {"prompt": prompt, "system": sys_t, "user": user_t, "model": self.model,
+                  "temperature": req.meta.get("temperature", 0.0),
                   "messages": openai_messages(req.messages),
                   "images_b64": [base64.b64encode(i).decode("ascii") for m in req.messages for i in m.images]}
         body = fill_template(self.tpl, values)

@@ -12,7 +12,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from ..geom import parts as P
 from .index import Index
-from .look import item_table, zoom_image
+from .look import ZOOM_PX, item_table, zoom_image
 from .plan import BASE_KINDS, check_plan, normalize
 from .shapes import ShapeError, build_part
 from .verify import verify
@@ -102,11 +102,12 @@ def plan_user(idx: Index) -> str:
     return "번호 목록(그림의 번호와 같다. 좌표는 없음):\n" + item_table(idx) + "\n\n" + S2_USER_TAIL
 
 
-def plan_images(ir, idx: Index, zoom: Optional[dict] = None, max_images: int = 3) -> List[bytes]:
-    ims = [zoom_image(ir, idx, rid) for rid in view_ids(idx)[:max_images]]
+def plan_images(ir, idx: Index, zoom: Optional[dict] = None, max_images: int = 3,
+                px: int = ZOOM_PX) -> List[bytes]:
+    ims = [zoom_image(ir, idx, rid, px=px) for rid in view_ids(idx)[:max_images]]
     if zoom:
         try:
-            ims.append(zoom_image(ir, idx, zoom["region"], sub=zoom.get("zoom")))
+            ims.append(zoom_image(ir, idx, zoom["region"], px=px, sub=zoom.get("zoom")))
         except (KeyError, TypeError, ValueError):
             pass
     return ims
@@ -230,15 +231,17 @@ CallFn = Callable[[str, str, str, List[bytes], int], str]   # (stage, system, us
 
 
 def request_plan(call: CallFn, ir, idx: Index, notes: List[str], instructions: str = "",
-                 left: Callable[[], int] = lambda: 99) -> Tuple[Optional[dict], str]:
-    """(plan, how). how = llm | llm_retry | m6 | m6_rule | none. left() = 남은 호출 수(문서 08: 한 장 최대 4회)."""
+                 left: Callable[[], int] = lambda: 99, look: Optional[dict] = None) -> Tuple[Optional[dict], str]:
+    """(plan, how). how = llm | llm_retry | m6 | m6_rule | none. left() = 남은 호출 수(문서 08: 한 장 최대 4회).
+    look = {zoom_px, max_images}(빼면 기본값. 기본값이면 요청이 바뀌지 않아 교환 답 해시가 그대로 맞는다)."""
+    lk = _look(look)
     user = plan_user(idx) + (f"\n\n사용자 지시: {instructions}" if instructions else "")
-    images = plan_images(ir, idx)
+    images = plan_images(ir, idx, **lk)
     text = call("S2", S2_SYSTEM, user, images, 0)
     ans = extract_json(text)
     if isinstance(ans, dict) and isinstance(ans.get("need"), dict) and left() > 0:
         notes.append(f"S2 확대 요청: {ans['need']}")
-        images = plan_images(ir, idx, zoom=ans["need"])
+        images = plan_images(ir, idx, zoom=ans["need"], **lk)
         text = call("S2", S2_SYSTEM, user + "\n\n(요청한 확대 그림을 마지막에 붙였다. 이제 계획 JSON을 답하라.)",
                     images, 0)
         ans = extract_json(text)
@@ -279,8 +282,14 @@ def _rule_pick(idx: Index, notes: List[str], rows: Optional[List[dict]] = None) 
     return rows[0]["plan"], "m6_rule"
 
 
-def request_fix(call: CallFn, ir, idx: Index, plan: dict, ver: dict, attempt: int, notes: List[str]) -> Optional[dict]:
-    text = call("S6", FIX_SYSTEM, fix_user(plan, ver, idx), plan_images(ir, idx), 0)
+def _look(look: Optional[dict]) -> dict:
+    lk = look or {}
+    return {"max_images": int(lk.get("max_images") or 3), "px": int(lk.get("zoom_px") or ZOOM_PX)}
+
+
+def request_fix(call: CallFn, ir, idx: Index, plan: dict, ver: dict, attempt: int, notes: List[str],
+                look: Optional[dict] = None) -> Optional[dict]:
+    text = call("S6", FIX_SYSTEM, fix_user(plan, ver, idx), plan_images(ir, idx, **_look(look)), 0)
     ans = extract_json(text)
     errs = ["JSON 객체를 찾지 못함"] if ans is None else check_plan(ans, idx)
     if errs:
