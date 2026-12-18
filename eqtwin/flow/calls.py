@@ -13,7 +13,7 @@ import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from ..llm.base import LLMError, LLMRequest, Message
 
@@ -60,6 +60,7 @@ class CallLog:
     out: Path
     client_name: str = ""
     rows: List[dict] = field(default_factory=list)
+    echo: Optional[Callable[[str], None]] = None   # 호출이 끝날 때마다 한 줄(cmd flow·flow-bench는 print)
 
     def __post_init__(self):
         self.out = Path(self.out)
@@ -77,9 +78,21 @@ class CallLog:
             (self.out / "llm" / f"{n:02d}_{row['stage']}_answer.txt").write_text(answer, encoding="utf-8")
         with (self.out / "calls.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        if self.echo is not None:
+            self.echo(call_line(row))
 
     def totals(self) -> dict:
         return summarize_calls(self.rows)
+
+
+def call_line(row: dict) -> str:
+    """호출 한 건 한 줄: 번호·단계·입력/출력 토큰(실측 또는 추정)·초·그림 수·결과."""
+    meas = row.get("prompt_tokens") is not None
+    tin = row["prompt_tokens"] if meas else row.get("est_in_tokens")
+    tout = row.get("completion_tokens") if row.get("completion_tokens") is not None else row.get("est_out_tokens")
+    res = "ok" if row.get("ok") else ("오류 " + str(row.get("error") or "")[:60])
+    return (f"  LLM {row['n']:>2} {row['stage']:<9} 입력 {tin or 0:>6} 출력 {tout or 0:>5} 토큰"
+            f"({'실측' if meas else '추정'}) {row.get('seconds') or 0:>6.1f}초 그림 {row['n_images']} {res}")
 
 
 def summarize_calls(rows: List[dict]) -> dict:

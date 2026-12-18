@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import List
 
 from eqtwin.io.dxf_parser import parse_dxf
-from eqtwin.llm.probe import Sheet
+from eqtwin.llm.probe import FlowSheet, Sheet
 
 from .build import write_bundle
 from .layout import layout_sheet
@@ -38,4 +38,25 @@ def make_sheets(work: Path) -> List[Sheet]:
         p = work / f"notes_{i}.dxf"
         p.write_text(notes_sheet(no, name), encoding="utf-8")
         out.append(Sheet(f"notes_{i}", "excluded", parse_dxf(p).ir, []))
+    return out
+
+
+FLOW_KINDS_QUICK = ("cone", "tube")
+FLOW_KINDS = ("cone", "tube", "shaft", "plate", "flange", "bracket")
+
+
+def make_flow_sheets(work: Path, quick: bool = False) -> List[FlowSheet]:
+    """pick·agree용 단품(set-a, 시드 90번대라 G2 채점 도면과 겹치지 않음). 영역은 정답 영역으로 고정해 S2만 잰다."""
+    from eqtwin.flow import regions as RG
+    from eqtwin.flow.index import build_index
+
+    from .set_a import gen_one, resolve_plan
+    out: List[FlowSheet] = []
+    for i, kind in enumerate(FLOW_KINDS_QUICK if quick else FLOW_KINDS):
+        rec = gen_one(kind, 90 + i, Path(work) / "flow")
+        name = rec["truth"]["name"]
+        dxf = Path(work) / "flow" / name / f"{name}.dxf"
+        ir = parse_dxf(dxf).ir
+        idx = build_index(ir, name, regions=RG.given_regions({"regions": rec["truth"]["regions"]}))
+        out.append(FlowSheet(name, ir, idx, resolve_plan(rec["oracle"], idx)))
     return out

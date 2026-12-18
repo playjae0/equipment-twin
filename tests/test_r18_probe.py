@@ -16,8 +16,8 @@ from eqtwin.llm.probe import (ITEMS, build_cases, check_exportable, contiguous_m
 
 @pytest.fixture(scope="module")
 def quick_cases(tmp_path_factory):
-    from mock.probe_sheets import make_sheets
-    return build_cases(tmp_path_factory.mktemp("w"), quick=True, sheets_fn=make_sheets)
+    from mock.probe_sheets import make_flow_sheets, make_sheets
+    return build_cases(tmp_path_factory.mktemp("w"), quick=True, sheets_fn=make_sheets, flow_fn=make_flow_sheets)
 
 
 def test_quick_mock_all_right(quick_cases, tmp_path):

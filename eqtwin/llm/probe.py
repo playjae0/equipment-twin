@@ -11,6 +11,9 @@
 | dims | 뷰 부분 그림 → 보이는 치수 숫자 | 재현율·정밀도 |
 | images | 그림 1·2·4장 → 각 장의 종류(순서대로) | 전부 맞힌 비율(장 수별) |
 | context | 긴 엔티티 목록 속 한 항목의 코드 | 글자 수별 성공·오류 코드 |
+| pick | 번호 붙은 뷰 그림(목록 없이) → 지정 윤곽·원 번호 | 번호 고르기 정확도(그림 해상도별, 문서 08 M1) |
+| agree | 워크플로우 S2 요청 그대로 3회, temperature 0·0.3 | 세 번 같은 계획 비율, 형식·형상 종류·검증 통과 비율(M5) |
+| usage | 모든 호출의 API usage | 토큰 실측 키(prompt_tokens·completion_tokens)가 오는 비율과 키 이름 |
 | latency | 모든 호출 | 응답 시간 p50·p90·최대, 오류 코드 수 |
 
 에이전트(R19)는 이 결과로 그림 해상도·첨부 장 수·입력 글자 상한·재요청 횟수·인자 깊이를 정한다.
@@ -32,7 +35,11 @@ from .base import LLMError, LLMRequest, Message
 from .protocol import extract_json
 
 PROBE_FORMAT = "eqtwin-probe/1"
-ITEMS = ("json", "sheet_type", "views", "dims", "images", "context")
+ITEMS = ("json", "sheet_type", "views", "dims", "images", "context", "pick", "agree", "usage")
+PICK_PX = (1024, 1600)
+QUICK_PICK_PX = (1024,)
+AGREE_TEMPS = (0.0, 0.3)
+AGREE_SAMPLES = 3
 RESOLUTIONS = (768, 1024, 1600, 2048)
 QUICK_RESOLUTIONS = (1024, 1600)
 CONTEXT_CHARS = (8000, 32000, 64000, 128000, 256000, 400000)
@@ -64,6 +71,7 @@ class Case:
     keys: Tuple[str, ...]         # 답에 꼭 있어야 하는 최상위 키
     score: Callable[[dict, Any], Dict[str, float]]
     tags: Dict[str, Any] = field(default_factory=dict)   # px, depth, n, chars, sheet_type
+    meta: Dict[str, Any] = field(default_factory=dict)   # 요청 meta에 더할 값(agree의 temperature)
 
 
 # ---- 채점 -------------------------------------------------------------------------------------
@@ -317,9 +325,91 @@ def _context_case(chars: int) -> Case:
     return Case("context", f"context:{chars}", msgs, {"code": code}, ("code",), score_context, {"chars": chars})
 
 
+@dataclass
+class FlowSheet:
+    """워크플로우 항목(pick·agree)용 mock 단품 한 장: 정답 영역으로 만든 번호 목록과 정답 계획(번호)."""
+    sid: str
+    ir: Any
+    idx: Any
+    plan: dict
+
+
+def score_pick(ans: dict, truth: dict) -> Dict[str, float]:
+    a = ans.get("answers") if isinstance(ans.get("answers"), dict) else {}
+    t = truth["answers"]
+    ok = [str(a.get(k, "")).strip().upper() == v for k, v in t.items()]
+    return {"acc": sum(ok) / max(1, len(ok)), "n_q": len(ok)}
+
+
+def _pick_cases(fs: FlowSheet, px: int) -> List[Case]:
+    """뷰마다 그림 1장(목록 없음): 가장 바깥 윤곽 L, 가장 큰 원 C(중심선 원 제외). 그림의 번호만 보고 고른다."""
+    from ..flow.llm_plan import _main_loop
+    from ..flow.look import zoom_image
+    out = []
+    for vname, reg in sorted(fs.idx.views().items()):
+        qs, truth = [], {}
+        lp = _main_loop(fs.idx, vname)
+        if lp is not None:
+            truth["q1"] = lp.id
+            qs.append("q1: 가장 바깥 외곽 윤곽(둘러싼 넓이가 가장 큰 L)의 번호")
+        cs = [c for c in fs.idx.circles if c.region == reg.id and c.role != "center"]
+        if cs:
+            big = max(cs, key=lambda c: c.r)
+            if sum(1 for c in cs if abs(c.r - big.r) < 1e-6) == 1:
+                truth["q2"] = big.id
+                qs.append("q2: 지름이 가장 큰 원 C의 번호(중심선 원 제외)")
+        if not truth:
+            continue
+        text = ("그림은 기계 도면 뷰 하나이고 윤곽 L·원 C·치수 D 번호가 붙어 있습니다. 그림의 번호만 보고 답하세요.\n"
+                + "\n".join(qs) + '\n형식: {"answers": {"q1": "L3", "q2": "C2"}} (모르면 빈 글자)')
+        msgs = [Message("system", SYSTEM), Message("user", text, [zoom_image(fs.ir, fs.idx, reg.id, px=px)])]
+        out.append(Case("pick", f"pick:{fs.sid}:{vname}@{px}", msgs, {"answers": truth}, ("answers",), score_pick,
+                        {"px": px}))
+    return out
+
+
+def plan_signature(plan: dict) -> str:
+    """계획 비교용 짧은 코드(형상 종류·축·윤곽·특징). 반출 검사 글자만 쓴다."""
+    try:
+        p = plan["parts"][0]
+        b = p.get("base") or {}
+        feats = sorted(f"{f.get('kind')}{len(f.get('circles') or [])}" for f in p.get("features") or [])
+        sig = f"{b.get('kind')}:{b.get('axis') or '-'}:{b.get('outline') or '-'}:{'+'.join(feats) or '-'}"
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return "invalid"
+    sig = re.sub(r"[^A-Za-z0-9_.:+\-]", "", sig)
+    return sig[:64] or "invalid"
+
+
+def _agree_score(idx):
+    def score(ans: dict, truth: dict) -> Dict[str, Any]:
+        from ..flow.llm_plan import evaluate
+        from ..flow.plan import check_plan
+        valid = not check_plan(ans, idx)
+        kind = ((ans.get("parts") or [{}])[0].get("base") or {}).get("kind") if valid else None
+        tkind = truth["parts"][0]["base"]["kind"]
+        ev = evaluate(ans, idx) if valid else {"ok": False}
+        return {"valid": float(valid), "kind_ok": float(kind == tkind),
+                "pass": float(bool(ev.get("ok") and ev.get("verify", {}).get("pass"))),
+                "sig": plan_signature(ans) if valid else "invalid"}
+    return score
+
+
+def _agree_cases(fs: FlowSheet) -> List[Case]:
+    """워크플로우 S2 요청을 그대로(같은 system·목록·그림) 온도별 3회. 표본마다 사례 id가 달라 교환 답을 재사용하지 않는다."""
+    from ..flow.llm_plan import S2_SYSTEM, plan_images, plan_user
+    msgs = [Message("system", S2_SYSTEM), Message("user", plan_user(fs.idx), plan_images(fs.ir, fs.idx))]
+    sc = _agree_score(fs.idx)
+    return [Case("agree", f"agree:{fs.sid}@t{t}-s{k}", msgs, fs.plan, ("parts",), sc,
+                 {"sheet": fs.sid, "temp": t, "sample": k}, {"temperature": t})
+            for t in AGREE_TEMPS for k in range(1, AGREE_SAMPLES + 1)]
+
+
 def build_cases(work: Path, quick: bool = False, items: Iterable[str] = ITEMS,
-                sheets_fn: Optional[Callable[[Path], List[Sheet]]] = None) -> List[Case]:
-    """sheets_fn(work) = 정답 붙은 도면 목록(mock.probe_sheets.make_sheets). eqtwin은 mock을 import하지 않는다."""
+                sheets_fn: Optional[Callable[[Path], List[Sheet]]] = None,
+                flow_fn: Optional[Callable[[Path, bool], List[FlowSheet]]] = None) -> List[Case]:
+    """sheets_fn(work) = 정답 붙은 도면 목록(mock.probe_sheets.make_sheets), flow_fn(work, quick) = 단품 목록
+    (mock.probe_sheets.make_flow_sheets). eqtwin은 mock을 import하지 않는다."""
     items = set(items)
     cases: List[Case] = []
     if "json" in items:
@@ -333,10 +423,12 @@ def build_cases(work: Path, quick: bool = False, items: Iterable[str] = ITEMS,
                                          ("m1_d0_s000", "m4_d0_s000", "layout_s000", "notes_0")][:5]
         cases += [_sheet_case(s) for s in pick]
     with_views = [s for s in sheets if s.views]
-    view_set = [with_views[0], *[s for s in with_views if s.stype == "ga"][1:2],
-                *[s for s in with_views if s.stype == "part"][:2]]
-    if quick:
-        view_set = [view_set[0], [s for s in with_views if s.stype == "part"][1]]
+    view_set = []
+    if with_views:
+        view_set = [with_views[0], *[s for s in with_views if s.stype == "ga"][1:2],
+                    *[s for s in with_views if s.stype == "part"][:2]]
+        if quick:
+            view_set = [view_set[0], [s for s in with_views if s.stype == "part"][1]]
     if "views" in items:
         for px in (QUICK_RESOLUTIONS if quick else RESOLUTIONS):
             cases += [_views_case(s, px) for s in view_set]
@@ -350,6 +442,19 @@ def build_cases(work: Path, quick: bool = False, items: Iterable[str] = ITEMS,
         cases += [_images_case(mixed, n) for n in ((1, 2) if quick else (1, 2, 4))]
     if "context" in items:
         cases += [_context_case(c) for c in (QUICK_CONTEXT_CHARS if quick else CONTEXT_CHARS)]
+    if items & {"pick", "agree"}:
+        if flow_fn is None:
+            raise ValueError("pick·agree 항목에는 flow_fn(정답 붙은 단품 목록)이 필요함")
+        fss = flow_fn(work, quick)
+        if "pick" in items:
+            for px in (QUICK_PICK_PX if quick else PICK_PX):
+                for fs in fss:
+                    cases += _pick_cases(fs, px)
+        if "agree" in items:
+            for fs in fss:
+                cases += _agree_cases(fs)
+    if "usage" in items and not cases:
+        cases += _json_cases(1)[:1]   # usage만 고르면 호출 하나로 키만 본다
     return cases
 
 
@@ -379,10 +484,12 @@ def error_code(e: Exception) -> str:
 def ask(client, case: Case, retries: int) -> Dict[str, Any]:
     msgs = list(case.messages)
     secs: List[float] = []
+    usages: List[dict] = []
     row: Dict[str, Any] = {"item": case.item, "case": case.cid, **case.tags, "first_ok": False, "final_ok": False,
                            "attempts": 0, "error": None}
     for attempt in range(retries + 1):
-        req = LLMRequest(msgs, meta={"site_id": f"probe:{case.item}", "scope_id": case.cid, "attempt": attempt})
+        req = LLMRequest(msgs, meta={"site_id": f"probe:{case.item}", "scope_id": case.cid, "attempt": attempt,
+                                     **case.meta})
         try:
             res = client.complete(req)
         except LLMError as e:
@@ -390,6 +497,7 @@ def ask(client, case: Case, retries: int) -> Dict[str, Any]:
             break
         row["attempts"] = attempt + 1
         secs.append(float(res.seconds or 0.0))
+        usages.append(dict(res.usage or {}))
         obj, err = extract_json(res.text)
         obj = unwrap(obj)
         if err is None and not isinstance(obj, dict):
@@ -401,14 +509,27 @@ def ask(client, case: Case, retries: int) -> Dict[str, Any]:
         if err is None:
             row["first_ok"] = attempt == 0
             row["final_ok"] = True
-            row.update({k: round(float(v), 4) for k, v in case.score(obj, case.truth).items()})
+            row.update({k: (round(float(v), 4) if isinstance(v, (int, float)) else v)
+                        for k, v in case.score(obj, case.truth).items()})
             break
         msgs = msgs + [Message("assistant", res.text or ""),
                        Message("user", RETRY.format(err=err, keys=", ".join(case.keys)))]
     row["sec"] = round(sum(secs), 3)
     row["calls"] = len(secs)
     row["_secs"] = secs
+    row["_usage"] = usages
+    tin = [_tok(u, "prompt_tokens", "input_tokens") for u in usages]
+    tout = [_tok(u, "completion_tokens", "output_tokens") for u in usages]
+    row["tok_in"] = sum(tin) if tin and all(x is not None for x in tin) else None
+    row["tok_out"] = sum(tout) if tout and all(x is not None for x in tout) else None
     return row
+
+
+def _tok(u: dict, *keys: str) -> Optional[int]:
+    for k in keys:
+        if isinstance(u.get(k), (int, float)) and not isinstance(u.get(k), bool):
+            return int(u[k])
+    return None
 
 
 def _mean(xs: List[float]) -> Optional[float]:
@@ -481,6 +602,36 @@ def summarize(rows: List[dict]) -> Dict[str, Any]:
         d["max_ok_chars"] = contiguous_max({r["chars"]: r.get("ok", 0.0) >= 1.0 for r in rs})
         d["max_any_ok_chars"] = max([r["chars"] for r in rs if r.get("ok", 0.0) >= 1.0], default=0)
         out["context"] = d
+    if "pick" in by:
+        rs = by["pick"]
+        d = base(rs)
+        d["acc"] = _mean([r.get("acc", 0.0) for r in rs])
+        d["by_px"] = {str(px): {"n": len(g), "acc": _mean([r.get("acc", 0.0) for r in g]),
+                                "errors": sum(1 for r in g if r["error"])}
+                      for px in sorted({r["px"] for r in rs}) for g in [[r for r in rs if r["px"] == px]]}
+        out["pick"] = d
+    if "agree" in by:
+        rs = by["agree"]
+        d = base(rs)
+        d["by_temp"] = {}
+        for t in sorted({r["temp"] for r in rs}):
+            g = [r for r in rs if r["temp"] == t]
+            sheets = sorted({r["sheet"] for r in g})
+            same = [float(len({r.get("sig", "invalid") for r in g if r["sheet"] == sh}) == 1) for sh in sheets]
+            d["by_temp"][str(t)] = {"n": len(g), "sheets": len(sheets), "agree": _mean(same),
+                                    "valid": _mean([r.get("valid", 0.0) for r in g]),
+                                    "kind_ok": _mean([r.get("kind_ok", 0.0) for r in g]),
+                                    "pass": _mean([r.get("pass", 0.0) for r in g]),
+                                    "errors": sum(1 for r in g if r["error"])}
+        out["agree"] = d
+    us = [u for r in rows for u in r["_usage"]]
+    keys = sorted({str(k) for u in us for k in u if _SAFE.match(str(k))})
+    out["usage"] = {"n_calls": len(us),
+                    "with_tokens": _mean([float(_tok(u, "prompt_tokens", "input_tokens") is not None
+                                                and _tok(u, "completion_tokens", "output_tokens") is not None)
+                                          for u in us]),
+                    "keys": keys[:20],
+                    "in_tokens": sum(r["tok_in"] or 0 for r in rows), "out_tokens": sum(r["tok_out"] or 0 for r in rows)}
     secs = [s for r in rows for s in r["_secs"]]
     errs: Dict[str, int] = {}
     for r in rows:
@@ -549,12 +700,59 @@ def recommend(items: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, str]]:
     return rec, why
 
 
-def recommend_yaml(rec: Dict[str, Any], why: Dict[str, str]) -> str:
+DEFAULT_FLOW = {"region_px": 1600, "zoom_px": 1024, "max_images": 3, "max_calls": 4, "temperature": 0.0}
+
+
+def recommend_flow(items: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, str]]:
+    """워크플로우(config flow 절 + llm 온도) 권장값과 근거. 잰 항목이 없으면 기본값(밖 G2를 통과한 값)."""
+    rec = dict(DEFAULT_FLOW)
+    why = {k: "측정 안 함(기본값)" for k in rec}
+    v = items.get("views")
+    if v and v["by_px"]:
+        best = max(v["by_px"].items(), key=lambda kv: (kv[1]["iou_median"], kv[1]["kind_acc"] or 0,
+                                                       int(kv[0]) == DEFAULT_FLOW["region_px"], -int(kv[0])))
+        rec["region_px"] = int(best[0])
+        why["region_px"] = "S1 전체 도면: 해상도별 뷰 IoU 중앙값 " + ", ".join(f"{k}:{x['iou_median']}" for k, x in v["by_px"].items())
+    pk = items.get("pick")
+    if pk and pk["by_px"]:
+        best = max(pk["by_px"].items(), key=lambda kv: (kv[1]["acc"] or 0, int(kv[0]) == DEFAULT_FLOW["zoom_px"],
+                                                        -int(kv[0])))
+        rec["zoom_px"] = int(best[0])
+        why["zoom_px"] = "S2 뷰 그림: 해상도별 번호 고르기 정확도 " + ", ".join(f"{k}:{x['acc']}" for k, x in pk["by_px"].items())
+    im = items.get("images")
+    if im:
+        ok = {int(n): x["all_ok"] >= 1.0 for n, x in im["by_n"].items()}
+        m = contiguous_max(ok)
+        rec["max_images"] = 3 if m and m == max(ok) else min(3, m or 1)   # 잰 장 수까지 다 맞으면 기본 3 유지
+        why["max_images"] = "장 수별 전부 맞힘(상한 3) " + ", ".join(f"{n}:{x['all_ok']}" for n, x in im["by_n"].items())
+    ag = items.get("agree")
+    if ag and ag["by_temp"]:
+        best = max(ag["by_temp"].items(), key=lambda kv: ((kv[1]["pass"] or 0), (kv[1]["agree"] or 0), -float(kv[0])))
+        rec["temperature"] = float(best[0])
+        why["temperature"] = "온도별 검증 통과·일치 " + ", ".join(f"{k}:{x['pass']}/{x['agree']}" for k, x in ag["by_temp"].items())
+        p = (ag["by_temp"].get(str(rec["temperature"])) or {}).get("valid") or 0
+        if p < 0.9:
+            rec["max_calls"] = 4
+            why["max_calls"] = f"S2 형식 맞음 {p} < 0.9: 재요청·M6 여유를 위해 4 유지"
+        else:
+            why["max_calls"] = f"S2 형식 맞음 {p}: 정상 2회, 상한 4 유지"
+    return rec, why
+
+
+def recommend_yaml(rec: Dict[str, Any], why: Dict[str, str], flow: Optional[Dict[str, Any]] = None,
+                   flow_why: Optional[Dict[str, str]] = None) -> str:
     lines = [f"# llm-probe 권장 설정 ({PROBE_FORMAT}). config/inhouse.yaml에 이 agent 절을 붙여 넣는다.",
              "# vision: strong이면 그림 판단을 먼저, weak이면 규칙 의견·엔티티 목록을 먼저 쓴다.",
              "# dims_from: image면 그림에서 읽은 치수도 쓰고, entities면 DXF 치수 목록만 쓴다.", "agent:"]
     for k, v in rec.items():
         lines.append(f"  {k}: {v}    # {why.get(k, '')}")
+    if flow:
+        lines += ["# 워크플로우(문서 08). temperature는 llm.openai.temperature로 들어간다(inhouse 명령이 자동으로 넣음).",
+                  "flow:"]
+        for k, v in flow.items():
+            if k != "temperature":
+                lines.append(f"  {k}: {v}    # {(flow_why or {}).get(k, '')}")
+        lines += ["llm:", "  openai:", f"    temperature: {flow.get('temperature', 0.0)}    # {(flow_why or {}).get('temperature', '')}"]
     return "\n".join(lines) + "\n"
 
 
@@ -591,17 +789,19 @@ def run_probe(client, cases: List[Case], out: Path, quick: bool = False, retries
         r = ask(client, c, retries)
         rows.append(r)
         mark = "ERR " + r["error"] if r["error"] else ("OK" if r["final_ok"] else "FMT")
-        log(f"  [{i:>3}/{len(cases)}] {c.cid:<44} {mark:<12} {r['sec']:>7.2f}s")
+        tok = (f"입력 {r['tok_in']} 출력 {r['tok_out']} 토큰" if r["tok_in"] is not None else "토큰 usage 없음")
+        log(f"  [{i:>3}/{len(cases)}] {c.cid:<44} {mark:<12} {r['sec']:>7.2f}s 호출 {r['calls']} {tok}")
     items_sum = summarize(rows)
     rec, _why = recommend(items_sum)
+    frec, fwhy = recommend_flow(items_sum)
     result = {"format": PROBE_FORMAT, "version": version, "client": client_kind, "quick": bool(quick),
-              "retries": retries, "items": items_sum, "recommend": rec,
+              "retries": retries, "items": items_sum, "recommend": rec, "recommend_flow": frec,
               "cases": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]}
     bad = check_exportable(result)
     if bad:
         raise ValueError("probe.json 반출 검사 실패: " + ", ".join(bad[:5]))
     (out / "probe.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    (out / "probe_recommend.yaml").write_text(recommend_yaml(rec, _why), encoding="utf-8")
+    (out / "probe_recommend.yaml").write_text(recommend_yaml(rec, _why, frec, fwhy), encoding="utf-8")
     return result
 
 
@@ -633,7 +833,19 @@ def lines(res: Dict[str, Any]) -> List[str]:
         c = it["context"]
         out.append("  context     " + " ".join(f"{k}:{'OK' if v['ok'] else (v['error'] or 'X')}"
                                              for k, v in c["by_chars"].items()) + f" · 연달아 성공 최대 {c['max_ok_chars']}자")
+    if "pick" in it:
+        p = it["pick"]
+        out.append(f"  pick        정확도 {p['acc']} · " + " ".join(f"{k}:{v['acc']}" for k, v in p["by_px"].items()))
+    if "agree" in it:
+        out.append("  agree       " + " · ".join(f"t={k} 일치 {v['agree']} 형식 {v['valid']} 종류 {v['kind_ok']} 통과 {v['pass']}"
+                                              for k, v in it["agree"]["by_temp"].items()))
+    u = it.get("usage")
+    if u:
+        out.append(f"  usage       토큰 실측 {u['with_tokens']} (호출 {u['n_calls']}) · 키 {','.join(u['keys']) or '-'}"
+                   f" · 입력 {u['in_tokens']} 출력 {u['out_tokens']}")
     lat = it["latency"]
     out.append(f"  latency     호출 {lat['n_calls']} · p50 {lat['p50']}s · p90 {lat['p90']}s · 최대 {lat['max']}s · 오류 {lat['errors']}")
     out.append("  권장: " + ", ".join(f"{k}={v}" for k, v in res["recommend"].items()))
+    if res.get("recommend_flow"):
+        out.append("  권장 flow: " + ", ".join(f"{k}={v}" for k, v in res["recommend_flow"].items()))
     return out

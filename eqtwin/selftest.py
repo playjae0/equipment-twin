@@ -142,18 +142,21 @@ def _e2e(cfg: dict) -> List[Check]:
 
 def _probe() -> Check:
     """llm-probe 통로를 mock LLM으로 짧게 돈다(사례 생성·채점·반출 검사). 사내 LLM 품질은 `llm-probe`로 따로 잰다."""
-    from mock.probe_sheets import make_sheets
+    from mock.probe_sheets import make_flow_sheets, make_sheets
 
     from .llm import MockClient
     from .llm.probe import build_cases, check_exportable, oracle_for, run_probe
     with tempfile.TemporaryDirectory(prefix="eqtwin_probe_") as td:
-        cases = build_cases(Path(td) / "w", quick=True, items=("json", "sheet_type"),
-                            sheets_fn=make_sheets)
+        cases = build_cases(Path(td) / "w", quick=True, items=("json", "sheet_type", "pick", "agree"),
+                            sheets_fn=make_sheets, flow_fn=make_flow_sheets)
         res = run_probe(MockClient(oracle_for(cases)), cases, Path(td) / "o", quick=True, client_kind="mock",
                         log=lambda s: None)
-        ok = (res["items"]["json"]["exact"] == 1.0 and res["items"]["sheet_type"]["acc"] == 1.0
-              and not check_exportable(res))
-    return ("OK" if ok else "FAIL"), "llm-probe 구조(mock)", f"사례 {len(cases)}건, 반출 검사 {'통과' if ok else '실패'}"
+        it = res["items"]
+        ok = (it["json"]["exact"] == 1.0 and it["sheet_type"]["acc"] == 1.0 and it["pick"]["acc"] == 1.0
+              and all(v["pass"] == 1.0 and v["agree"] == 1.0 for v in it["agree"]["by_temp"].values())
+              and "usage" in it and not check_exportable(res))
+    return ("OK" if ok else "FAIL"), "llm-probe 구조(mock, pick·agree·usage 포함)", \
+        f"사례 {len(cases)}건, 반출 검사 {'통과' if ok else '실패'}"
 
 
 def _agent(cfg: dict) -> Check:
