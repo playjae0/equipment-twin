@@ -1,8 +1,8 @@
-"""LLM 클라이언트 4종 + 기록 래퍼(llm-1.0).
+"""LLM 클라이언트 + 기록 래퍼(llm-1.0).
 
 | 클라이언트 | 용도 |
 |---|---|
-| MockClient | 밖에서 구조 시험. 정답(oracle)을 JSON 약속 형식으로 돌려주고, 정해진 비율로 형식 오류·틀린 답을 섞는다 |
+| ScriptClient | 밖 시험용. 정해 둔 답 또는 답 함수 |
 | OpenAIClient | 사내 기본. OpenAI chat.completions 형식 HTTP(httpx). openai 패키지를 쓰지 않는다 |
 | RawHTTPClient | OpenAI 형식이 아닐 때. 요청 본문 견본(body_template)과 응답 글자 경로(response_text_path)를 설정으로 지정 |
 | ReplayClient | 기록(jsonl)을 그대로 다시 돌려준다. 사내 실행을 밖에서 재현하거나 결과 일치 확인 |
@@ -10,11 +10,9 @@
 """
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import os
-import random
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -22,98 +20,30 @@ from typing import Any, Callable, Dict, List, Optional
 from .base import (LLMError, LLMRequest, LLMResponse, dig, fill_template, headers_with_key, openai_messages,
                    short)
 
-Oracle = Callable[[str, str], Optional[dict]]
+Answer = Callable[[LLMRequest], str]
 
 
-# ---- Mock ---------------------------------------------------------------------------------
-MOCK_ERROR_KINDS = ("format", "schema", "wrong_low", "wrong_high")
-# 기본 오류 종류에는 넣지 않는 것: right_low = 맞는 값을 낮은 신뢰도로(채택 안 됨 → 사람 확인 큐에 맞는 제안이 올라감, R12 카드 시험)
-MOCK_KINDS_ALL = MOCK_ERROR_KINDS + ("right_low",)
+# ---- 시험용 --------------------------------------------------------------------------------
+class ScriptClient:
+    """밖 시험용. 정해 둔 답 목록을 차례로 돌려주거나(answers), 요청을 받아 답 글자를 만드는 함수(fn)를 쓴다.
+    usage는 실제 API처럼 prompt_tokens·completion_tokens를 글자 수로 채운다."""
+    name = "script"
 
-
-def perturb(obj: Any, rng: random.Random) -> Any:
-    """출력 계약은 지키되 값이 틀린 답을 만든다: 숫자 하나를 바꾸거나, 목록 끝 항목을 뺀다."""
-    out = copy.deepcopy(obj)
-    nums: List[tuple] = []
-    lists: List[tuple] = []
-    strs: List[tuple] = []
-
-    def walk(o, parent, key):
-        if isinstance(o, bool):
-            return
-        if isinstance(o, (int, float)) and parent is not None:
-            nums.append((parent, key))
-        elif isinstance(o, str) and parent is not None:
-            strs.append((parent, key))
-        elif isinstance(o, dict):
-            for k, v in o.items():
-                walk(v, o, k)
-        elif isinstance(o, list):
-            if o:
-                lists.append((parent, key))
-            for i, v in enumerate(o):
-                walk(v, o, i)
-    walk(out, None, None)
-    if nums:
-        parent, key = nums[rng.randrange(len(nums))]
-        v = parent[key]
-        parent[key] = type(v)(v * 1.3 + 50) if isinstance(v, int) else v * 1.3 + 50.0
-    elif lists:
-        parent, key = lists[rng.randrange(len(lists))]
-        target = out if parent is None else parent[key]
-        target.pop()
-    elif strs:
-        parent, key = strs[rng.randrange(len(strs))]
-        v = parent[key]
-        parent[key] = _SWAP.get(v, v + "_X")
-    return out
-
-
-# 열거값은 같은 열거의 다른 값으로 바꿔 출력 계약을 지킨 채 틀리게 한다
-_CYCLES = [["ga", "assembly", "part", "layout", "excluded"], ["fixed", "prismatic", "revolute"],
-           ["frame", "conveyor", "linear_axis", "rotary_axis", "gripper", "station", "cover", "cabinet", "other"],
-           ["visible", "hidden", "center", "phantom", "dimension", "text", "border", "hatch", "other"],
-           ["position", "state", "alarm", "speed"]]
-_SWAP = {c[i]: c[(i + 1) % len(c)] for c in _CYCLES for i in range(len(c))}
-
-
-def envelope_text(output: Any, confidence: float, evidence: List[str], preface: str = "판단 결과입니다.") -> str:
-    body = json.dumps({"output": output, "confidence": confidence, "evidence": evidence}, ensure_ascii=False, indent=1)
-    return f"{preface}\n```json\n{body}\n```"
-
-
-class MockClient:
-    """정답 함수(oracle)를 답으로 쓰는 가짜 LLM. 오류는 요청(자리·범위·시도 번호)마다 결정적으로 정해진다."""
-    name = "mock"
-
-    def __init__(self, oracle: Optional[Oracle] = None, error_rate: float = 0.0, seed: int = 0,
-                 kinds=MOCK_ERROR_KINDS):
-        self.oracle = oracle or (lambda s, sc: None)
-        self.error_rate = error_rate
-        self.seed = seed
-        self.kinds = tuple(kinds)
+    def __init__(self, answers: Optional[List[str]] = None, fn: Optional[Answer] = None):
+        self.answers = list(answers or [])
+        self.fn = fn
+        self.n = 0
 
     def complete(self, req: LLMRequest) -> LLMResponse:
-        site, scope, attempt = req.meta.get("site_id", ""), req.meta.get("scope_id", ""), req.meta.get("attempt", 0)
-        rng = random.Random(f"{self.seed}|{site}|{scope}|{attempt}")
-        truth = self.oracle(site, scope)
-        if truth is None:
-            return LLMResponse(envelope_text(None, 0.0, ["주어진 자료로는 답할 근거가 없음"]),
-                               usage={"mock_kind": "abstain"}, model="mock")
-        kind = rng.choice(self.kinds) if rng.random() < self.error_rate else "ok"
-        if kind == "format":
-            text = "도면을 보면 정면 뷰 왼쪽 아래에 유닛이 있습니다. 결과는 위 설명과 같습니다."
-        elif kind == "schema":
-            text = envelope_text("형식이 맞지 않는 답", 0.9, ["mock 오류: 출력 계약 위반"])
-        elif kind == "wrong_low":
-            text = envelope_text(perturb(truth, rng), 0.4, ["mock 오류: 틀린 값, 낮은 신뢰도"])
-        elif kind == "right_low":
-            text = envelope_text(truth, 0.6, ["mock: 맞는 값, 낮은 신뢰도"])
-        elif kind == "wrong_high":
-            text = envelope_text(perturb(truth, rng), 0.92, ["mock 오류: 틀린 값, 높은 신뢰도"])
+        if self.fn is not None:
+            text = self.fn(req)
+        elif self.n < len(self.answers):
+            text = self.answers[self.n]
         else:
-            text = envelope_text(truth, 0.95, ["mock oracle"])
-        return LLMResponse(text, usage={"mock_kind": kind}, model="mock")
+            raise LLMError("script: 준비된 답이 없음")
+        self.n += 1
+        return LLMResponse(text, usage={"prompt_tokens": req.text_chars() // 3,
+                                        "completion_tokens": len(text) // 3}, model="script")
 
 
 # ---- HTTP 공통 ------------------------------------------------------------------------------
@@ -336,22 +266,14 @@ class ExchangeClient:
         raise ExchangePending(reqp)
 
 
-def make_client(cfg: dict, oracle: Optional[Oracle] = None, kind: Optional[str] = None,
-                record_path: Optional[Path] = None, replay_path: Optional[Path] = None):
-    """설정(config llm 절)으로 클라이언트를 만든다. kind가 'none'이면 None(LLM 자리는 사람 확인 큐로)."""
+def make_client(cfg: dict, kind: Optional[str] = None, record_path: Optional[Path] = None,
+                replay_path: Optional[Path] = None):
+    """설정(config llm 절)으로 클라이언트를 만든다. kind가 'none'이면 None."""
     llm = cfg.get("llm", cfg)
     kind = kind or llm.get("client", "none")
     if kind in ("none", "", None):
         return None
-    if kind == "mock":
-        m = llm.get("mock", {})
-        kinds = tuple(m.get("kinds") or MOCK_ERROR_KINDS)
-        bad = [k for k in kinds if k not in MOCK_KINDS_ALL]
-        if bad:
-            raise LLMError(f"llm.mock.kinds 알 수 없는 값: {bad} (가능: {', '.join(MOCK_KINDS_ALL)})")
-        client = MockClient(oracle, error_rate=float(m.get("error_rate", 0.0)), seed=int(m.get("seed", 0)),
-                            kinds=kinds)
-    elif kind == "openai":
+    if kind == "openai":
         o = llm.get("openai", {})
         client = OpenAIClient(o.get("base_url", ""), o.get("model", ""), o.get("api_key_env", "EQTWIN_LLM_KEY"),
                               float(o.get("timeout_s", 120)), float(o.get("temperature", 0.0)), o.get("extra_body"),

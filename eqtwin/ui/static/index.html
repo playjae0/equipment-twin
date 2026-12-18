@@ -7,143 +7,48 @@
 </head>
 <body>
 <header id="top">
-  <span class="brand">eqtwin 작업대</span>
-  <button id="btnPickFiles" title="DWG·DXF 파일을 골라 새 설비 폴더로 올리고 도면을 검사합니다">도면 파일 올리기</button>
-  <button id="btnPickDir" title="설비 폴더를 통째로 올리고 도면을 검사합니다 (도면이 든 폴더마다 설비 1대)">설비 폴더 올리기</button>
+  <span class="brand">eqtwin 작업대</span> <span id="ver" class="small"></span>
+  <button id="btnPickFiles" title="DWG·DXF 파일을 골라 새 설비 폴더로 올립니다">도면 파일 올리기</button>
+  <button id="btnPickDir" title="설비 폴더를 통째로 올립니다 (도면이 든 폴더마다 설비 1대)">설비 폴더 올리기</button>
   <input type="file" id="fileInput" class="hidden" multiple accept=".dwg,.dxf,.DWG,.DXF">
   <input type="file" id="dirInput" class="hidden" webkitdirectory multiple>
-  <select id="folderSel" title="설비 폴더 (DWG·DXF가 든 폴더, 올린 폴더 포함)"></select>
+  <select id="folderSel" title="DWG·DXF가 든 폴더 (올린 폴더 포함)"></select>
   <input id="folderPath" size="40" placeholder="설비 폴더 경로 (DWG·DXF가 바로 든 폴더)">
-  <label title="워크플로우 = 정해진 단계(영역 → LLM 계획 → 치수 결합 → 형상 → 검증)로 한 장씩(기본) · LLM 작업자 = LLM이 도구를 자유롭게 부름(이전) · 판단 자리 = 규칙 우선(이전)">방식 <select id="optMode">
-    <option value="flow">워크플로우</option><option value="agent">LLM 작업자(이전)</option><option value="sites">판단 자리(이전)</option></select></label>
-  <label>LLM <select id="optLlm">
-    <option value="">설정값</option><option value="none">none</option><option value="mock">mock</option>
-    <option value="openai">openai</option><option value="rawhttp">rawhttp</option><option value="exchange">exchange(파일 주고받기)</option><option value="script">script(시험용)</option></select></label>
-  <label class="sitesOnly" title="mock 폴더의 labels.json으로 S08·S20을 채움 (시험용)"><input type="checkbox" id="optFixture"> 정답 레이블</label>
-  <label class="sitesOnly" title="자기 대조 불통 시 진단 루프(S22~S24)"><input type="checkbox" id="optDiag"> 진단 루프</label>
-  <label class="sitesOnly" title="작업 폴더에 남은 사람 답·수정을 이어서 씀"><input type="checkbox" id="optResume" checked> 이어서</label>
-  <label class="flowOnly" title="폴더 안 도면 중 이번에 돌릴 한 장(처음 시작하면 목록이 채워짐)">도면 <select id="flowFile"><option value="">첫 장</option></select></label>
-  <label class="flowOnly" title="켜면 영역(뷰·도곽) 제안에서 멈춰 사람이 확인합니다. 끄면 확인 없이 끝까지 돕니다"><input type="checkbox" id="flowConfirm" checked> 영역 확인</label>
-  <button id="btnFlow" class="flowOnly" title="고른 도면 한 장을 정해진 단계로 돌립니다. 영역 확인이 켜져 있으면 영역 제안에서 멈춥니다">워크플로우 시작</button>
-  <button id="btnAgent" class="agentOnly" title="LLM이 도면을 보고 도구를 하나씩 불러 3D를 만듭니다. 과정은 가운데 [LLM 작업 과정] 탭에 실시간으로 보입니다">LLM에게 3D 맡기기</button>
-  <button id="btnAgentStop" class="agentOnly" title="LLM 작업을 지금 단계에서 멈춥니다. 그때까지 만든 명세로 3D와 보고를 남깁니다">LLM 작업 멈추기</button>
-  <button id="btnSurvey" class="sitesOnly" title="폴더 안 도면을 DXF로 바꾸고 종류·처리 가능 여부를 검사해 3D로 만들 도면을 고릅니다">도면 검사하기</button>
-  <button id="btnOpen" class="sitesOnly" title="고른 도면(없으면 폴더 도면 전부)으로 판단을 돌려 명세와 3D를 만듭니다">3D 만들기 시작</button>
-  <button id="btnRerun" class="sitesOnly" title="저장한 사람 답·명세 수정을 반영해 명세와 3D를 다시 만듭니다">답 반영해 다시 만들기</button>
-  <span id="files"></span>
+  <button id="btnOpen" title="폴더를 엽니다. DWG는 DXF로 바꿉니다">폴더 열기</button>
 </header>
-<div id="flowBar">
-  <span class="step" id="flow1">① 도면 넣기</span><span class="step" id="flow2">② 고르기·진단</span><span class="step" id="flow3">③ 범위 지정</span><span class="step" id="flow4">④ 제안 확인</span><span class="step" id="flow5">⑤ 명세·3D</span>
-  <span id="flowTodo"></span>
-  <span id="flowWhy"></span>
-</div>
-<div id="summary">DWG·DXF 파일이나 설비 폴더를 이 창에 끌어다 놓으면 올리고 도면을 조사합니다(한 설비 도면뿐이면 바로 실행). 이미 있는 폴더는 목록에서 고르세요.</div>
-<div id="dropOverlay" class="hidden"><div>여기에 놓으면 새 설비로 올리고 도면을 조사합니다(한 설비 도면뿐이면 바로 실행)<br>
-  <span class="small">DWG·DXF 파일 여러 개 = 설비 1대 · 폴더 = 도면이 바로 든 폴더마다 설비 1대</span></div></div>
+<div id="summary">DWG·DXF 파일이나 설비 폴더를 이 창에 끌어다 놓으면 올리고 엽니다. 이미 있는 폴더는 목록에서 고르세요.</div>
 <main>
-  <section id="paneDrawing">
-    <div class="paneHead">도면 <span id="sheetTabs"></span>
-      <button id="btnFit" title="확대·이동한 도면을 전체가 보이게 되돌립니다">도면 전체 보기</button>
-      <button id="btnBox" title="도면 위를 끌어 사각형을 그리면 고른 항목(뷰·유닛·범위)의 답이 됩니다">범위 상자 그리기</button>
-      <select id="boxKind" class="hidden" title="그릴 뷰의 종류(S02)">
-        <option value="front">정면</option><option value="top">평면</option><option value="side_right">오른쪽 측면</option>
-        <option value="side_left">왼쪽 측면</option><option value="rear">배면</option><option value="bottom">저면</option>
-        <option value="section">단면</option><option value="detail">상세</option><option value="iso">등각</option>
-        <option value="unknown">모름</option></select>
-      <select id="boxUnit" class="hidden" title="상자가 가리킬 유닛(S07)"></select>
-      <span id="boxHint" class="small"></span></div>
-    <div id="svgWrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
-      <img id="agentImg" class="hidden" alt="LLM이 본 그림"></div>
-  </section>
-  <section id="paneSpec">
+  <section id="paneList">
+    <div class="paneHead">도면</div>
+    <div id="drawList"></div>
+    <div class="paneHead">영역 <span class="small">(그림에서 끌어서 상자 추가)</span></div>
+    <div id="regionList"></div>
     <div class="paneHead">
-      <button class="tab flowOnly" data-tab="flow" title="단계별 결과, 영역 표, LLM 계획, 호출별 토큰·시간, 검증 V1~V5, 내려받기">워크플로우 <span id="fCount"></span></button>
-      <button class="tab agentOnly" data-tab="agent" title="LLM이 부른 도구·이유·결과·그림·대조 점수와 보고, 지시 칸">LLM 작업 과정 <span id="aCount"></span></button>
-      <button class="tab sitesOnly" data-tab="pick" title="[도면 검사하기] 결과: 도면별 종류·변환·처리 가능 여부와 고르기">도면 검사 결과 <span id="pCount"></span></button>
-      <button class="tab on sitesOnly" data-tab="units" title="만든 유닛(부품) 목록과 명세 수정">유닛</button>
-      <button class="tab sitesOnly" data-tab="queue" title="규칙·LLM이 확신하지 못해 사람 답을 기다리는 항목">사람 확인 큐 <span id="qCount"></span></button>
-      <button class="tab sitesOnly" data-tab="issues" title="남은 문제와 도면-3D 자기 대조 결과">문제·대조 <span id="iCount"></span></button>
+      <select id="regionKind" title="새 상자의 종류"></select>
+      <button id="btnRegionSave">영역 저장</button>
+      <button id="btnRegionClear">영역 모두 지우기</button>
     </div>
-    <div id="tabPick" class="tabBody hidden">
-      <div id="pickHead" class="hint">[도면 고르기]를 누르면 폴더 안 도면마다 처리 가능성(자동 가능 · 영역 지정 필요 · 3D화 어려움)과 이유를 보여 줍니다.</div>
-      <div id="pickList"></div>
-      <div class="detailHead"><button id="btnCropOk" title="미리보기의 붉은 상자(제안 범위)가 이번 설비 도곽을 감싸고 있으면 그 범위로 확정합니다">제안 범위 확정</button>
-        <button id="btnPickSave" title="체크한 도면·범위를 저장(prep.json)하고 그것만으로 3D를 만듭니다">고른 도면으로 3D 만들기</button>
-        <button id="btnPickClear" title="저장한 고르기(prep.json)를 지워 다음 실행에 폴더 도면 전부를 씁니다">도면 선택 지우기</button></div>
-      <div id="pickMsg" class="msg"></div>
-    </div>
-    <div id="tabFlow" class="tabBody hidden">
-      <div id="flowHead" class="hint">[워크플로우 시작]을 누르면 도면 한 장을 정해진 단계로 돌립니다: 번호 매기기 → 영역(뷰·도곽) → LLM 계획(번호·형상 종류만) → 치수 결합 → 형상 → 검증.</div>
-      <div id="flowStages" class="small"></div>
-      <div class="sub"><b>영역</b> <span class="small">도면의 색 상자. 종류·뷰를 고치거나 상자를 더 그린 뒤 확정합니다</span></div>
-      <div id="flowRegions"></div>
-      <div class="detailHead">
-        <button id="btnFlowBox" title="도면 위를 끌어 영역 상자를 하나 더 그립니다(기본 종류 view, 뷰 이름은 표에서 고름)">영역 상자 추가</button>
-        <button id="btnFlowConfirm" title="표의 영역으로 확정하고 다음 단계(LLM 계획 → 형상 → 검증)를 이어서 돌립니다">영역 확정하고 계속</button></div>
-      <div class="sub"><b>계획</b> <span class="small">LLM(또는 규칙)이 고른 형상 종류와 번호. 숫자는 코드가 도면 치수에서 채웁니다</span></div>
-      <div id="flowPlan" class="small"></div>
-      <div class="sub"><b>LLM 호출</b> <span class="small">호출별 단계·입력/출력 토큰(실측 또는 추정)·시간</span></div>
-      <div id="flowCalls" class="small"></div>
-      <div class="sub"><b>검증</b></div>
-      <div id="flowVerify" class="small"></div>
-      <div class="detailHead"><textarea id="flowInstr" rows="2" spellcheck="false"
-        placeholder="LLM에게 덧붙일 말(선택). 예: 바깥은 원기둥, 가운데 관통 구멍"></textarea></div>
-      <div id="flowMsg" class="msg"></div>
-      <div id="flowFiles" class="small"></div>
-    </div>
-    <div id="tabAgent" class="tabBody hidden">
-      <div id="agentHead" class="hint">[LLM에게 3D 맡기기]를 누르면 LLM이 도면을 보고 도구를 하나씩 부릅니다. 단계마다 무엇을 왜 했는지가 여기에 쌓입니다.</div>
-      <div id="agentSteps"></div>
-      <div id="agentReport" class="card hidden"></div>
-      <div class="detailHead"><textarea id="agentInstr" rows="2" spellcheck="false"
-        placeholder="LLM에게 지시(한국어 문장). 예: 유닛은 프레임·모터·레일 3개로 나눠 / 오른쪽 아래 표는 무시해 / 모터는 원기둥으로"></textarea></div>
-      <div class="detailHead">
-        <button id="btnAgentInstr" title="일하는 중이면 다음 단계부터 지시를 따릅니다. 끝난 뒤면 다음 [지시 반영해 이어서 하기]에 씁니다">지시 보내기</button>
-        <button id="btnAgentCont" title="지금까지의 작업 상태에서 지시를 반영해 LLM이 이어서 일합니다(지시는 계속 쌓임)">지시 반영해 이어서 하기</button>
-        <button id="btnAgentRestart" title="작업 상태를 비우고 처음부터 다시 맡깁니다(쓴 지시는 그대로 씀)">처음부터 다시 맡기기</button></div>
-      <div id="agentMsg" class="msg"></div>
-      <div id="agentFiles" class="small"></div>
-    </div>
-    <div id="tabUnits" class="tabBody">
-      <div id="unitList"></div>
-      <div id="unitDetail" class="detail">
-        <div class="detailHead"><b id="unitTitle">유닛을 고르세요</b>
-          <button id="btnApply" title="위에 고친 명세 값을 3D에 반영합니다">명세 수정 적용</button><button id="btnUndo" title="마지막 명세 수정을 취소하고 3D를 되돌립니다">마지막 수정 되돌리기</button></div>
-        <div class="hint">고칠 수 있는 필드: name, function_class, parent, attach(pos·rot), shape, joint, repeat, tags, bom_items. 적용하면 명세 검사·자기 대조·3D를 다시 계산합니다.</div>
-        <textarea id="unitJson" spellcheck="false"></textarea>
-        <div id="unitMsg" class="msg"></div>
-        <div id="unitProv" class="small"></div>
-      </div>
-    </div>
-    <div id="tabQueue" class="tabBody hidden">
-      <div id="queueList"></div>
-      <div id="queueDetail" class="detail">
-        <div class="detailHead"><b id="qTitle">항목을 고르세요</b></div>
-        <div id="qDesc" class="hint"></div>
-        <div id="qCard" class="card"></div>
-        <div class="detailHead"><button id="btnOk" title="카드의 제안을 그대로 답으로 저장합니다. 남은 항목이 없으면 바로 다시 만듭니다">제안대로 저장</button>
-          <button id="btnFix" title="제안이 틀리면 답을 직접 씁니다(JSON 편집 열림)">답 직접 쓰기</button>
-          <button id="btnSkip" title="이 항목은 미루고 다음 항목으로 넘어갑니다">나중에 하기</button></div>
-        <div id="qBoxHint" class="small"></div>
-        <div id="qMsg" class="msg"></div>
-        <details id="qEdit"><summary>고치기(JSON 직접)</summary>
-          <div class="detailHead"><button id="btnAnswer" title="위 JSON 답을 저장합니다(반영은 [답 반영해 다시 만들기])">쓴 답 저장</button><button id="btnUnanswer" title="이 항목에 저장한 답을 지웁니다">저장한 답 지우기</button></div>
-          <textarea id="qJson" spellcheck="false"></textarea></details>
-        <details><summary>자리 입력(context) 미리보기</summary><pre id="qCtx"></pre></details>
-        <details><summary>출력 형식(schema)</summary><pre id="qSchema"></pre></details>
-      </div>
-    </div>
-    <div id="tabIssues" class="tabBody hidden"><div id="issueList"></div></div>
+    <div id="regionMsg" class="msg"></div>
+  </section>
+  <section id="paneSheet">
+    <div class="paneHead"><span id="sheetName">도면을 고르세요</span>
+      <button id="btnRun" title="고른 도면을 단계별로 실행합니다. 단계가 끝날 때마다 오른쪽에 표시됩니다">실행</button></div>
+    <div id="sheetWrap"><svg id="sheet" xmlns="http://www.w3.org/2000/svg"></svg></div>
   </section>
   <section id="pane3d">
-    <div class="paneHead">3D <button id="btnHome" title="관절을 원위치로, 시점을 처음으로 되돌립니다">3D 원위치로</button>
-      <button id="btnViewIso" title="3D를 비스듬히 위에서 봅니다(등각)">비스듬히 보기</button><button id="btnViewFront" title="3D를 정면도 방향에서 봅니다">정면에서 보기</button><button id="btnViewTop" title="3D를 평면도 방향(위)에서 봅니다">위에서 보기</button><button id="btnViewSide" title="3D를 우측면도 방향에서 봅니다">옆에서 보기</button>
-      <span class="small">끌기: 회전 · 오른쪽 끌기: 이동 · 휠: 확대 · 클릭: 유닛 선택</span></div>
-    <canvas id="gl"></canvas>
-    <div id="joints"></div>
+    <div class="paneHead">3D
+      <button data-view="iso" class="vbtn">등각</button><button data-view="front" class="vbtn">정면</button>
+      <button data-view="top" class="vbtn">평면</button><button data-view="side_right" class="vbtn">우측</button>
+      <button id="btnResetView">처음 시점</button></div>
+    <canvas id="viewer"></canvas>
+    <div class="paneHead">단계 <span id="runHead" class="small"></span></div>
+    <div id="stageList"></div>
+    <div class="paneHead">내려받기</div>
+    <div id="downloads"></div>
   </section>
 </main>
 <footer id="status"></footer>
+<div id="dropOverlay" class="hidden"><div>여기에 놓으면 올립니다<div class="small">DWG·DXF 파일 또는 설비 폴더</div></div></div>
 <script src="/static/viewer.js"></script>
 <script src="/static/app.js"></script>
 </body>

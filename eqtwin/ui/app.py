@@ -1,9 +1,14 @@
 """작업대 화면 서버(localhost). `python run.py ui` 가 띄운다.
 
-외부 접속을 받지 않도록 기본 host는 127.0.0.1. 화면 파일은 eqtwin/ui/static (외부 CDN 없음, D-058).
+외부 접속을 받지 않도록 기본 host는 127.0.0.1. 화면 파일은 eqtwin/ui/static (외부 CDN 없음).
+흐름: 폴더 고르기 또는 끌어다 놓기 → DWG면 DXF로 변환 → 도면 그림·영역 표시 → 실행(단계가 끝날 때마다 화면에 표시)
+→ 3D 보기(model.step → 화면 삼각형).
 """
 from __future__ import annotations
 
+import json
+import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -12,203 +17,256 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..pipeline.session import RunOptions
-from .agent_job import AgentJob, ClientFactory
-from .flow_job import FlowFactory, FlowJob
-from .workbench import (Workbench, WorkbenchError, default_drawings_root, folders_note, list_folders,
-                        new_upload_folder, upload_root, upload_target)
+from .. import __version__
+from ..io.dwg import prepare_drawings
+from .files import (UiError, default_drawings_root, folders_note, list_folders, new_upload_folder, safe_name,
+                    upload_root, upload_target, work_root)
 
 STATIC = Path(__file__).resolve().parent / "static"
-DOWNLOADABLE = {"spec.json", "model.glb", "model.joints.json", "report.json", "human_queue.json", "calls.jsonl",
-                "human_answers.json", "edits.json", "diag.json", "prep.json", "survey.json"}
+DOWNLOADABLE = {"model.step", "model.glb", "s0.json", "run.json", "regions.json", "calls.jsonl"}
+REGION_KINDS = ("view", "part", "iso", "section", "detail", "table", "title", "other")
 
 
 class OpenReq(BaseModel):
     path: str
-    llm: Optional[str] = None
-    fixture: Optional[str] = None      # "auto" = 폴더의 labels.json
-    diag: Optional[bool] = None
-    resume: bool = True
-    use_prep: bool = True              # 작업 폴더의 prep.json(도면 고르기)을 쓸지
-
-
-class SurveyReq(BaseModel):
-    path: str
-    llm: Optional[str] = None
-
-
-class PrepReq(BaseModel):
-    path: str
-    prep: Dict[str, Any]
-
-
-class PrepAnswerReq(BaseModel):
-    path: str
-    key: str
-    output: Optional[Dict[str, Any]] = None
 
 
 class UploadReq(BaseModel):
     name: str
 
 
-class AnswerReq(BaseModel):
-    key: str
-    output: Dict[str, Any]
-
-
-class OkReq(BaseModel):
-    key: str
-    auto_rerun: bool = True            # 남은 항목이 없으면 바로 다시 실행
-
-
-class BoxReq(BaseModel):
-    key: str
-    box: List[float]                   # 도면 좌표 x0, y0, x1, y1
-    kind: Optional[str] = None         # S02 뷰 종류
-    label: Optional[str] = None
-    unit_key: Optional[str] = None     # S07: 없으면 새 유닛
-    view_id: Optional[str] = None      # S07: 없으면 상자 중심이 든 뷰
-    auto_rerun: bool = False
-
-
-class SurveyBoxReq(BaseModel):
-    path: str
-    file: str
-    box: List[float]
-
-
-class EditReq(BaseModel):
-    unit: str
-    value: Dict[str, Any]
-
-
-class AgentStartReq(BaseModel):
-    path: str
-    llm: Optional[str] = None
-    instr: List[str] = []
-    cont: bool = False                 # 이전 실행의 작업 상태에서 이어서(지시 누적)
-    max_steps: Optional[int] = None
-
-
-class AgentInstrReq(BaseModel):
-    text: str
-
-
-class FlowStartReq(BaseModel):
-    path: str
-    llm: Optional[str] = None          # none = 규칙 기준선, openai·rawhttp·exchange:폴더
-    file: Optional[str] = None         # 폴더 안 도면 1장(없으면 첫 장)
-    confirm: str = "human"             # human = S1에서 멈춰 영역 확인
-    instr: str = ""
-
-
-class FlowRegionsReq(BaseModel):
+class RegionsReq(BaseModel):
+    stem: str
     regions: List[Dict[str, Any]]
 
 
-class PoseReq(BaseModel):
-    q: Dict[str, float]
+class RunReq(BaseModel):
+    stem: str
 
 
-def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
-               start_opts: Optional[RunOptions] = None, agent_factory: Optional[ClientFactory] = None,
-               flow_factory: Optional[FlowFactory] = None) -> FastAPI:
-    wb = Workbench(cfg, work_root)
-    job = AgentJob(wb, agent_factory)
-    fjob = FlowJob(wb, flow_factory)
-    mode = str((cfg.get("agent") or {}).get("mode", "agent"))
-    ucfg = cfg.get("ui") or {}
-    app = FastAPI(title="eqtwin 작업대", docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.wb = wb
-    app.state.job = job
-    app.state.flow = fjob
-    if start is not None and mode == "sites":
-        wb.open(start, start_opts or RunOptions())
+class Session:
+    """열린 설비 폴더 하나와 그 실행 상태."""
 
-    @app.exception_handler(WorkbenchError)
-    async def _wb_err(_req: Request, e: WorkbenchError):
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.root = work_root(cfg)
+        self.src: Optional[Path] = None
+        self.dxf_dir: Optional[Path] = None
+        self.convert: Optional[dict] = None
+        self.jobs: Dict[str, dict] = {}
+        self.lock = threading.Lock()
+
+    # ---- 폴더 ----------------------------------------------------------------------------------
+    def work(self) -> Path:
+        if self.src is None:
+            raise UiError("열린 폴더가 없음")
+        return self.root / safe_name(self.src.name, "equipment")
+
+    def open(self, path: str) -> dict:
+        src = Path(path)
+        if not src.is_dir():
+            raise UiError(f"폴더 없음: {path}")
+        self.src = src
+        dxf_dir, rep = prepare_drawings(src, self.work(), self.cfg.get("dwg") or {})
+        self.dxf_dir = dxf_dir
+        self.convert = None
+        if rep is not None:
+            self.convert = {"total": len(rep.items), "ok": rep.ok, "codes": rep.codes(), "message": rep.message(),
+                            "failed": [{"file": i.src, "code": i.code} for i in rep.failed]}
+        return self.state()
+
+    def drawings(self) -> List[dict]:
+        if self.dxf_dir is None:
+            return []
+        out = []
+        files = {p.name: p for p in list(self.dxf_dir.glob("*.dxf")) + list(self.dxf_dir.glob("*.DXF"))}
+        for name in sorted(files):
+            p = files[name]
+            w = self.work() / safe_name(p.stem, "sheet")
+            out.append({"stem": p.stem, "file": p.name, "kb": round(p.stat().st_size / 1024, 1),
+                        "regions": (w / "regions.json").exists(), "model": (w / "model.step").exists(),
+                        "answer": (p.parent / f"{p.stem}.answer.json").exists()})
+        return out
+
+    def dxf(self, stem: str) -> Path:
+        if self.dxf_dir is None:
+            raise UiError("열린 폴더가 없음")
+        s = safe_name(stem, "")
+        for ext in (".dxf", ".DXF"):
+            p = self.dxf_dir / (s + ext)
+            if s and p.exists():
+                return p
+        raise UiError(f"도면 없음: {stem}")
+
+    def stem_dir(self, stem: str) -> Path:
+        d = self.work() / safe_name(stem, "sheet")
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def state(self) -> dict:
+        return {"version": __version__, "opened": self.src is not None, "src": str(self.src) if self.src else None,
+                "dxf_dir": str(self.dxf_dir) if self.dxf_dir else None, "convert": self.convert,
+                "drawings": self.drawings()}
+
+    # ---- 그림·영역 -------------------------------------------------------------------------------
+    def sheet(self, stem: str, px: int) -> tuple:
+        from ..io import sheet as SH
+        src = self.dxf(stem)
+        d = self.stem_dir(stem)
+        key = d / f"sheet_{px}.png"
+        meta = d / f"sheet_{px}.json"
+        if key.exists() and meta.exists() and key.stat().st_mtime >= src.stat().st_mtime:
+            return key.read_bytes(), json.loads(meta.read_text(encoding="utf-8"))
+        png, ext = SH.render_png(SH.load(src), px)
+        info = {"extent": [round(x, 4) for x in ext], "px": px}
+        key.write_bytes(png)
+        meta.write_text(json.dumps(info), encoding="utf-8")
+        return png, info
+
+    def regions(self, stem: str) -> List[dict]:
+        self.dxf(stem)
+        p = self.stem_dir(stem) / "regions.json"
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+
+    def save_regions(self, stem: str, regions: List[dict]) -> List[dict]:
+        self.dxf(stem)
+        out = []
+        for r in regions:
+            box = r.get("box")
+            if not (isinstance(box, list) and len(box) == 4 and all(isinstance(x, (int, float)) for x in box)):
+                raise UiError("영역 box는 숫자 4개(x0, y0, x1, y1)")
+            kind = r.get("kind", "view")
+            if kind not in REGION_KINDS:
+                raise UiError(f"영역 종류 {kind}: {', '.join(REGION_KINDS)} 중 하나")
+            x0, y0, x1, y1 = box
+            out.append({"box": [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)], "kind": kind,
+                        "label": str(r.get("label", ""))[:40], "part": str(r.get("part", ""))[:40]})
+        (self.stem_dir(stem) / "regions.json").write_text(json.dumps(out, ensure_ascii=False, indent=1),
+                                                          encoding="utf-8")
+        return out
+
+    # ---- 실행 ----------------------------------------------------------------------------------
+    def run(self, stem: str) -> dict:
+        self.dxf(stem)
+        with self.lock:
+            j = self.jobs.get(stem)
+            if j and j["status"] == "running":
+                return self.job(stem)
+            j = {"stem": stem, "status": "running", "stages": [], "started": time.time(), "error": None}
+            self.jobs[stem] = j
+        threading.Thread(target=self._run, args=(stem, j), daemon=True).start()
+        return self.job(stem)
+
+    def _stage(self, j: dict, name: str, fn) -> Any:
+        st = {"name": name, "status": "running", "t0": time.time(), "sec": None, "note": ""}
+        j["stages"].append(st)
+        try:
+            out = fn()
+            st["status"] = "ok"
+            st["note"] = out.get("note", "") if isinstance(out, dict) else ""
+            return out
+        except Exception as e:
+            st["status"] = "fail"
+            st["note"] = f"{type(e).__name__}: {e}"[:300]
+            raise
+        finally:
+            st["sec"] = round(time.time() - st["t0"], 2)
+
+    def _run(self, stem: str, j: dict) -> None:
+        from ..io import sheet as SH
+        d = self.stem_dir(stem)
+        try:
+            def s0():
+                st = SH.stats(SH.load(self.dxf(stem)))
+                (d / "s0.json").write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+                return {"note": f"엔티티 {st['total']['entities']} · 레이어 {len(st['layers'])} · "
+                                f"치수 {st['types'].get('DIMENSION', 0)}"}
+            self._stage(j, "S0 도면 읽기", s0)
+            ans = self.dxf(stem).parent / f"{stem}.answer.json"
+            if ans.exists():
+                self._stage(j, "시험 세트 정답 모델", lambda: self._answer_model(ans, d))
+            j["status"] = "ok"
+        except Exception as e:     # 단계 기록에 이미 남김
+            j["status"] = "fail"
+            j["error"] = f"{type(e).__name__}: {e}"[:300]
+        j["sec"] = round(time.time() - j["started"], 2)
+        (d / "run.json").write_text(json.dumps(self.job(stem), ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def _answer_model(self, ans: Path, d: Path) -> dict:
+        """시험 세트 도면이면 정답 CadQuery 모델을 실행해 model.step으로(화면·내보내기 경로 점검용)."""
+        import cadquery as cq
+
+        from ..cad import export as E
+        from ..testset.gen import run_model
+        a = json.loads(ans.read_text(encoding="utf-8"))
+        shapes, x = [], 0.0
+        for p in a.get("parts", []):
+            s, _ = run_model(p["name"], d / "_answer")
+            shapes.append(s.moved(cq.Location(cq.Vector(x, 0, 0))))
+            x += s.BoundingBox().xlen + 30.0
+        if not shapes:
+            return {"note": "부품 없음"}
+        E.write_step(cq.Compound.makeCompound(shapes), d / "model.step")
+        gl = d / "model.glb"
+        if gl.exists():
+            gl.unlink()
+        return {"note": f"부품 {len(shapes)}개 → model.step"}
+
+    def job(self, stem: str) -> dict:
+        j = self.jobs.get(stem)
+        if j is None:
+            p = self.stem_dir(stem) / "run.json"
+            return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"stem": stem, "status": "none",
+                                                                                 "stages": []}
+        out = {k: v for k, v in j.items() if k != "stages"}
+        out["stages"] = [{k: v for k, v in s.items() if k != "t0"}
+                         | {"sec": s["sec"] if s["sec"] is not None else round(time.time() - s["t0"], 2)}
+                         for s in list(j["stages"])]
+        return out
+
+    def model(self, stem: str) -> dict:
+        from ..cad import export as E
+        p = self.stem_dir(stem) / "model.step"
+        if not p.exists():
+            return dict(E.EMPTY_MODEL)
+        tol = float((self.cfg.get("cad") or {}).get("mesh_tol", 0.1))
+        shp = E.load(p)
+        return E.viewer_payload([(f"P{i + 1}", s) for i, s in enumerate(shp.Solids() or [shp])], tol=tol)
+
+
+def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
+    app = FastAPI(title="eqtwin 작업대", version=__version__)
+    S = Session(cfg)
+    app.state.session = S
+    px_default = int((cfg.get("ui") or {}).get("sheet_px", 1600))
+    max_mb = float((cfg.get("ui") or {}).get("upload_max_mb", 300))
+    if start is not None:
+        S.open(str(start))
+
+    @app.exception_handler(UiError)
+    async def _ui_err(_req, e: UiError):
         return JSONResponse({"error": str(e)}, status_code=400)
+
+    def px_of(px: int) -> int:
+        return max(256, min(4096, px or px_default))
 
     @app.get("/")
     def index():
         return FileResponse(STATIC / "index.html")
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
-
     @app.get("/api/state")
     def state():
-        st = wb.state()
-        st["mode"] = mode
-        if start is not None:
-            st["start"] = str(start)
-        st["agent"] = {k: v for k, v in job.state(10 ** 9).items() if k != "steps"}
-        st["flow"] = {k: fjob.state()[k] for k in ("status", "file", "llm")}
-        return st
-
-    # ---- 워크플로우(R24, 문서 08) ---------------------------------------------------------
-    @app.post("/api/flow/start")
-    def flow_start(req: FlowStartReq):
-        if req.confirm not in ("human", "auto", "none"):
-            raise HTTPException(400, "confirm은 human/auto/none")
-        return fjob.start(Path(req.path), req.llm or None, req.file or None, req.confirm, req.instr)
-
-    @app.get("/api/flow/state")
-    def flow_state():
-        return fjob.state()
-
-    @app.post("/api/flow/regions")
-    def flow_regions(req: FlowRegionsReq):
-        return fjob.set_regions(req.regions)
-
-    @app.get("/api/flow/sheet")
-    def flow_sheet():
-        return fjob.sheet()
-
-    @app.get("/api/flow/model")
-    def flow_model():
-        return fjob.model()
-
-    @app.get("/api/flow/file/{name}")
-    def flow_file(name: str):
-        return FileResponse(fjob.file(name), filename=name)
-
-    # ---- LLM 에이전트(R20) ----------------------------------------------------------------
-    @app.post("/api/agent/start")
-    def agent_start(req: AgentStartReq):
-        return job.start(Path(req.path), req.llm or None, req.instr, req.cont, req.max_steps)
-
-    @app.get("/api/agent/state")
-    def agent_state(since: int = 0):
-        return job.state(since)
-
-    @app.post("/api/agent/instr")
-    def agent_instr(req: AgentInstrReq):
-        return job.instruct(req.text)
-
-    @app.post("/api/agent/stop")
-    def agent_stop():
-        return job.stop()
-
-    @app.get("/api/agent/img/{n}/{k}.png")
-    def agent_img(n: int, k: int):
-        return Response(job.image(n, k), media_type="image/png")
-
-    @app.get("/api/agent/model")
-    def agent_model():
-        return job.model()
-
-    @app.get("/api/agent/file/{name}")
-    def agent_file(name: str):
-        return FileResponse(job.file(name), filename=name)
+        return S.state()
 
     @app.get("/api/folders")
-    def folders(root: Optional[str] = None):
-        r = Path(root) if root else default_drawings_root(cfg)
-        rows = list_folders(r)
-        up = upload_root(cfg)
-        ups = sorted(list_folders(up, source="upload"), key=lambda x: -x["mtime"]) if up != r else []
-        return {"root": str(r), "upload_root": str(up), "folders": ups + rows, "note": folders_note(r, rows)}
+    def folders():
+        root = default_drawings_root(cfg)
+        rows = list_folders(root) + list_folders(upload_root(cfg), source="upload")
+        return {"root": str(root), "folders": rows, "note": folders_note(root, rows)}
+
+    @app.post("/api/open")
+    def open_(req: OpenReq):
+        return S.open(req.path)
 
     @app.post("/api/upload/new")
     def upload_new(req: UploadReq):
@@ -217,152 +275,65 @@ def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
 
     @app.post("/api/upload/file")
     async def upload_file(request: Request, folder: str, name: str):
-        """파일 1개를 요청 본문(바이트) 그대로 받는다. multipart를 쓰지 않아 새 패키지가 필요 없다."""
         dst = upload_target(cfg, folder, name)
-        limit = int(float(ucfg.get("upload_max_mb", 300)) * 1024 * 1024)
-        n = 0
-        tmp = dst.with_name(dst.name + ".part")
-        try:
-            with open(tmp, "wb") as f:
-                async for chunk in request.stream():
-                    n += len(chunk)
-                    if n > limit:
-                        raise WorkbenchError(f"파일이 너무 큼(설정 ui.upload_max_mb = {limit // 1048576} MB): {name}")
-                    f.write(chunk)
-            if n == 0:
-                raise WorkbenchError(f"빈 파일: {name}")
-            tmp.replace(dst)
-        finally:
-            if tmp.exists():
-                tmp.unlink()
-        return {"name": dst.name, "bytes": n}
+        body = await request.body()
+        if len(body) > max_mb * 1024 * 1024:
+            raise UiError(f"파일이 너무 큼: {name} ({len(body) / 1048576:.0f}MB > {max_mb:.0f}MB)")
+        dst.write_bytes(body)
+        return {"file": dst.name, "bytes": len(body)}
 
-    @app.post("/api/open")
-    def open_(req: OpenReq):
-        fx = req.fixture
-        if fx == "auto":
-            p = Path(req.path) / "labels.json"
-            fx = str(p) if p.exists() else None
-        fsites = str((cfg.get("ui") or {}).get("fixture_sites", "S08,S20"))
-        return wb.open(Path(req.path), RunOptions(llm=req.llm or None, fixture=fx or None, diag=req.diag,
-                                                  fixture_sites=fsites),
-                       resume=req.resume, use_prep=req.use_prep)
+    @app.get("/api/sheet.png")
+    def sheet_png(stem: str, px: int = 0):
+        png, _ = S.sheet(stem, px_of(px))
+        return Response(png, media_type="image/png")
 
-    @app.post("/api/survey")
-    def survey(req: SurveyReq):
-        return wb.survey(Path(req.path), req.llm or None)
+    @app.get("/api/sheet/info")
+    def sheet_info(stem: str, px: int = 0):
+        return S.sheet(stem, px_of(px))[1]
 
-    @app.post("/api/survey/answer")
-    def survey_answer(req: PrepAnswerReq):
-        return wb.survey_answer(Path(req.path), req.key, req.output)
+    @app.get("/api/regions")
+    def regions(stem: str):
+        return {"stem": stem, "regions": S.regions(stem), "kinds": list(REGION_KINDS)}
 
-    @app.get("/api/survey/sheet")
-    def survey_sheet(path: str, file: str):
-        return wb.survey_sheet(Path(path), file)
+    @app.post("/api/regions")
+    def save_regions(req: RegionsReq):
+        return {"stem": req.stem, "regions": S.save_regions(req.stem, req.regions)}
 
-    @app.post("/api/survey/box")
-    def survey_box(req: SurveyBoxReq):
-        return wb.survey_box(Path(req.path), req.file, req.box)
+    @app.post("/api/run")
+    def run(req: RunReq):
+        return S.run(req.stem)
 
-    @app.post("/api/prep")
-    def prep_save(req: PrepReq):
-        return wb.save_prep(Path(req.path), req.prep)
-
-    @app.post("/api/prep/clear")
-    def prep_clear(req: SurveyReq):
-        return wb.clear_prep(Path(req.path))
-
-    @app.get("/api/thumb.png")
-    def thumb(path: str, file: str, box: Optional[str] = None, px: Optional[int] = None):
-        b = None
-        if box:
-            try:
-                b = [float(v) for v in box.split(",")]
-                assert len(b) == 4
-            except (ValueError, AssertionError):
-                raise HTTPException(400, "box=x0,y0,x1,y1") from None
-        return Response(wb.thumb(Path(path), file, b, px), media_type="image/png")
-
-    @app.post("/api/rerun")
-    def rerun():
-        return wb.rerun()
-
-    @app.get("/api/sheets")
-    def sheets():
-        return wb.sheets()
-
-    @app.get("/api/sheet/{stem}")
-    def sheet(stem: str):
-        return wb.sheet(stem)
-
-    @app.get("/api/spec")
-    def spec():
-        return wb.spec()
-
-    @app.get("/api/unit/{uid}")
-    def unit(uid: str):
-        return wb.unit(uid)
-
-    @app.post("/api/edit")
-    def edit(req: EditReq):
-        return wb.edit_unit(req.unit, req.value)
-
-    @app.post("/api/edit/undo")
-    def undo():
-        return wb.undo_edit()
-
-    @app.get("/api/queue")
-    def queue():
-        return wb.queue()
-
-    @app.post("/api/answer")
-    def answer(req: AnswerReq):
-        return wb.answer(req.key, req.output)
-
-    @app.post("/api/answer/ok")
-    def answer_ok(req: OkReq):
-        return wb.answer_ok(req.key, req.auto_rerun)
-
-    @app.post("/api/answer/box")
-    def answer_box(req: BoxReq):
-        return wb.box_answer(req.key, req.box, req.kind, req.label, req.unit_key, req.view_id, req.auto_rerun)
-
-    @app.post("/api/unanswer")
-    def unanswer(req: AnswerReq):
-        return wb.unanswer(req.key)
+    @app.get("/api/run/state")
+    def run_state(stem: str):
+        return S.job(stem)
 
     @app.get("/api/model")
-    def model():
-        return wb.model()
+    def model(stem: str):
+        return S.model(stem)
 
-    @app.post("/api/pose")
-    def pose(req: PoseReq):
-        return wb.pose(req.q)
+    @app.get("/api/file")
+    def file(stem: str, name: str):
+        if name not in DOWNLOADABLE:
+            raise HTTPException(404, "받을 수 없는 파일")
+        d = S.stem_dir(stem)
+        p = d / name
+        if name == "model.glb" and not p.exists() and (d / "model.step").exists():
+            from ..cad import export as E
+            shp = E.load(d / "model.step")
+            E.write_glb([(f"P{i + 1}", s) for i, s in enumerate(shp.Solids() or [shp])], p)
+        if not p.exists():
+            raise HTTPException(404, f"아직 없음: {name}")
+        return FileResponse(p, filename=f"{safe_name(stem)}_{name}")
 
-    @app.get("/api/capture.png")
-    def capture(unit: Optional[str] = None, sheet: Optional[str] = None):
-        if wb.work is None:
-            raise HTTPException(400, "열린 설비가 없음")
-        p = wb.capture(wb.work / "captures" / f"{sheet or 'all'}_{unit or 'all'}.png", unit=unit, sheet=sheet)
-        return Response(p.read_bytes(), media_type="image/png")
-
-    @app.get("/api/file/{name}")
-    def file(name: str):
-        if wb.work is None or name not in DOWNLOADABLE or not (wb.work / name).exists():
-            raise HTTPException(404, "파일 없음")
-        return FileResponse(wb.work / name, filename=name)
-
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
 
 
-def serve(cfg: dict, work_root: Path, host: str, port: int, start: Optional[Path] = None,
-          start_opts: Optional[RunOptions] = None, open_browser: bool = True,
-          agent_factory: Optional[ClientFactory] = None, flow_factory: Optional[FlowFactory] = None) -> None:
-    import threading
+def serve(cfg: dict, host: str, port: int, start: Optional[Path] = None, open_browser: bool = True) -> None:
     import webbrowser
 
     import uvicorn
-    app = create_app(cfg, work_root, start, start_opts, agent_factory, flow_factory)
+    app = create_app(cfg, start)
     url = f"http://{host}:{port}"
     print(f"작업대: {url}  (끝내려면 Ctrl+C)")
     if open_browser:

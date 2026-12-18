@@ -1,6 +1,6 @@
 """LLM 호출 데이터 계약(llm-1.0). 클라이언트는 메시지 목록을 받아 글자 응답 하나를 돌려준다.
 
-tool calling·function calling은 쓰지 않는다(사내 API 미확인). 구조화된 답은 JSON 약속 규약(protocol.py)으로 받는다.
+tool calling·function calling은 쓰지 않는다(사내 API 미확인). 구조화된 답은 응답 글자 안의 JSON·코드 블록으로 받는다.
 """
 from __future__ import annotations
 
