@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from ..pipeline.session import RunOptions
 from .agent_job import AgentJob, ClientFactory
+from .flow_job import FlowFactory, FlowJob
 from .workbench import (Workbench, WorkbenchError, default_drawings_root, folders_note, list_folders,
                         new_upload_folder, upload_root, upload_target)
 
@@ -94,19 +95,34 @@ class AgentInstrReq(BaseModel):
     text: str
 
 
+class FlowStartReq(BaseModel):
+    path: str
+    llm: Optional[str] = None          # none = 규칙 기준선, openai·rawhttp·exchange:폴더
+    file: Optional[str] = None         # 폴더 안 도면 1장(없으면 첫 장)
+    confirm: str = "human"             # human = S1에서 멈춰 영역 확인
+    instr: str = ""
+
+
+class FlowRegionsReq(BaseModel):
+    regions: List[Dict[str, Any]]
+
+
 class PoseReq(BaseModel):
     q: Dict[str, float]
 
 
 def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
-               start_opts: Optional[RunOptions] = None, agent_factory: Optional[ClientFactory] = None) -> FastAPI:
+               start_opts: Optional[RunOptions] = None, agent_factory: Optional[ClientFactory] = None,
+               flow_factory: Optional[FlowFactory] = None) -> FastAPI:
     wb = Workbench(cfg, work_root)
     job = AgentJob(wb, agent_factory)
+    fjob = FlowJob(wb, flow_factory)
     mode = str((cfg.get("agent") or {}).get("mode", "agent"))
     ucfg = cfg.get("ui") or {}
     app = FastAPI(title="eqtwin 작업대", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.wb = wb
     app.state.job = job
+    app.state.flow = fjob
     if start is not None and mode == "sites":
         wb.open(start, start_opts or RunOptions())
 
@@ -127,7 +143,35 @@ def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
         if start is not None:
             st["start"] = str(start)
         st["agent"] = {k: v for k, v in job.state(10 ** 9).items() if k != "steps"}
+        st["flow"] = {k: fjob.state()[k] for k in ("status", "file", "llm")}
         return st
+
+    # ---- 워크플로우(R24, 문서 08) ---------------------------------------------------------
+    @app.post("/api/flow/start")
+    def flow_start(req: FlowStartReq):
+        if req.confirm not in ("human", "auto", "none"):
+            raise HTTPException(400, "confirm은 human/auto/none")
+        return fjob.start(Path(req.path), req.llm or None, req.file or None, req.confirm, req.instr)
+
+    @app.get("/api/flow/state")
+    def flow_state():
+        return fjob.state()
+
+    @app.post("/api/flow/regions")
+    def flow_regions(req: FlowRegionsReq):
+        return fjob.set_regions(req.regions)
+
+    @app.get("/api/flow/sheet")
+    def flow_sheet():
+        return fjob.sheet()
+
+    @app.get("/api/flow/model")
+    def flow_model():
+        return fjob.model()
+
+    @app.get("/api/flow/file/{name}")
+    def flow_file(name: str):
+        return FileResponse(fjob.file(name), filename=name)
 
     # ---- LLM 에이전트(R20) ----------------------------------------------------------------
     @app.post("/api/agent/start")
@@ -313,12 +357,12 @@ def create_app(cfg: dict, work_root: Path, start: Optional[Path] = None,
 
 def serve(cfg: dict, work_root: Path, host: str, port: int, start: Optional[Path] = None,
           start_opts: Optional[RunOptions] = None, open_browser: bool = True,
-          agent_factory: Optional[ClientFactory] = None) -> None:
+          agent_factory: Optional[ClientFactory] = None, flow_factory: Optional[FlowFactory] = None) -> None:
     import threading
     import webbrowser
 
     import uvicorn
-    app = create_app(cfg, work_root, start, start_opts, agent_factory)
+    app = create_app(cfg, work_root, start, start_opts, agent_factory, flow_factory)
     url = f"http://{host}:{port}"
     print(f"작업대: {url}  (끝내려면 Ctrl+C)")
     if open_browser:

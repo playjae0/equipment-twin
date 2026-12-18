@@ -9,6 +9,7 @@ const S = {
   survey: null, pickDraft: null, pickFile: null, boxMode: false, skipped: {},
   flowMode: null, cropOk: {}, flow: null,   // R13 단계 막대: pick(도면 고르는 중)·run(실행 결과 보는 중)
   mode: "agent", agent: null, aSteps: [], aTimer: null, aStep: null, aModelN: -1,   // R20 LLM 작업자
+  fjob: null, fRegions: [], fDirty: false, fSheet: null, fTimer: null,              // R24 워크플로우
 };
 
 // ---- 공통 --------------------------------------------------------------------------
@@ -163,6 +164,13 @@ async function uploadGroups(items) {
   $("folderPath").value = first;
   $("folderSel").value = first;
   const rest0 = groups.length > 1 ? ` · 나머지 ${groups.length - 1}대는 폴더 목록에 있음` : "";
+  if (S.mode === "flow") {
+    // 워크플로우 방식: 올리면 첫 장을 바로 돌린다(영역 확인이 켜져 있으면 영역 제안에서 멈춤)
+    await flowStart();
+    S.lastUpload.opened = $("status").className !== "err";
+    if (S.lastUpload.opened) status(`올리기 ${S.lastUpload.files}개 → 워크플로우를 돌리는 중입니다. 가운데 [워크플로우] 탭에 단계가 보입니다${rest0}`);
+    return S.lastUpload;
+  }
   if (S.mode === "agent") {
     // LLM 작업자 방식: 올리면 바로 LLM에게 맡긴다(도면 종류·범위·유닛을 LLM이 도구로 정함)
     await agentStart(false);
@@ -593,6 +601,7 @@ async function clearAnswer() {
 // ---- 상자 그리기(R12) ---------------------------------------------------------------------
 // 상자 대상: 도면 고르기에서 보는 도면(범위) 또는 고른 큐 항목(S02 뷰·S07 유닛·S26 범위)
 function boxTarget() {
+  if (S.mode === "flow") return S.fjob && S.fjob.file && S.fjob.status !== "running" && S.fSheet ? { kind: "flow" } : null;
   if (S.pickFile) return { kind: "survey", file: S.pickFile };
   const q = S.queue.find((x) => x.key === S.qkey);
   if (q && q.box && !q.applied && (!q.sheet || q.sheet === S.sheet)) return { kind: "queue", q };
@@ -614,7 +623,7 @@ function setBoxTarget() {
     for (const u of cur.units || []) sel.appendChild(el("option", { value: u.unit_key }, u.unit_key.split("@")[0]));
     sel.value = keep;
   }
-  const hint = !t ? "" : t.kind === "survey" ? `${t.file}: 3D로 만들 범위를 그리세요` :
+  const hint = !t ? "" : t.kind === "flow" ? "뷰 하나를 감싸게 끌어서 그리세요(종류·뷰 이름은 [영역] 표에서 고름)" : t.kind === "survey" ? `${t.file}: 3D로 만들 범위를 그리세요` :
     t.q.site === "S02" ? "뷰 하나를 감싸게 그리세요(종류 먼저 고르기)" :
     t.q.site === "S07" ? "유닛 하나를 한 뷰에서 감싸게 그리세요(뷰마다 한 번)" : "남길 범위를 그리세요";
   $("boxHint").textContent = S.boxMode ? hint : "";
@@ -634,6 +643,7 @@ async function finishBox(box) {
   const t = boxTarget();
   if (!t) { status("상자를 받을 항목이 없습니다 — 큐 항목이나 도면 고르기의 도면을 먼저 고르세요", true); return; }
   if (box[2] - box[0] <= 0 || box[3] - box[1] <= 0) { status("상자 크기가 0입니다", true); return; }
+  if (t.kind === "flow") { flowAddBox(box); return; }
   if (t.kind === "survey") {
     await guard("범위 지정", async () => {
       const r = await api("POST", "/api/survey/box", { path: S.survey.src, file: t.file, box });
@@ -799,7 +809,7 @@ function renderIssues() {
 // ---- 3D ----------------------------------------------------------------------------
 async function refreshModel() {
   if (!S.viewer) return;
-  S.model = await api("GET", S.mode === "agent" ? "/api/agent/model" : "/api/model");
+  S.model = await api("GET", S.mode === "agent" ? "/api/agent/model" : S.mode === "flow" ? "/api/flow/model" : "/api/model");
   S.viewer.setModel(S.model);
   renderJoints();
 }
@@ -882,6 +892,7 @@ function highlight() {
 function switchTab(name) {
   for (const b of document.querySelectorAll(".tab")) b.classList.toggle("on", b.dataset.tab === name);
   $("tabAgent").classList.toggle("hidden", name !== "agent");
+  $("tabFlow").classList.toggle("hidden", name !== "flow");
   $("tabPick").classList.toggle("hidden", name !== "pick");
   $("tabUnits").classList.toggle("hidden", name !== "units");
   $("tabQueue").classList.toggle("hidden", name !== "queue");
@@ -910,6 +921,7 @@ function cleanSurvey() {
 function computeFlow() {
   const F = (step, todo, act, why, done) => ({ step, todo, act: act || null, why: why || "", done: !!done, blocked: !!why && !done });
   if (S.mode === "agent") return agentFlow(F);
+  if (S.mode === "flow") return flowFlow(F);
   const st = S.state || {};
   if (S.flowMode === "pick" && S.survey) {
     const sel = S.pickDraft.sheets;
@@ -972,7 +984,7 @@ function renderFlow() {
   const prev = S.flow && S.flow.act;
   if (prev && prev.classList) prev.classList.remove("flowHl");
   S.flow = f;
-  const names = S.mode === "agent" ? AGENT_STEPS : FLOW_STEPS;
+  const names = S.mode === "agent" ? AGENT_STEPS : S.mode === "flow" ? FLOW08_STEPS : FLOW_STEPS;
   for (let i = 1; i <= FLOW_STEPS.length; i++) {
     $("flow" + i).textContent = "①②③④⑤"[i - 1] + " " + names[i - 1];
     const c = i < f.step || (i === f.step && f.done) ? "done" : i === f.step ? (f.blocked ? "blocked" : "now") : "";
@@ -1002,14 +1014,16 @@ const FILE_TEXT = { "spec.json": "명세 spec.json", "model.glb": "3D model.glb"
   "trace.jsonl": "단계 기록 trace.jsonl", "result.json": "숫자 결과 result.json", "calls.jsonl": "LLM 기록 calls.jsonl" };
 
 function setMode(m) {
-  S.mode = m === "sites" ? "sites" : "agent";
+  S.mode = ["sites", "agent", "flow"].includes(m) ? m : "flow";
   if (typeof document !== "undefined" && document.body && document.body.classList) {
     document.body.classList.toggle("mode-agent", S.mode === "agent");
     document.body.classList.toggle("mode-sites", S.mode === "sites");
+    document.body.classList.toggle("mode-flow", S.mode === "flow");
   }
   if ($("optMode")) $("optMode").value = S.mode;
   if (S.mode === "agent" && curTab() !== "agent") switchTab("agent");
-  if (S.mode === "sites" && curTab() === "agent") switchTab("units");
+  if (S.mode === "flow" && curTab() !== "flow") switchTab("flow");
+  if (S.mode === "sites" && (curTab() === "agent" || curTab() === "flow")) switchTab("units");
   renderFlow();
 }
 
@@ -1176,6 +1190,273 @@ function agentFlow(F) {
   return F(5, `⑤ 끝: 유닛 ${(a.units || []).length}개, 대조 ${Number(a.score).toFixed(3)} 통과. 오른쪽 3D를 확인하고 아래 [내려받기]에서 spec.json·model.glb를 받으세요. 고칠 점이 있으면 지시를 써서 이어서 하기`, null, "", true);
 }
 
+// ---- 워크플로우(R24, 문서 08) ------------------------------------------------------------
+// 도면 1장을 정해진 단계로 돌린다. 화면은 영역 확인(표·상자), 계획·호출별 토큰·검증 결과 보기만 한다.
+const FLOW08_STEPS = ["도면 넣기", "영역 확인", "LLM 계획", "검증·3D", "내려받기"];
+const STAGE_TEXT = { S0: "번호 매기기", S1: "영역", S2: "해석 계획", S3: "치수 결합", S4: "형상", S5: "검증", S6: "수정", S7: "보고" };
+const FSTATUS_TEXT = { idle: "대기", running: "도는 중", needs_region_check: "영역 확인 필요", pass: "검증 통과",
+  fail: "검증 미통과", pending: "LLM 답 대기(파일 주고받기)", error: "오류" };
+const FFILE_TEXT = { "model.glb": "3D model.glb", "report.json": "보고 report.json", "plan.json": "계획 plan.json",
+  "regions.json": "영역 regions.json", "calls.jsonl": "LLM 호출 calls.jsonl", "verify.json": "검증 verify.json",
+  "bound.json": "치수 결합 bound.json", "index.json": "번호 목록 index.json" };
+const RKINDS = ["view", "frame", "other"];
+const RVIEWS = ["front", "top", "side_right"];
+const RVIEW_TEXT = { front: "정면", top: "평면", side_right: "우측면" };
+
+function flowRunning() { return !!(S.fjob && S.fjob.status === "running"); }
+
+async function flowStart() {
+  const path = $("folderPath").value.trim();
+  if (!path) { status("설비 폴더가 비었습니다. 도면을 끌어다 놓거나 위 목록에서 폴더를 고르세요", true); return; }
+  await guard("워크플로우 시작", async () => {
+    const st = await api("POST", "/api/flow/start", { path, llm: $("optLlm").value || null, file: $("flowFile").value || null,
+      confirm: $("flowConfirm").checked ? "human" : "none", instr: $("flowInstr").value.trim() });
+    S.fDirty = false; S.fSheet = null;
+    flowApply(st);
+    switchTab("flow");
+    flowPollLoop();
+    return `워크플로우 도는 중: ${st.file}`;
+  });
+}
+
+async function flowConfirm() {
+  if (!S.fjob || !S.fjob.file) { status("먼저 [워크플로우 시작]을 누르세요", true); return; }
+  if (!S.fRegions.some((r) => r.kind === "view")) { setMsg("flowMsg", "뷰 영역이 하나는 있어야 합니다", true); return; }
+  const bad = S.fRegions.find((r) => r.kind === "view" && !r.view);
+  if (bad) { setMsg("flowMsg", `${bad.id}: 뷰 영역은 뷰 이름(정면·평면·우측면)을 고르세요`, true); return; }
+  await guard("영역 확정", async () => {
+    const st = await api("POST", "/api/flow/regions", { regions: S.fRegions.map((r) => ({ id: r.id, box: r.box, kind: r.kind, view: r.kind === "view" ? r.view : null })) });
+    S.fDirty = false;
+    setBoxMode(false);
+    flowApply(st);
+    flowPollLoop();
+    return "영역을 확정했습니다. 다음 단계(계획 → 형상 → 검증)를 돌리는 중입니다";
+  });
+}
+
+function flowApply(st) {
+  S.fjob = st;
+  if (st.status !== "running" && !S.fDirty) {
+    S.fRegions = (((st.regions || {}).regions) || []).map((r) => ({ id: r.id, box: r.box.slice(), kind: r.kind, view: r.view || null, source: r.source || "rule" }));
+  }
+  const sel = $("flowFile");
+  if (sel && (st.choices || []).length && sel.children.length !== st.choices.length + 1) {
+    sel.innerHTML = "";
+    sel.appendChild(el("option", { value: "" }, "첫 장"));
+    for (const f of st.choices) sel.appendChild(el("option", { value: f }, f));
+  }
+  if (sel && st.file) sel.value = st.file;
+  renderFlowJob();
+}
+
+async function flowPoll() { const st = await api("GET", "/api/flow/state"); flowApply(st); return st; }
+
+async function flowAfterEnd() {
+  try { await flowLoadSheet(); } catch (e) { setMsg("flowMsg", "도면 그리기 실패: " + e.message, true); }
+  await refreshModel();
+}
+
+function flowPollLoop() {
+  if (S.fTimer || typeof setInterval === "undefined" || (typeof window !== "undefined" && window.__EQTWIN_TEST__)) return;
+  S.fTimer = setInterval(async () => {
+    try {
+      const st = await flowPoll();
+      if (st.status !== "running") { clearInterval(S.fTimer); S.fTimer = null; await flowAfterEnd(); status(flowEndLine()); }
+    } catch (e) { clearInterval(S.fTimer); S.fTimer = null; status("상태 받기 실패: " + e.message, true); }
+  }, 1000);
+}
+
+// 시험용: 끝날 때까지 상태를 받는다(브라우저에서는 flowPollLoop가 1초마다 한다)
+async function flowWait(maxTries) {
+  for (let i = 0; i < (maxTries || 1200); i++) {
+    const st = await flowPoll();
+    if (st.status !== "running") { await flowAfterEnd(); status(flowEndLine()); return st; }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return S.fjob;
+}
+
+function flowTotalsText(t) {
+  if (!t || !t.calls) return "LLM 호출 0회";
+  const kind = t.tokens === "measured" ? "실측" : t.tokens === "mixed" ? "일부 추정" : "추정";
+  return `LLM ${t.calls}회 · 입력 ${t.in_tokens} · 출력 ${t.out_tokens} 토큰(${kind}) · ${t.seconds} s`;
+}
+
+function flowEndLine() {
+  const f = S.fjob || {};
+  if (f.status === "error") return "워크플로우 오류: " + (f.error || "-");
+  return `워크플로우 ${FSTATUS_TEXT[f.status] || f.status}: ${f.file || ""} · ${flowTotalsText(f.totals)}`;
+}
+
+async function flowLoadSheet() {
+  S.fSheet = await api("GET", "/api/flow/sheet");
+  drawFlowSheet(true);
+  setBoxTarget();
+  $("btnFlowBox").disabled = flowRunning() || !S.fSheet;
+}
+
+// 도면 선 위에 영역 상자(종류별 색)와 이름을 그린다. 상자를 고치면 다시 그린다(확대 위치 유지)
+function drawFlowSheet(fit) {
+  if (!S.fSheet) return;
+  const keep = S.vb && !fit ? S.vb.slice() : null;
+  drawSheet({ ...S.fSheet, views: [], crops: [], units: [] });
+  if (keep) setViewBox(keep);
+  const svg = $("svg"), g = svg.firstChild;
+  const gt = svgEl("g", {});
+  svg.appendChild(gt);
+  const [x0, , x1] = S.fSheet.extents;
+  for (const r of S.fRegions) {
+    const [a, b, c, d] = r.box;
+    g.appendChild(svgEl("rect", { class: `rgn ${r.kind}${r.source === "human" ? " human" : ""}`, x: a, y: b, width: c - a, height: d - b }));
+    const tx = svgEl("text", { x: a, y: -d - (x1 - x0) / 200, "font-size": Math.max((x1 - x0) / 60, 3), class: "rgnt" });
+    tx.textContent = `${r.id} ${r.kind === "view" ? (RVIEW_TEXT[r.view] || "뷰 이름 없음") : r.kind}`;
+    gt.appendChild(tx);
+  }
+}
+
+function flowAddBox(box) {
+  const used = new Set(S.fRegions.filter((r) => r.kind === "view").map((r) => r.view));
+  const view = RVIEWS.find((v) => !used.has(v)) || null;
+  const n = S.fRegions.reduce((m, r) => Math.max(m, parseInt(String(r.id).slice(1), 10) || 0), 0) + 1;
+  S.fRegions.push({ id: "R" + n, box: box.map((v) => Math.round(v * 1000) / 1000), kind: "view", view, source: "human" });
+  S.fDirty = true;
+  setBoxMode(false);
+  drawFlowSheet(false);
+  renderFlowJob();
+  setMsg("flowMsg", `R${n}을 그렸습니다(종류 view${view ? ", " + RVIEW_TEXT[view] : ""}). 표에서 고친 뒤 [영역 확정하고 계속]`);
+}
+
+function flowEditRegion(i, key, value) {
+  const r = S.fRegions[i];
+  if (!r) return;
+  if (key === "delete") S.fRegions.splice(i, 1);
+  else { r[key] = value || null; if (key === "kind" && value !== "view") r.view = null; r.source = "human"; }
+  S.fDirty = true;
+  drawFlowSheet(false);
+  renderFlowJob();
+}
+
+function flowSelect(opts, cur, onchange, labels) {
+  const s = el("select", {});
+  for (const o of opts) s.appendChild(el("option", { value: o }, (labels && labels[o]) || o || "-"));
+  s.value = cur || "";
+  s.onchange = () => onchange(s.value);
+  return s;
+}
+
+function renderFlowJob() {
+  if (typeof document === "undefined" || !$("tabFlow")) return;
+  const f = S.fjob || {};
+  if ($("fCount")) $("fCount").textContent = f.status && f.status !== "idle" ? `(${FSTATUS_TEXT[f.status] || f.status})` : "";
+  $("flowHead").textContent = !f.status || f.status === "idle" ?
+    "[워크플로우 시작]을 누르면 도면 한 장을 정해진 단계로 돌립니다: 번호 매기기 → 영역(뷰·도곽) → LLM 계획(번호·형상 종류만) → 치수 결합 → 형상 → 검증." :
+    `${f.file} · ${FSTATUS_TEXT[f.status] || f.status} · LLM ${f.llm} · ${flowTotalsText(f.totals)}` + (f.error ? ` · 오류: ${f.error}` : "");
+  // 단계
+  const sb = $("flowStages");
+  sb.innerHTML = "";
+  for (const st of f.stages || []) {
+    sb.appendChild(badge(st.ok ? "ok" : "err", `${st.stage} ${STAGE_TEXT[st.stage] || ""} ${st.sec}s`, st.error || st.summary || ""));
+  }
+  for (const n of f.notes || []) sb.appendChild(el("div", { class: "small" }, "참고: " + n));
+  // 영역 표
+  const rb = $("flowRegions");
+  rb.innerHTML = "";
+  if (S.fRegions.length) {
+    const h = el("div", { class: "frow head" });
+    for (const t of ["영역", "종류", "뷰", "상자 [x0, y0, x1, y1]", "출처", ""]) h.appendChild(el("span", { class: "c" }, t));
+    rb.appendChild(h);
+  }
+  const ro = flowRunning();
+  S.fRegions.forEach((r, i) => {
+    const row = el("div", { class: "frow" });
+    row.appendChild(el("span", { class: "c" }, r.id));
+    const ks = flowSelect(RKINDS, r.kind, (v) => flowEditRegion(i, "kind", v));
+    const vs = flowSelect([""].concat(RVIEWS), r.view || "", (v) => flowEditRegion(i, "view", v), { "": "-", ...RVIEW_TEXT });
+    if (ro) { ks.disabled = true; vs.disabled = true; }
+    if (r.kind !== "view") vs.disabled = true;
+    row.appendChild(ks); row.appendChild(vs);
+    row.appendChild(el("span", { class: "w" }, "[" + r.box.map((v) => Number(v).toFixed(1)).join(", ") + "]"));
+    row.appendChild(el("span", { class: "c" }, r.source === "human" ? "사람" : r.source === "llm" ? "LLM" : "규칙"));
+    const del = el("button", { title: "이 영역을 지웁니다" }, "지우기");
+    del.onclick = () => flowEditRegion(i, "delete");
+    del.disabled = ro;
+    row.appendChild(del);
+    rb.appendChild(row);
+  });
+  // 계획
+  const pb = $("flowPlan");
+  pb.innerHTML = "";
+  for (const p of f.plan || []) {
+    const refs = Object.entries(p.ref || {}).map(([k, v]) => `${k}=${v}`).join(", ");
+    const feats = (p.features || []).map((x) => `${x.kind}${x.circles.length ? " " + x.circles.join("·") : ""}${x.through ? " 관통" : ""}`).join(" / ");
+    pb.appendChild(el("div", {}, `부품 ${p.part}: ${p.kind} · 축 ${p.axis || "-"}${p.outline ? " · 윤곽 " + p.outline : ""} · 영역 ${(p.regions || []).join(",") || "-"}` +
+      (refs ? ` · 치수 ${refs}` : "") + (feats ? ` · 특징 ${feats}` : "")));
+  }
+  if (!(f.plan || []).length) pb.appendChild(el("div", { class: "small" }, f.status === "needs_region_check" ? "영역을 확정하면 계획을 세웁니다" : "-"));
+  // 호출
+  const cb = $("flowCalls");
+  cb.innerHTML = "";
+  if ((f.calls || []).length) {
+    const h = el("div", { class: "frow head" });
+    for (const t of ["번호", "단계", "입력", "출력", "토큰", "시간", "그림", "결과"]) h.appendChild(el("span", { class: "c" }, t));
+    cb.appendChild(h);
+    for (const c of f.calls) {
+      const row = el("div", { class: "frow" });
+      for (const v of [c.n, `${c.stage} ${STAGE_TEXT[c.stage] || ""}`, c.in_tokens, c.out_tokens, c.measured ? "실측" : "추정",
+        `${c.seconds} s`, c.images, c.ok ? "성공" : "실패" + (c.error ? ": " + c.error : "")]) row.appendChild(el("span", { class: "c" }, String(v)));
+      cb.appendChild(row);
+    }
+    cb.appendChild(el("div", { class: "frow head" }, "합계: " + flowTotalsText(f.totals)));
+  } else cb.appendChild(el("div", {}, f.llm === "none" ? "LLM none: 규칙 기준선(호출 없음)" : "호출 없음"));
+  // 검증
+  const vb = $("flowVerify");
+  vb.innerHTML = "";
+  if (f.verify) {
+    vb.appendChild(el("div", {}, f.verify.pass ? "V1~V5 모두 통과" : "미통과 항목 있음"));
+    for (const it of f.verify.items || []) {
+      const row = el("div", { class: "frow" });
+      row.appendChild(badge(it.pass ? "ok" : "err", it.pass ? "통과" : "미통과"));
+      row.appendChild(el("span", { class: "c" }, `${it.check}${it.view ? " · " + (RVIEW_TEXT[it.view] || it.view) : ""}`));
+      row.appendChild(el("span", { class: "w" }, it.detail || ""));
+      vb.appendChild(row);
+    }
+  } else vb.appendChild(el("div", {}, "-"));
+  // 파일
+  const fb = $("flowFiles");
+  fb.innerHTML = "";
+  if ((f.files || []).length) {
+    fb.appendChild(document.createTextNode("내려받기: "));
+    for (const x of f.files) { fb.appendChild(el("a", { href: "/api/flow/file/" + x, download: x }, FFILE_TEXT[x] || x)); fb.appendChild(document.createTextNode("  ")); }
+  }
+  $("btnFlow").disabled = ro;
+  $("btnFlowConfirm").disabled = ro || !f.file || !S.fRegions.length;
+  $("btnFlowBox").disabled = ro || !S.fSheet;
+  renderFlow();
+}
+
+function flowFlow(F) {
+  const f = S.fjob || {};
+  const path = $("folderPath").value.trim();
+  if (!f.status || f.status === "idle") {
+    if (!path) return F(1, "① 도면(DWG·DXF) 파일이나 설비 폴더를 이 창에 끌어다 놓으세요(놓으면 첫 장을 바로 돌립니다). 이미 있는 폴더는 위 목록에서 고르세요.", $("folderSel"));
+    return F(1, "① 폴더를 골랐습니다. [워크플로우 시작]을 누르세요(폴더에 도면이 여러 장이면 위 '도면' 목록에서 한 장을 고릅니다)", $("btnFlow"));
+  }
+  if (f.status === "running") return F(S.fRegions.length ? 3 : 2, `워크플로우 도는 중: ${f.file} · ${flowTotalsText(f.totals)}`, null);
+  if (f.status === "needs_region_check") {
+    if (S.boxMode) return F(2, "② 도면 위에서 마우스를 끌어 뷰 하나를 감싸세요", $("svg"));
+    const why = (f.stages || []).filter((x) => x.stage === "S1").map((x) => x.summary || "").join("") ||
+      ((f.stages || []).slice(-1)[0] || {}).summary || "";
+    return F(2, "② 영역 확인: 가운데 도면의 색 상자가 뷰(정면·평면·우측면)와 도곽을 맞게 감쌌는지 보세요. 틀리면 [영역] 표에서 종류·뷰를 고치거나 [영역 상자 추가]로 그리고, 맞으면 [영역 확정하고 계속]",
+      $("btnFlowConfirm"), why);
+  }
+  if (f.status === "pending") return F(3, `③ LLM 답 대기(파일 주고받기): 요청 파일에 답을 넣은 뒤 [워크플로우 시작]을 다시 누르세요`, $("btnFlow"), String(f.pending || ""));
+  if (f.status === "error") return F(S.fRegions.length ? 3 : 2, "워크플로우가 오류로 멈췄습니다. 이유를 보고 영역을 고쳐 [영역 확정하고 계속] 하거나 설정을 고친 뒤 [워크플로우 시작]",
+    S.fRegions.length ? $("btnFlowConfirm") : $("btnFlow"), "오류: " + (f.error || "-"));
+  if (f.status === "fail") return F(4, "④ 검증 미통과: 아래 [검증]에서 떨어진 항목을 보세요. 영역이 틀렸으면 표를 고쳐 [영역 확정하고 계속], 형상 판단이 틀렸으면 덧붙일 말을 쓰고 다시",
+    $("btnFlowConfirm"), "검증 미통과");
+  return F(5, `⑤ 끝: 검증 V1~V5 통과 · ${flowTotalsText(f.totals)}. 오른쪽 3D를 확인하고 아래 [내려받기]에서 model.glb 등을 받으세요`, null, "", true);
+}
+
 // ---- 시작 ----------------------------------------------------------------------------
 async function init() {
   for (const b of document.querySelectorAll(".tab")) b.onclick = () => switchTab(b.dataset.tab);
@@ -1204,6 +1485,9 @@ async function init() {
   $("btnAgentInstr").onclick = agentInstr;
   $("btnAgentCont").onclick = () => agentStart(true);
   $("btnAgentRestart").onclick = () => agentStart(false);
+  $("btnFlow").onclick = flowStart;
+  $("btnFlowBox").onclick = () => setBoxMode(!S.boxMode);
+  $("btnFlowConfirm").onclick = flowConfirm;
   $("optMode").onchange = () => setMode($("optMode").value);
   $("folderSel").addEventListener && $("folderSel").addEventListener("change", () => renderFlow());
   $("btnPickFiles").onclick = () => $("fileInput").click();
@@ -1219,8 +1503,19 @@ async function init() {
   try {
     await loadFolders();
     S.state = await api("GET", "/api/state");
-    setMode(S.state.mode || "agent");
-    if (S.mode === "agent") {
+    setMode(S.state.mode || "flow");
+    if (S.mode === "flow") {
+      if (S.state.start) { $("folderPath").value = S.state.start; $("folderSel").value = S.state.start; }
+      const fl = S.state.flow || {};
+      if (fl.status && fl.status !== "idle") {
+        const st = await api("GET", "/api/flow/state");
+        if (st.src) $("folderPath").value = st.src;
+        flowApply(st);
+        if (st.status === "running") flowPollLoop(); else await flowAfterEnd();
+      }
+      renderFlowJob();
+      status(S.state.start ? `시작 폴더: ${S.state.start} — [워크플로우 시작]을 누르세요` : "도면을 끌어다 놓거나 설비 폴더를 고른 뒤 [워크플로우 시작]");
+    } else if (S.mode === "agent") {
       if (S.state.start) { $("folderPath").value = S.state.start; $("folderSel").value = S.state.start; }
       const ag = S.state.agent || {};
       if (ag.run) {
@@ -1242,5 +1537,6 @@ async function init() {
 if (typeof window !== "undefined" && !window.__EQTWIN_TEST__) window.addEventListener("DOMContentLoaded", init);
 if (typeof module !== "undefined") module.exports = {
     noUnitsMsg, S, init, computeFlow, renderFlow, cropOk, cleanSurvey, curTab, surveyFolder, togglePick, showPickFile, savePick, clearPick, finishBox, setBoxMode,
-    setMode, agentStart, agentInstr, agentStop, agentPoll, agentWait, agentApply, renderAgent, agentFlow, agentEndLine, showAgentImg, AGENT_STEPS,
+    setMode, flowStart, flowConfirm, flowApply, flowPoll, flowWait, flowAddBox, flowEditRegion, renderFlowJob, flowFlow, flowEndLine, drawFlowSheet, FLOW08_STEPS,
+    agentStart, agentInstr, agentStop, agentPoll, agentWait, agentApply, renderAgent, agentFlow, agentEndLine, showAgentImg, AGENT_STEPS,
     okAnswer, skipCard, fixCard, nextCard, showQueue, groupFiles, takeDrop, collectDrop, handleDrop, uploadGroups, onPicked, selectUnit, openFolder, rerun, applyEdit, undoEdit, saveAnswer, clearAnswer, homePose, switchTab, highlight, pickSheet };

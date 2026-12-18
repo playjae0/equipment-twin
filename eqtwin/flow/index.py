@@ -224,7 +224,8 @@ def label_views(regions: List[Region]) -> None:
         rts[0].view = "side_right"
 
 
-def build_index(ir: DrawingIR, sheet: str = "") -> Index:
+def build_index(ir: DrawingIR, sheet: str = "", regions: Optional[List[dict]] = None) -> Index:
+    """regions(도면 좌표 상자 목록: box·kind·view, 사람·LLM 확정 영역)가 있으면 묶음 대신 그 상자로 나눈다."""
     layer_lt = {l.name: (l.linetype or "") for l in ir.layers}
     scale = _scale(ir)
     idx = Index(sheet=sheet or (ir.sheet.file or ""), scale=scale)
@@ -246,6 +247,11 @@ def build_index(ir: DrawingIR, sheet: str = "") -> Index:
     allb = _bbox_of(list(geoms.values()))
     diag = math.hypot(allb[2] - allb[0], allb[3] - allb[1])
     eps = max(0.5, 0.004 * diag)
+    if regions:
+        _given_regions(idx, regions, geoms, roles, eps)
+        _fill_region_items(idx, ents, geoms, roles)
+        _fill_dims(idx, ir)
+        return idx
     comps = _components(geoms, eps)
     boxes = [_bbox_of([geoms[i] for i in c]) for c in comps]
     area_all = (allb[2] - allb[0]) * (allb[3] - allb[1])
@@ -287,6 +293,42 @@ def build_index(ir: DrawingIR, sheet: str = "") -> Index:
     _fill_region_items(idx, ents, geoms, roles)
     _fill_dims(idx, ir)
     return idx
+
+
+def _given_regions(idx: Index, regions: List[dict], geoms, roles, eps: float) -> None:
+    """주어진 상자에 엔티티를 배정(경계 상자 중심이 든 첫 상자, 작은 상자 먼저). 뷰 영역 상자·원점은 안에 든 형상으로 다시 잰다."""
+    order = sorted(range(len(regions)), key=lambda k: _area(regions[k]["box"]))
+    owned: Dict[int, List[str]] = {k: [] for k in order}
+    outside = 0
+    for i, g in geoms.items():
+        x0, y0, x1, y1 = g.bounds
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        for k in order:
+            b = regions[k]["box"]
+            if b[0] - eps <= cx <= b[2] + eps and b[1] - eps <= cy <= b[3] + eps:
+                owned[k].append(i)
+                break
+        else:
+            outside += 1
+    for n, rg in enumerate(regions, 1):
+        ids = owned[n - 1]
+        kind = rg.get("kind") or "view"
+        kind = kind if kind in ("view", "frame") else "other"
+        shape_ids = [i for i in ids if roles[i] != "center"]
+        if kind == "view" and not shape_ids:
+            idx.warnings.append(f"EMPTY_VIEW_REGION:R{n}")
+            kind = "other"
+        box = _bbox_of([geoms[i] for i in shape_ids]) if kind == "view" else tuple(float(v) for v in rg["box"])
+        r = Region(id=f"R{n}", box=box, entity_ids=ids, kind=kind, view=rg.get("view") if kind == "view" else None,
+                   source=rg.get("source", "human"))
+        r.origin = (box[0], box[1])
+        idx.regions.append(r)
+    if outside:
+        idx.warnings.append(f"OUTSIDE_REGIONS:{outside}")
+
+
+def _area(b) -> float:
+    return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
 
 
 def _to_local(r: Region, scale: float, g):

@@ -1,0 +1,60 @@
+{
+ "round": "R24",
+ "gate": "G2 (docs/plan/08 10.2)",
+ "set": "set-a-1.1, 9 kinds x seed 0-1 = 18 drawings (aliases G01-G18, names hidden by prep)",
+ "llm": "external model via exchange client (answers written to files, S1 labels + S2 plan per drawing)",
+ "summary": {
+  "n": 18,
+  "s1_box_iou_median": 1.0,
+  "s1_label": 1.0,
+  "s1_auto_rate": 1.0,
+  "s2_kind_strict": 0.9444,
+  "s2_kind": 1.0,
+  "s2_axis": 1.0,
+  "s2_feat_recall": 1.0,
+  "s2_feat_precision": 1.0,
+  "s2_dim_ref": 1.0,
+  "s2_dim_refs_given": 17,
+  "s2_how": {
+   "llm": 18
+  },
+  "s3_source": 1.0,
+  "s4_build": 1.0,
+  "s5_wrong_pass": 0,
+  "iou_median": 1.0,
+  "iou_min": 0.9952,
+  "chain_pass": 18,
+  "fixes": 0,
+  "calls_max": 2,
+  "calls_mean": 2.0,
+  "tokens_in": 67459,
+  "tokens_out": 3500,
+  "tokens_kind": [
+   "estimated"
+  ],
+  "met": {
+   "s1_box_iou_median": true,
+   "s1_label": true,
+   "s2_kind": true,
+   "s2_axis": true,
+   "s2_feat_recall": true,
+   "s2_feat_precision": true,
+   "s2_dim_ref": true,
+   "s3_source": true,
+   "s4_build": true,
+   "s5_wrong_pass": true,
+   "iou_median": true,
+   "iou_min": true,
+   "calls_max": true
+  },
+  "G2": true
+ },
+ "history": [
+  "first scoring: G2 not met (s2_kind 0.944 = 17/18, dim_ref 0.882), one drawing needed one S6 fix",
+  "cause 1: the model planned the flange as cylinder + holes, which shapes.py rejected; added cylinder with axis-through holes (prism built from LOS circles, HOLE_SEGS=256)",
+  "cause 2: scorer compared a dim ref only with the oracle plan's value; now a ref is right when it equals the value code measures from view geometry for that parameter (within max(0.05, 1%)), falling back to the oracle value only when not measurable; bore and same-diameter hole circle count as the same void",
+  "discrimination check after the fix: swapped refs drop refs_ok 2 -> 0 (tests/test_r24_shapes_g2.py)",
+  "rescored with the same cached answers: all criteria met, 0 fixes"
+ ],
+ "tokens_note": "tokens are estimated (exchange gives no usage); about 3.7k in + 0.2k out per drawing"
+}

@@ -18,7 +18,7 @@ import trimesh
 from ezdxf import bbox
 from shapely.geometry import Polygon
 
-SET_A_VERSION = "set-a-1.0"
+SET_A_VERSION = "set-a-1.1"
 KINDS = ["cone", "frustum", "tube", "shaft", "plate", "blade", "flange", "grooved_shaft", "bracket"]
 OV = {"dimtxt": 3.5, "dimasz": 3, "dimdec": 2, "dimzin": 8, "dimlfac": 1}
 MATS = ["S45C", "SUS304", "SCM440", "A6061-T6", "SKD11", "C1100"]
@@ -92,6 +92,11 @@ class Dwg:
         self.X, self.Y, self.Z = ext
         self.gap = cx.pick(40, 60, 5)
         self.views = set()
+        self.vbox: Dict[str, List[float]] = {}     # 정답 뷰 상자(도면 좌표, 외형·숨은선만)
+
+    def _grow(self, v, x0, y0, x1, y1):
+        b = self.vbox.setdefault(VIEW_NAME.get(v, v), [x0, y0, x1, y1])
+        b[:] = [min(b[0], x0), min(b[1], y0), max(b[2], x1), max(b[3], y1)]
 
     def tr(self, v, p):
         self.views.add(v)
@@ -103,7 +108,10 @@ class Dwg:
         return (a + self.X + self.gap, b)
 
     def line(self, v, p, q, layer="OUTLINE"):
-        self.msp.add_line(self.tr(v, p), self.tr(v, q), dxfattribs={"layer": layer})
+        a, b = self.tr(v, p), self.tr(v, q)
+        if layer in ("OUTLINE", "HIDDEN"):
+            self._grow(v, min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+        self.msp.add_line(a, b, dxfattribs={"layer": layer})
 
     def rect(self, v, x0, y0, x1, y1, layer="OUTLINE"):
         for p, q in [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))]:
@@ -114,7 +122,10 @@ class Dwg:
             self.line(v, pts[i], pts[(i + 1) % len(pts)], layer)
 
     def circle(self, v, c, r, layer="OUTLINE"):
-        self.msp.add_circle(self.tr(v, c), r, dxfattribs={"layer": layer})
+        x, y = self.tr(v, c)
+        if layer in ("OUTLINE", "HIDDEN"):
+            self._grow(v, x - r, y - r, x + r, y + r)
+        self.msp.add_circle((x, y), r, dxfattribs={"layer": layer})
 
     def cmark(self, v, c, r, ext=3):
         x, y = c
@@ -154,6 +165,11 @@ class Dwg:
         self.msp.add_text("SCALE 1:1   UNITS: mm   THIRD ANGLE PROJECTION", height=2.5,
                           dxfattribs=a).set_placement((tx0 + 4, y0 + 3.5))
         self.doc.saveas(path)
+        rnd = lambda b: [round(float(v), 3) for v in b]
+        regs = [{"kind": "view", "view": v, "box": rnd(b)} for v, b in sorted(self.vbox.items())]
+        regs.append({"kind": "frame", "view": None, "box": rnd([x0, y0, x1, y1])})
+        regs.append({"kind": "title_block", "view": None, "box": rnd([tx0, y0, x1, ty1])})
+        return regs
 
 
 # 의미형 계획 도우미 ----------------------------------------------------------------
@@ -592,9 +608,10 @@ def gen_one(kind: str, seed: int, out: Path) -> dict:
     name = f"{kind}_s{seed:03d}"
     folder = out / name
     folder.mkdir(parents=True, exist_ok=True)
-    d.finish(name, cx.rng.choice(MATS), str(folder / f"{name}.dxf"))
+    regions = d.finish(name, cx.rng.choice(MATS), str(folder / f"{name}.dxf"))
     m.export(str(folder / "truth.glb"))
-    truth.update({"name": name, "kind_set": kind, "seed": seed, "views": sorted(d.views), "generator": SET_A_VERSION})
+    truth.update({"name": name, "kind_set": kind, "seed": seed, "views": sorted(d.views), "generator": SET_A_VERSION,
+                  "regions": regions})
     rec = {"truth": truth, "oracle": oracle, "wrong": wrong, "equivalent": equiv}
     (folder / "truth.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
     return rec
