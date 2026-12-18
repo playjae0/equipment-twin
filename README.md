@@ -72,5 +72,5 @@ python -m pytest -q
 |---|---|
 | 순서 | 회차는 하나씩. 현재 회차 PR이 병합되기 전에는 다음 회차 브랜치를 만들지 않음 |
 | 이름 | `claude/rNN-짧은설명` (예: `claude/r7-diag`), 회차당 브랜치·PR 1개 |
-| 병합 | 완료 기준 충족 + CI 통과(test·package 각 6조합) 후 squash 병합. main 직접 push 금지 |
+| 병합 | 완료 기준 충족 + 세션 안 전체 시험 통과 + PR CI `quick` 통과 후 squash 병합(반입 직전 회차는 `full-ci` 6조합도). main 직접 push 금지 |
 | 정리 | 병합 직후 브랜치를 로컬·원격 모두 삭제(저장소 설정 "Automatically delete head branches" 권장) |
