@@ -138,7 +138,7 @@ def test_config_only_from_probe(root, tmp_path):
     cfg = load_config(inh)
     for k, v in want.items():
         assert cfg["agent"][k] == v, k
-    assert cfg["agent"]["mode"] == "agent" and cfg["agent"]["verify_pass"] == 0.9  # 기본값은 남음
+    assert cfg["agent"]["mode"] == "flow" and cfg["agent"]["verify_pass"] == 0.9  # 기본값은 남음(R24부터 mode 기본 flow)
     out = tmp_path / "b"
     one = next(p.name for p in sorted(root.iterdir()) if p.name.startswith("part_"))
     assert main(["--config", str(inh), "agent-bench", str(root), "--llm", "script", "--only", one,

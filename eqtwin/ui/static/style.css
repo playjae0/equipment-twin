@@ -74,7 +74,8 @@ footer#status.err { background: #8a1f1f; }
 svg.flowHl { outline-offset: -3px; }
 
 /* R20 LLM 작업 과정 */
-body.mode-agent .sitesOnly, body.mode-sites .agentOnly { display: none !important; }
+body.mode-agent .sitesOnly, body.mode-sites .agentOnly, body.mode-flow .sitesOnly, body.mode-flow .agentOnly,
+body.mode-agent .flowOnly, body.mode-sites .flowOnly { display: none !important; }
 #agentSteps { overflow: auto; flex: 1; min-height: 80px; border-bottom: 1px solid #ccd; }
 .astep { padding: 3px 6px; border-bottom: 1px solid #eef; cursor: pointer; }
 .astep.on { background: #ffe7dc; }
@@ -87,3 +88,15 @@ body.mode-agent .sitesOnly, body.mode-sites .agentOnly { display: none !importan
 #agentInstr { min-height: 44px; flex: 1; font-family: inherit; font-size: 13px; }
 #agentImg { width: 100%; height: 100%; object-fit: contain; display: block; background: #fff; }
 #btnAgent { background: #f0a400; font-weight: bold; }
+
+/* R24 워크플로우 모드: 영역 상자(종류별 색)와 표 */
+#svg rect.rgn { fill: rgba(30, 100, 220, 0.05); stroke: #1e64dc; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#svg rect.rgn.frame { fill: none; stroke: #999; stroke-dasharray: 5 4; }
+#svg rect.rgn.other { fill: rgba(150, 150, 150, 0.06); stroke: #888; }
+#svg rect.rgn.human { stroke: #e0521b; }
+#svg text.rgnt { fill: #1e64dc; font-weight: bold; }
+.frow { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border-bottom: 1px solid #eef; font-size: 12px; }
+.frow.head { font-weight: bold; color: #456; }
+.frow .c { min-width: 52px; }
+.frow .w { min-width: 180px; color: #667; font-size: 11px; }
+.sub { margin-top: 8px; padding: 2px 4px; border-top: 1px solid #dde; }

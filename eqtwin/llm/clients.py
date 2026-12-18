@@ -194,10 +194,12 @@ class RawHTTPClient:
 
     def __init__(self, url: str, body_template: dict, response_text_path: str, headers: Optional[dict] = None,
                  model: str = "", api_key_env: str = "EQTWIN_LLM_KEY", timeout_s: float = 120,
-                 net_retries: int = 2, backoff_s: float = 2.0, verify_tls: Any = True, transport=None):
+                 net_retries: int = 2, backoff_s: float = 2.0, verify_tls: Any = True, transport=None,
+                 usage_path: str = "usage"):
         if not url or not body_template or not response_text_path:
             raise LLMError("llm.rawhttp의 url, body_template, response_text_path를 모두 지정해야 함")
         self.url, self.tpl, self.path = url, body_template, response_text_path
+        self.usage_path = usage_path
         self.headers = dict(headers or {})
         self.model = model
         self.key = os.environ.get(api_key_env) if api_key_env else None
@@ -220,7 +222,13 @@ class RawHTTPClient:
             text = _content_text(dig(data, self.path))
         except (KeyError, IndexError, ValueError, TypeError) as e:
             raise LLMError(f"응답에 '{self.path}' 없음: {short(json.dumps(data, ensure_ascii=False))}") from e
-        return LLMResponse(text, seconds=time.time() - t0, model=self.model)
+        usage = {}
+        if self.usage_path:
+            try:
+                usage = dig(data, self.usage_path) or {}
+            except (KeyError, IndexError, ValueError, TypeError):
+                usage = {}
+        return LLMResponse(text, seconds=time.time() - t0, usage=usage if isinstance(usage, dict) else {}, model=self.model)
 
 
 # ---- 기록·재생 -------------------------------------------------------------------------------
@@ -288,6 +296,44 @@ class ReplayClient:
         return LLMResponse(r["text"], seconds=0.0, usage=r.get("usage") or {}, model=r.get("model", ""))
 
 
+class ExchangePending(RuntimeError):
+    """exchange 클라이언트: 답 파일이 아직 없음. 실행을 멈추고 요청 파일 경로를 알린다."""
+
+    def __init__(self, request_path: Path):
+        super().__init__(f"답 필요: {request_path}")
+        self.request_path = Path(request_path)
+
+
+class ExchangeClient:
+    """파일로 주고받는 LLM 자리. 요청을 <dir>/<키>.request.txt(+그림)로 쓰고, 사람이나 다른 모델이
+    <dir>/<키>.answer.txt를 쓰면 다시 실행할 때 그 답을 쓴다. 같은 입력이면 같은 키라 이전 답이 재사용된다.
+    용도: 밖에서 외부 모델로 단계 점수(G2)를 내거나, 사내에서 API 없이 채팅 화면에 붙여 넣어 시험."""
+    name = "exchange"
+
+    def __init__(self, folder: Path):
+        self.dir = Path(folder)
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def complete(self, req: LLMRequest) -> LLMResponse:
+        k = req.key()
+        ans = self.dir / f"{k}.answer.txt"
+        if ans.exists() and ans.read_text(encoding="utf-8").strip():
+            return LLMResponse(ans.read_text(encoding="utf-8"), seconds=0.0, model="exchange")
+        reqp = self.dir / f"{k}.request.txt"
+        lines, imgs = [], []
+        for m in req.messages:
+            lines.append(f"[{m.role}]\n{m.text}\n")
+            for im in m.images:
+                ip = self.dir / f"{k}_image{len(imgs) + 1}.png"
+                ip.write_bytes(im)
+                imgs.append(ip.name)
+        if imgs:
+            lines.append("[images]\n" + "\n".join(imgs) + "\n")
+        lines.append(f"[answer]\n이 요청의 답 글자만 {ans.name} 파일에 쓴다.\n")
+        reqp.write_text("\n".join(lines), encoding="utf-8")
+        raise ExchangePending(reqp)
+
+
 def make_client(cfg: dict, oracle: Optional[Oracle] = None, kind: Optional[str] = None,
                 record_path: Optional[Path] = None, replay_path: Optional[Path] = None):
     """설정(config llm 절)으로 클라이언트를 만든다. kind가 'none'이면 None(LLM 자리는 사람 확인 큐로)."""
@@ -313,7 +359,12 @@ def make_client(cfg: dict, oracle: Optional[Oracle] = None, kind: Optional[str] 
         client = RawHTTPClient(r.get("url", ""), r.get("body_template") or {}, r.get("response_text_path", ""),
                                r.get("headers") or {}, r.get("model", ""), r.get("api_key_env", "EQTWIN_LLM_KEY"),
                                float(r.get("timeout_s", 120)), int(r.get("net_retries", 2)),
-                               verify_tls=r.get("verify_tls", True))
+                               verify_tls=r.get("verify_tls", True), usage_path=r.get("usage_path", "usage"))
+    elif kind == "exchange":
+        p = llm.get("exchange", {}).get("dir")
+        if not p:
+            raise LLMError("exchange 폴더가 없음 (llm.exchange.dir 또는 --llm exchange:폴더)")
+        client = ExchangeClient(Path(p))
     elif kind == "replay":
         p = replay_path or llm.get("replay", {}).get("log_path")
         if not p:

@@ -98,7 +98,7 @@ def test_run_flow_files_and_cli(seta, tmp_path):
     assert rep["ok"] and rep["pass"]
     for f in ("index.json", "plan.json", "bound.json", "shape.json", "model.glb", "verify.json", "report.json"):
         assert (tmp_path / "a" / f).exists(), f
-    assert [s["stage"] for s in rep["stages"]] == ["S0", "S2", "S3", "S4", "S5"]
+    assert [s["stage"] for s in rep["stages"]] == ["S0", "S1", "S2", "S3", "S4", "S5"]
     # 계획 없음·잘못된 번호 → report에 이유, 예외 없음
     rep = run_flow(d, tmp_path / "b")
     assert not rep["ok"] and "계획" in rep["error"]
@@ -107,11 +107,11 @@ def test_run_flow_files_and_cli(seta, tmp_path):
     # CLI
     pf = tmp_path / "plan.json"
     pf.write_text(json.dumps(plan), encoding="utf-8")
-    assert main(["flow", "--dxf", str(d), "--plan", str(pf), "--out", str(tmp_path / "cli")]) == 0
+    assert main(["flow", "--dxf", str(d), "--plan", str(pf), "--out", str(tmp_path / "cli"), "--regions-confirm", "none"]) == 0
     # 틀린 계획은 검증에서 떨어져 0이 아니다
     wrong = resolve_plan(rec["wrong"][sorted(rec["wrong"])[0]], idx)
     pf.write_text(json.dumps(wrong), encoding="utf-8")
-    assert main(["flow", "--dxf", str(d), "--plan", str(pf), "--out", str(tmp_path / "cli2")]) != 0
+    assert main(["flow", "--dxf", str(d), "--plan", str(pf), "--out", str(tmp_path / "cli2"), "--regions-confirm", "none"]) != 0
 
 
 def test_flow_no_mock_import():

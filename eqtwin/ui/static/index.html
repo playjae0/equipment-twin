@@ -14,14 +14,17 @@
   <input type="file" id="dirInput" class="hidden" webkitdirectory multiple>
   <select id="folderSel" title="설비 폴더 (DWG·DXF가 든 폴더, 올린 폴더 포함)"></select>
   <input id="folderPath" size="40" placeholder="설비 폴더 경로 (DWG·DXF가 바로 든 폴더)">
-  <label title="LLM 작업자 = LLM이 도구를 불러 도면을 3D로 만듦(기본) · 판단 자리 = 규칙 우선 이전 방식">방식 <select id="optMode">
-    <option value="agent">LLM 작업자</option><option value="sites">판단 자리(이전 방식)</option></select></label>
+  <label title="워크플로우 = 정해진 단계(영역 → LLM 계획 → 치수 결합 → 형상 → 검증)로 한 장씩(기본) · LLM 작업자 = LLM이 도구를 자유롭게 부름(이전) · 판단 자리 = 규칙 우선(이전)">방식 <select id="optMode">
+    <option value="flow">워크플로우</option><option value="agent">LLM 작업자(이전)</option><option value="sites">판단 자리(이전)</option></select></label>
   <label>LLM <select id="optLlm">
     <option value="">설정값</option><option value="none">none</option><option value="mock">mock</option>
-    <option value="openai">openai</option><option value="rawhttp">rawhttp</option><option value="script">script(시험용)</option></select></label>
+    <option value="openai">openai</option><option value="rawhttp">rawhttp</option><option value="exchange">exchange(파일 주고받기)</option><option value="script">script(시험용)</option></select></label>
   <label class="sitesOnly" title="mock 폴더의 labels.json으로 S08·S20을 채움 (시험용)"><input type="checkbox" id="optFixture"> 정답 레이블</label>
   <label class="sitesOnly" title="자기 대조 불통 시 진단 루프(S22~S24)"><input type="checkbox" id="optDiag"> 진단 루프</label>
   <label class="sitesOnly" title="작업 폴더에 남은 사람 답·수정을 이어서 씀"><input type="checkbox" id="optResume" checked> 이어서</label>
+  <label class="flowOnly" title="폴더 안 도면 중 이번에 돌릴 한 장(처음 시작하면 목록이 채워짐)">도면 <select id="flowFile"><option value="">첫 장</option></select></label>
+  <label class="flowOnly" title="켜면 영역(뷰·도곽) 제안에서 멈춰 사람이 확인합니다. 끄면 확인 없이 끝까지 돕니다"><input type="checkbox" id="flowConfirm" checked> 영역 확인</label>
+  <button id="btnFlow" class="flowOnly" title="고른 도면 한 장을 정해진 단계로 돌립니다. 영역 확인이 켜져 있으면 영역 제안에서 멈춥니다">워크플로우 시작</button>
   <button id="btnAgent" class="agentOnly" title="LLM이 도면을 보고 도구를 하나씩 불러 3D를 만듭니다. 과정은 가운데 [LLM 작업 과정] 탭에 실시간으로 보입니다">LLM에게 3D 맡기기</button>
   <button id="btnAgentStop" class="agentOnly" title="LLM 작업을 지금 단계에서 멈춥니다. 그때까지 만든 명세로 3D와 보고를 남깁니다">LLM 작업 멈추기</button>
   <button id="btnSurvey" class="sitesOnly" title="폴더 안 도면을 DXF로 바꾸고 종류·처리 가능 여부를 검사해 3D로 만들 도면을 고릅니다">도면 검사하기</button>
@@ -54,6 +57,7 @@
   </section>
   <section id="paneSpec">
     <div class="paneHead">
+      <button class="tab flowOnly" data-tab="flow" title="단계별 결과, 영역 표, LLM 계획, 호출별 토큰·시간, 검증 V1~V5, 내려받기">워크플로우 <span id="fCount"></span></button>
       <button class="tab agentOnly" data-tab="agent" title="LLM이 부른 도구·이유·결과·그림·대조 점수와 보고, 지시 칸">LLM 작업 과정 <span id="aCount"></span></button>
       <button class="tab sitesOnly" data-tab="pick" title="[도면 검사하기] 결과: 도면별 종류·변환·처리 가능 여부와 고르기">도면 검사 결과 <span id="pCount"></span></button>
       <button class="tab on sitesOnly" data-tab="units" title="만든 유닛(부품) 목록과 명세 수정">유닛</button>
@@ -67,6 +71,25 @@
         <button id="btnPickSave" title="체크한 도면·범위를 저장(prep.json)하고 그것만으로 3D를 만듭니다">고른 도면으로 3D 만들기</button>
         <button id="btnPickClear" title="저장한 고르기(prep.json)를 지워 다음 실행에 폴더 도면 전부를 씁니다">도면 선택 지우기</button></div>
       <div id="pickMsg" class="msg"></div>
+    </div>
+    <div id="tabFlow" class="tabBody hidden">
+      <div id="flowHead" class="hint">[워크플로우 시작]을 누르면 도면 한 장을 정해진 단계로 돌립니다: 번호 매기기 → 영역(뷰·도곽) → LLM 계획(번호·형상 종류만) → 치수 결합 → 형상 → 검증.</div>
+      <div id="flowStages" class="small"></div>
+      <div class="sub"><b>영역</b> <span class="small">도면의 색 상자. 종류·뷰를 고치거나 상자를 더 그린 뒤 확정합니다</span></div>
+      <div id="flowRegions"></div>
+      <div class="detailHead">
+        <button id="btnFlowBox" title="도면 위를 끌어 영역 상자를 하나 더 그립니다(기본 종류 view, 뷰 이름은 표에서 고름)">영역 상자 추가</button>
+        <button id="btnFlowConfirm" title="표의 영역으로 확정하고 다음 단계(LLM 계획 → 형상 → 검증)를 이어서 돌립니다">영역 확정하고 계속</button></div>
+      <div class="sub"><b>계획</b> <span class="small">LLM(또는 규칙)이 고른 형상 종류와 번호. 숫자는 코드가 도면 치수에서 채웁니다</span></div>
+      <div id="flowPlan" class="small"></div>
+      <div class="sub"><b>LLM 호출</b> <span class="small">호출별 단계·입력/출력 토큰(실측 또는 추정)·시간</span></div>
+      <div id="flowCalls" class="small"></div>
+      <div class="sub"><b>검증</b></div>
+      <div id="flowVerify" class="small"></div>
+      <div class="detailHead"><textarea id="flowInstr" rows="2" spellcheck="false"
+        placeholder="LLM에게 덧붙일 말(선택). 예: 바깥은 원기둥, 가운데 관통 구멍"></textarea></div>
+      <div id="flowMsg" class="msg"></div>
+      <div id="flowFiles" class="small"></div>
     </div>
     <div id="tabAgent" class="tabBody hidden">
       <div id="agentHead" class="hint">[LLM에게 3D 맡기기]를 누르면 LLM이 도면을 보고 도구를 하나씩 부릅니다. 단계마다 무엇을 왜 했는지가 여기에 쌓입니다.</div>

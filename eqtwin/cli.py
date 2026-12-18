@@ -227,17 +227,102 @@ def _mock_seta(args) -> int:
     return 0 if r["G1"] else 1
 
 
+def _flow_client(args, cfg):
+    """--llm 값 → (클라이언트, 이름). none이면 (None, 'none'). exchange:폴더 = 파일로 주고받기."""
+    from .llm import make_client
+    kind = args.llm or cfg["llm"].get("client", "none")
+    if kind.startswith("exchange:"):
+        cfg["llm"].setdefault("exchange", {})["dir"] = kind.split(":", 1)[1]
+        kind = "exchange"
+    if kind in ("none", "", None):
+        return None, "none"
+    return make_client(cfg, None, kind), kind
+
+
+def _print_calls(rep: dict) -> None:
+    """호출별·합계 토큰과 시간(문서 08 9장)."""
+    llm = rep.get("llm") or {}
+    t = llm.get("total") or {}
+    if not t.get("calls"):
+        return
+    for st, s in (llm.get("by_stage") or {}).items():
+        print(f"  LLM {st}: {s['calls']}회, 입력 {s['in_tokens']} · 출력 {s['out_tokens']} 토큰({s['tokens']}), "
+              f"그림 {s['images']}, {s['seconds']} s")
+    print(f"  LLM 합계: {t['calls']}회, 입력 {t['in_tokens']} · 출력 {t['out_tokens']} 토큰({t['tokens']}), {t['seconds']} s")
+
+
 def cmd_flow(args) -> int:
-    """도구형 워크플로우 한 장 실행(문서 08). R23: 계획 파일 입력."""
+    """도구형 워크플로우 한 장 실행(문서 08). 계획 파일이 없으면 LLM(S1 영역 라벨·S2 계획·S6 수정)."""
     from .flow.run import run_flow
+    from .llm import LLMError
+    cfg = load_config(args.config)
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
-    rep = run_flow(Path(args.dxf), Path(args.out), plan=plan)
+    try:
+        client, kind = _flow_client(args, cfg)
+    except LLMError as e:
+        print(f"[FAIL] LLM 설정: {e}")
+        return 1
+    plan_fn = None
+    if plan is None and client is None:
+        from .flow.llm_plan import rule_plan_fn
+        plan_fn = rule_plan_fn
+        print("LLM none: S2 계획은 규칙 후보 1위(기준선). LLM 실행은 --llm openai·rawhttp·exchange:폴더")
+    rep = run_flow(Path(args.dxf), Path(args.out), plan=plan, plan_fn=plan_fn, client=client, regions=args.regions,
+                   confirm=args.regions_confirm, instructions=" ".join(args.instr or []), max_calls=args.max_calls)
     for st in rep["stages"]:
-        extra = st.get("error") or st.get("summary") or ""
+        extra = st.get("error") or st.get("summary") or st.get("how") or ""
         print(f"{st['stage']} {'OK' if st['ok'] else 'FAIL'} {st['sec']}s {extra}")
-    print("결과:", "통과" if rep.get("pass") else ("검증 미통과" if rep.get("ok") else rep.get("error", "실패")),
-          "→", args.out)
-    return 0 if rep.get("pass") else 1
+    _print_calls(rep)
+    for n in rep.get("notes", []):
+        print("  참고:", n)
+    status = rep.get("status")
+    msg = {"pass": "통과", "fail": "검증 미통과", "pending": "답 대기 — " + str(rep.get("pending")),
+           "needs_region_check": f"영역 확인 필요 — {args.out}/regions.json 확인·수정 후 --regions 로 다시 실행"}
+    print("결과:", msg.get(status, rep.get("error", "실패")), "→", args.out)
+    return 0 if rep.get("pass") or status in ("pending", "needs_region_check") else 1
+
+
+def cmd_flow_bench(args) -> int:
+    """폴더의 DXF 전부에 워크플로우를 무개입으로(영역 자동) 돌려 숫자 모음 → flow_bench.json [+ --export 반출 요약]."""
+    import logging
+    from datetime import datetime
+    logging.getLogger("ezdxf").setLevel(logging.ERROR)
+    from .flow.bench import BENCH_FILE, export_summary, lines, run_flow_bench
+    from .llm import LLMError, make_client
+    cfg = load_config(args.config)
+    try:
+        client, kind = _flow_client(args, cfg)
+    except LLMError as e:
+        print(f"[FAIL] LLM 설정: {e}")
+        return 1
+    if client is None:
+        print("LLM none: 규칙 기준선(S2 = 규칙 후보 1위). LLM 시험은 --llm openai|rawhttp|exchange:폴더")
+    root = Path(args.root)
+    if not root.exists():
+        print(f"[FAIL] 없음: {root}")
+        return 1
+    out = Path(args.out) if args.out else ROOT / cfg.get("run_dir", "runs") / "flow" / datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    def factory(sd: Path):
+        return client if kind != "exchange" else make_client(cfg, None, "exchange")
+
+    def show(i, n, it):
+        l = it["llm"] or {}
+        print(f"  [{i}/{n}] {it['alias']} {it['status']} {it['kind'] or '-'} 계획 {it['how'] or '-'} 수정 {it['fixes']} "
+              f"LLM {l.get('calls', 0)}회 {l.get('in_tokens', 0)}+{l.get('out_tokens', 0)} 토큰 {it['seconds']} s", flush=True)
+    rep = run_flow_bench(root, out, factory, kind, limit=args.limit, max_calls=args.max_calls,
+                         instructions=" ".join(args.instr or []), on_item=show)
+    if not rep["items"]:
+        print(f"[FAIL] DXF 0개: {root}")
+        return 1
+    for ln in lines(rep):
+        print(ln)
+    print(f"결과: {out / BENCH_FILE} (사내 보관). 장별 과정: {out}/S001/ (regions.json·plan.json·llm/·model.glb)")
+    if args.export:
+        exp = out / "export" if args.export == "__out__" else Path(args.export)
+        for p in export_summary(rep, exp):
+            print("반출:", p)
+    return 0
 
 
 def cmd_mock(args) -> int:
@@ -945,11 +1030,26 @@ def main(argv=None) -> int:
     mk.add_argument("--seeds", default="0-9")
     mk.add_argument("--out", default=str(ROOT / "mock" / "out"))
     mk.set_defaults(fn=cmd_mock)
-    fl = sub.add_parser("flow", help="도구형 워크플로우(문서 08) 한 장: DXF + 해석 계획 → 번호·치수 결합·형상·검증 파일")
+    fl = sub.add_parser("flow", help="도구형 워크플로우(문서 08) 한 장: DXF → 영역(S1)·해석 계획(S2)·치수 결합·형상·검증·수정(S6)")
     fl.add_argument("--dxf", required=True, help="DXF 파일 1장")
-    fl.add_argument("--plan", help="해석 계획 JSON(번호 C·L·D로 씀). R24부터 생략하면 LLM이 만든다")
-    fl.add_argument("--out", default="runs/flow", help="산출 폴더")
+    fl.add_argument("--plan", help="해석 계획 JSON(번호 C·L·D로 씀). 주면 S2 LLM 호출 없음")
+    fl.add_argument("--llm", help="openai | rawhttp | exchange:폴더 | none (기본: 설정 llm.client)")
+    fl.add_argument("--regions", help="확정한 regions.json(작업대 또는 앞 실행이 쓴 것). 주면 S1 호출 없음")
+    fl.add_argument("--regions-confirm", default="human", choices=["human", "auto", "none"],
+                    help="human = 영역 확인에서 멈춤(기본), auto = 규칙·LLM 라벨이 같으면 진행, none = 멈추지 않음")
+    fl.add_argument("--instr", action="append", help="사람 지시(S2에 붙음)")
+    fl.add_argument("--max-calls", type=int, default=4, help="한 장 LLM 호출 상한(기본 4)")
+    fl.add_argument("--out", default="runs/flow/one", help="산출 폴더")
     fl.set_defaults(fn=cmd_flow)
+    fb = sub.add_parser("flow-bench", help="폴더의 DXF 전부에 워크플로우를 무개입으로 → flow_bench.json(장별 상태·호출·토큰·시간)")
+    fb.add_argument("root", help="DXF 폴더(하위 폴더 포함) 또는 파일 1개")
+    fb.add_argument("--llm", help="openai | rawhttp | exchange:폴더 (기본: 설정 llm.client)")
+    fb.add_argument("--out", default=None, help="결과 폴더(기본 runs/flow/<시각>)")
+    fb.add_argument("--limit", type=int, default=None)
+    fb.add_argument("--max-calls", type=int, default=4)
+    fb.add_argument("--instr", action="append")
+    fb.add_argument("--export", nargs="?", const="__out__", default=None, help="반출 요약 폴더(숫자만, 도면 이름 없음)")
+    fb.set_defaults(fn=cmd_flow_bench)
     pl = sub.add_parser("pipeline", help="DXF 폴더(설비 1대) → 설비 명세·glb·호출 기록·사람 확인 큐")
     pl.add_argument("path", help="설비 1대의 DXF 폴더")
     pl.add_argument("--out", required=True, help="출력 폴더")
@@ -1026,7 +1126,7 @@ def main(argv=None) -> int:
     ui.add_argument("--port", type=int, help="기본 설정 ui.port (8000)")
     ui.add_argument("--llm", choices=["none", "mock", "openai", "rawhttp", "script"],
                     help="기본: 설정 llm.client. script = 에이전트를 mock 대본 작업자로(밖 시험·시연, truth.json 필요)")
-    ui.add_argument("--mode", choices=["agent", "sites"], help="작업대 방식 (기본 설정 agent.mode)")
+    ui.add_argument("--mode", choices=["flow", "agent", "sites"], help="작업대 방식 (기본 설정 agent.mode = flow)")
     ui.add_argument("--faults", help="script 전용 오류 주입 (쉼표: format,wrong_box,wrong_shape,give_up)")
     ui.add_argument("--fixture", help="정답 레이블 JSON 또는 auto(폴더의 labels.json, mock 전용)")
     ui.add_argument("--diag", action="store_true", help="자기 대조 불통 시 진단 루프")

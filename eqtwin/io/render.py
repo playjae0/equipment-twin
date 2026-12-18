@@ -34,7 +34,8 @@ def _overlaps(b: Optional[BBox2], r: Optional[BBox2]) -> bool:
 
 
 def render_ir(ir: DrawingIR, out, region: Optional[BBox2] = None, margin: float = 0.05,
-              px: int = 1600, highlight: Iterable[str] = (), show_text: bool = True) -> Path:
+              px: int = 1600, highlight: Iterable[str] = (), show_text: bool = True, overlay=None,
+              dim_text: bool = True) -> Path:
     """region(도면 좌표)이 있으면 그 영역만. highlight 엔티티 id는 빨간색."""
     hl: Set[str] = set(highlight)
     ext = region or ir.sheet.extents or (0.0, 0.0, 1.0, 1.0)
@@ -76,7 +77,7 @@ def render_ir(ir: DrawingIR, out, region: Optional[BBox2] = None, margin: float 
                                      max(p[0] for p in pts), max(p[1] for p in pts)), lim):
             continue
         dsegs += list(zip(pts, pts[1:]))
-        if show_text and d.measurement is not None:
+        if show_text and dim_text and d.measurement is not None:
             cx = sum(p[0] for p in pts) / len(pts)
             cy = sum(p[1] for p in pts) / len(pts)
             ax.text(cx, cy, f"{d.measurement:g}", fontsize=7, color="green", ha="center", va="center")
@@ -86,6 +87,8 @@ def render_ir(ir: DrawingIR, out, region: Optional[BBox2] = None, margin: float 
             x, y = t.insert
             if lim[0] <= x <= lim[2] and lim[1] <= y <= lim[3]:
                 ax.text(x, y, t.text, fontsize=6, color="blue", rotation=t.rotation)
+    if overlay is not None:
+        overlay(ax, lim)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with warnings.catch_warnings():

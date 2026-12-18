@@ -144,6 +144,35 @@ def _circle_hole(c) -> List[List[float]]:
     return P.circle_poly(c.center[0], c.center[1], c.r, HOLE_SEGS)
 
 
+def _cylinder_with_holes(idx: Index, b: Binder, axis: str, prof, inner, length: float, holes: List[dict]) -> dict:
+    los = P.LOS_VIEW[axis]
+    for f in holes:
+        if not f.get("through", True):
+            raise ShapeError("막힌 구멍(through=false)은 아직 미지원")
+        for cid in f["circles"]:
+            if idx.view_of(cid) != los:
+                raise ShapeError(f"원기둥의 hole은 축({axis}) 방향 관통만 지원: {cid}는 {idx.view_of(cid)} 뷰 원"
+                                 f"(축 방향 원은 {los} 뷰)")
+    if inner and (inner[0][0] > 0 or inner[-1][0] < length):
+        raise ShapeError("hole이 있는 원기둥의 bore는 관통만 지원")
+    r = idx.view_region(los)
+    cs = [c for c in idx.circles if r is not None and c.region == r.id and c.role != "center"]
+    if not cs:
+        raise ShapeError(f"{los} 뷰에 원기둥 외곽 원이 없음")
+    main = max(cs, key=lambda c: c.r)
+    cx, cy = main.center[0], main.center[1]
+    outer = P.circle_poly(cx, cy, prof[0][1], HOLE_SEGS)
+    hs = []
+    if inner:
+        hs.append(P.circle_poly(cx, cy, inner[0][1], HOLE_SEGS))
+    for f in holes:
+        for cid in f["circles"]:
+            c = idx.get(cid)
+            hs.append(_circle_hole(c))
+            b.values[f"hole.{cid}"] = {"value": round(2 * c.r, 4), "source": cid}
+    return {"kind": "prism", "params": {"axis": axis, "length": length, "outer": outer, "holes": hs}}
+
+
 # S4 ---------------------------------------------------------------------------
 def build_part(part: dict, idx: Index) -> Tuple[dict, Binder]:
     b = Binder(idx)
@@ -207,11 +236,19 @@ def build_part(part: dict, idx: Index) -> Tuple[dict, Binder]:
                     t, r = prof[0]
                     prof = [[t, max(0.0, r - c)], [t + c, r]] + prof[1:]
             elif f["kind"] == "hole":
-                raise ShapeError("회전체(cylinder·cone·lathe)의 hole 특징은 아직 미지원. 관통 속빔은 bore로")
-        params = {"axis": axis, "length": length, "profile": prof}
-        if inner:
-            params["inner"] = inner
-        shape = {"kind": "lathe", "params": params}
+                if kind != "cylinder":
+                    raise ShapeError("cone·lathe의 hole 특징은 아직 미지원. 관통 속빔은 bore로")
+        holes = [f for f in feats if f["kind"] == "hole"]
+        if holes and any(f["kind"] == "chamfer" for f in feats):
+            raise ShapeError("hole과 chamfer를 함께 쓰는 원기둥은 아직 미지원")
+        if holes:
+            # 원판·플랜지: 축 방향 관통 구멍이 있는 원기둥은 원 단면 prism으로 만든다
+            shape = _cylinder_with_holes(idx, b, axis, prof, inner, length, holes)
+        else:
+            params = {"axis": axis, "length": length, "profile": prof}
+            if inner:
+                params["inner"] = inner
+            shape = {"kind": "lathe", "params": params}
     elif kind in ("box", "prism"):
         holes_by_view: Dict[str, List] = {}
         for f in feats:

@@ -35,7 +35,7 @@ llm:
     log_path: ""
 
 agent:                         # LLM 주도 에이전트(R19~). 값은 llm-probe의 probe_recommend.yaml로 맞춘다
-  mode: agent                  # agent = LLM이 도구를 불러 일함(R19~, 작업대 기본) | sites = 판단 자리 26개 통로(R1~R17)
+  mode: flow                   # flow = 단계 고정 워크플로우(R24~, 작업대 기본, 문서 08) | agent = LLM이 도구를 자유롭게 부름(R19~R22) | sites = 판단 자리 26개 통로(R1~R17)
   image_px: 1600               # 그림 첨부 해상도(긴 변 픽셀)
   max_images: 2                # 한 번에 붙이는 그림 장 수 상한
   context_chars: 60000         # 한 번에 보내는 글자 상한(넘으면 오래된 도구 결과부터 접는다)
