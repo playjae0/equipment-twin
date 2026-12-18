@@ -23,7 +23,8 @@ from .files import (UiError, default_drawings_root, folders_note, list_folders, 
                     upload_root, upload_target, work_root)
 
 STATIC = Path(__file__).resolve().parent / "static"
-DOWNLOADABLE = {"model.step", "model.glb", "s0.json", "run.json", "regions.json", "calls.jsonl"}
+DOWNLOADABLE = {"model.step", "model.glb", "s0.json", "run.json", "regions.json", "regions_auto.json", "calls.jsonl",
+                "drawing.json", "summary.json", "dwg.json"}
 REGION_KINDS = ("view", "part", "iso", "section", "detail", "table", "title", "other")
 
 
@@ -182,6 +183,7 @@ class Session:
                 return {"note": f"엔티티 {st['total']['entities']} · 레이어 {len(st['layers'])} · "
                                 f"치수 {st['types'].get('DIMENSION', 0)}"}
             self._stage(j, "S0 도면 읽기", s0)
+            self._stage(j, "S1 시트 나누기·선계산", lambda: self._read(stem, d))
             ans = self.dxf(stem).parent / f"{stem}.answer.json"
             if ans.exists():
                 self._stage(j, "시험 세트 정답 모델", lambda: self._answer_model(ans, d))
@@ -191,6 +193,24 @@ class Session:
             j["error"] = f"{type(e).__name__}: {e}"[:300]
         j["sec"] = round(time.time() - j["started"], 2)
         (d / "run.json").write_text(json.dumps(self.job(stem), ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def _read(self, stem: str, d: Path) -> dict:
+        """도면 읽기: drawing·summary·dwg.json, 자동 영역(regions_auto.json), 뷰별 형상선 크롭.
+        사용자가 잡은 영역(regions.json)이 없을 때만 자동 영역을 regions.json으로 쓴다."""
+        from ..read import crop as RC
+        from ..read import run as RR
+        res = RR.read_file(self.dxf(stem))
+        RR.write(res, d)
+        auto = RR.regions(res)
+        (d / "regions_auto.json").write_text(json.dumps(auto, ensure_ascii=False, indent=1), encoding="utf-8")
+        if not (d / "regions.json").exists():
+            (d / "regions.json").write_text(json.dumps(auto, ensure_ascii=False, indent=1), encoding="utf-8")
+        RC.write_crops(res, d / "crops")
+        n_v = sum(len(p["views"]) for p in res["parts"])
+        n_w = sum(len(p["summary"]["consistency"]) for p in res["parts"])
+        meth = ",".join(sorted({s["method"] for s in res["s1"]["sheets"]}))
+        return {"note": f"도곽 {len(res['s1']['sheets'])} · 부품 {len(res['parts'])} · 뷰 {n_v} · "
+                        f"투영 {meth} · 경고 {n_w}"}
 
     def _answer_model(self, ans: Path, d: Path) -> dict:
         """시험 세트 도면이면 정답 CadQuery 모델을 실행해 model.step으로(화면·내보내기 경로 점검용)."""

@@ -62,7 +62,38 @@ def cmd_testset(args) -> int:
     for f in rep["failed"]:
         print(f"[FAIL] {f['sheet']}: {'; '.join(f['problems'][:3])}")
     print(f"시험 세트 {out}: {rep['ok']}/{len(rep['sheets'])}장 다시 읽기 통과")
-    return 0 if rep["sheets"] and not rep["failed"] else 1
+    ok = bool(rep["sheets"]) and not rep["failed"]
+    if getattr(args, "read", False):
+        from .read.evaluate import evaluate
+        ev = evaluate(out)
+        (out / "read_eval.json").write_text(json.dumps(ev, ensure_ascii=False, indent=1), encoding="utf-8")
+        for k, v in ev["rate"].items():
+            print(f"  읽기 {k:10s} {v * 100:6.1f}%")
+        for s_ in ev["sheets"]:
+            for k, w in s_["why"].items():
+                print(f"  [FAIL] {s_['sheet']} {k}: {'; '.join(w[:2])}")
+        print(f"도면 읽기 채점 {out / 'read_eval.json'}: {'전부 통과' if ev['all_pass'] else '미달 있음'}")
+        ok = ok and ev["all_pass"]
+    return 0 if ok else 1
+
+
+def cmd_read(args) -> int:
+    """DXF 한 장을 손실 없이 읽어 시트·뷰·선계산 결과를 쓴다."""
+    from .read import crop as RC
+    from .read import run as RR
+    _quiet_ezdxf()
+    res = RR.read_file(Path(args.dxf))
+    files = RR.write(res, Path(args.out))
+    RC.write_crops(res, Path(args.out) / "crops")
+    for sh in res["s1"]["sheets"]:
+        print(f"{sh['id']} 투영 {sh['method']}({sh['method_why']}) 부품 {len(sh['parts'])} 부품표 {len(sh['bom'])}행")
+    for p in res["parts"]:
+        sm = p["summary"]
+        ok = sum(1 for d in sm["dimensions"] if d["link"].get("ok"))
+        print(f"  {p['sheet']}.{p['part']} 크기 {sm['size']} 뷰 {[v['name'] for v in sm['views']]} "
+              f"치수 연결 {ok}/{len(sm['dimensions'])} 경고 {[w['code'] for w in sm['consistency']]}")
+    print("파일: " + ", ".join(Path(f).name for f in files.values()) + ", crops/")
+    return 0 if res["parts"] else 1
 
 
 def cmd_cad_run(args) -> int:
@@ -171,7 +202,12 @@ def build_parser() -> argparse.ArgumentParser:
     ts = sub.add_parser("testset", help="정답 모델 → 삼면도 DXF 시험 세트 생성·다시 읽기 검사")
     ts.add_argument("--out", help="출력 폴더 (기본 <run_dir>/testset, 화면의 기본 폴더 목록)")
     ts.add_argument("--only", nargs="*", help="만들 장 이름 (예: m07_flange v01_bulge)")
+    ts.add_argument("--read", action="store_true", help="만든 뒤 도면 읽기 채점(18항목)까지")
     ts.set_defaults(fn=cmd_testset)
+    rd = sub.add_parser("read", help="DXF 한 장 → 도면 읽기 결과(drawing·regions·summary·dwg.json, 뷰 크롭 PNG)")
+    rd.add_argument("dxf")
+    rd.add_argument("--out", required=True)
+    rd.set_defaults(fn=cmd_read)
     cr = sub.add_parser("cad-run", help="CadQuery 코드 파일(def build(dwg))을 제한 실행기로 → STEP·glb")
     cr.add_argument("code")
     cr.add_argument("--dwg", help="dwg 자료 JSON")
