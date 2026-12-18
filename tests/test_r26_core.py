@@ -33,15 +33,8 @@ FORBIDDEN = [
 ]
 
 
-@pytest.fixture(scope="session")
-def testset(tmp_path_factory):
-    out = tmp_path_factory.mktemp("testset")
-    rep = generate(out)
-    return out, rep
-
-
 def test_version():
-    assert __version__ == "0.26.0"
+    assert __version__ == "0.27.0"
 
 
 @pytest.mark.parametrize("code", FORBIDDEN)
@@ -70,8 +63,8 @@ def test_models_all_run(tmp_path):
 
 def test_testset_all_sheets(testset):
     out, rep = testset
-    assert len(rep["sheets"]) == 24 and rep["ok"] == 24 and not rep["failed"]
-    assert len(list(out.glob("*.dxf"))) == 24 and len(list(out.glob("*.answer.json"))) == 24
+    assert len(rep["sheets"]) == 27 and rep["ok"] == 27 and not rep["failed"]
+    assert len(list(out.glob("*.dxf"))) == 27 and len(list(out.glob("*.answer.json"))) == 27
     assert not (out / "_work").exists()
     ans = json.loads((out / "v08_multi_border.answer.json").read_text(encoding="utf-8"))
     assert len(ans["parts"]) == 3
@@ -134,7 +127,8 @@ def test_cli_commands(testset, tmp_path, capsys):
 def test_cli_parser_has_only_kept_commands():
     from eqtwin.cli import build_parser
     sub = [a for a in build_parser()._actions if a.dest == "cmd"][0]
-    assert set(sub.choices) == {"selftest", "dwg", "testset", "cad-run", "llm-probe", "inhouse", "export-check", "ui"}
+    assert set(sub.choices) == {"selftest", "dwg", "testset", "read", "cad-run", "llm-probe", "inhouse", "export-check",
+                                   "ui"}
 
 
 # ---- 화면 API ----------------------------------------------------------------------------------------
@@ -164,7 +158,7 @@ def test_ui_open_sheet_regions_run(client):
     assert c.get("/static/app.js").status_code == 200
     st = c.post("/api/open", json={"path": str(ts)}).json()
     stems = [d["stem"] for d in st["drawings"]]
-    assert len(stems) == 24 and all(d["answer"] for d in st["drawings"])
+    assert len(stems) == 27 and all(d["answer"] for d in st["drawings"])
     stem = "m07_flange"
     info = c.get("/api/sheet/info", params={"stem": stem}).json()
     assert len(info["extent"]) == 4
@@ -186,7 +180,9 @@ def test_ui_open_sheet_regions_run(client):
     assert names[0].startswith("S0") and any("정답" in n for n in names)
     m = c.get("/api/model", params={"stem": stem}).json()
     assert m["meshes"] and m["instances"]
-    for name in ("model.step", "model.glb", "s0.json", "run.json", "regions.json"):
+    assert any(n.startswith("S1") for n in names)
+    for name in ("model.step", "model.glb", "s0.json", "run.json", "regions.json", "summary.json", "dwg.json",
+                 "drawing.json", "regions_auto.json"):
         r = c.get("/api/file", params={"stem": stem, "name": name})
         assert r.status_code == 200, name
     assert c.get("/api/file", params={"stem": stem, "name": "../x"}).status_code == 404

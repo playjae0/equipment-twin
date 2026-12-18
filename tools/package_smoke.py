@@ -1,7 +1,7 @@
 """반입 zip 점검: python tools/package_smoke.py <zip> [--venv] [--work 폴더] [--report 결과.json]
 
 회사 PC에서 할 일을 그대로 따라 한다: zip 풀기 → (--venv면 새 가상환경 + requirements-lock.txt 설치) →
-selftest → 시험 세트 24장 생성 + 깨진 DXF 1개 → inhouse(--llm script) → 반출 검사 → 반출 묶음에 도면 글자가 없는지 확인.
+selftest → 시험 세트 생성(27장) + 깨진 DXF 1개 → inhouse(--llm script) → 반출 검사 → 반출 묶음에 도면 글자가 없는지 확인.
 CI package 작업(ubuntu·windows × Python 3.11~3.12)이 이 스크립트를 돌린다.
 """
 from __future__ import annotations
@@ -81,6 +81,7 @@ def main() -> int:
     res["testset"] = r.returncode == 0
     ok &= res["testset"]
     ts = top / "runs" / "smoke_ts"
+    n_ts = len(list(ts.glob("*.dxf")))
     (ts / "zz_broken.dxf").write_text("not a dxf", encoding="utf-8")
     r = sh([py, "run.py", "inhouse", "runs/smoke_ts", "--llm", "script", "--out", "runs/smoke_ih"], top, log)
     res["inhouse"] = r.returncode == 0
@@ -92,7 +93,7 @@ def main() -> int:
     data = json.loads((exp / "inhouse.json").read_text(encoding="utf-8"))
     codes = [x.get("code") for x in data.get("sheets", [])]
     res["read"] = {"sheets": len(codes), "ok": codes.count("READ_OK"), "fail": codes.count("READ_FAIL")}
-    ok &= res["read"]["ok"] == 24 and res["read"]["fail"] == 1
+    ok &= n_ts > 0 and res["read"]["ok"] == n_ts and res["read"]["fail"] == 1
     text = "".join(f.read_text(encoding="utf-8") for f in files)
     forb = forbidden_strings(ts)
     leaks = sorted(s_ for s_ in forb if s_ in text)

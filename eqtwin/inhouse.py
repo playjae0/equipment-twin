@@ -14,6 +14,7 @@ import json
 import shutil
 import sys
 import time
+from collections import Counter
 from datetime import datetime
 from importlib import metadata
 from pathlib import Path
@@ -93,6 +94,26 @@ def sheet_numbers(st: dict) -> dict:
     out["hidden_like"] = sum(v for k, v in lt.items() if "HID" in k or "DASH" in k)
     out["center_like"] = sum(v for k, v in lt.items() if "CENT" in k)
     return out
+
+
+def read_numbers(doc) -> dict:
+    """도면 읽기(S0·S1·선계산) → 반출용 숫자·코드(문자·이름 없음)."""
+    from .read import run as RR
+    try:
+        res = RR.read_doc(doc)
+    except Exception as e:   # noqa: BLE001 - 읽기 실패는 코드로
+        return {"read_code": "S1_FAIL", "read_error": type(e).__name__}
+    sm = [p["summary"] for p in res["parts"]]
+    dims = [d for s in sm for d in s["dimensions"]]
+    warn = Counter(w["code"] for s in sm for w in s["consistency"])
+    return {"read_code": "S1_OK", "borders": len(res["s1"]["sheets"]), "parts": len(sm),
+            "views": sum(len(s["views"]) for s in sm),
+            "methods": sorted({s["method"] for s in res["s1"]["sheets"]}),
+            "method_by_symbol": sum(1 for s in res["s1"]["sheets"] if s["method_why"] == "symbol"),
+            "dims": len(dims), "dims_linked": sum(1 for d in dims if d["link"].get("ok")),
+            "loops": sum(len(s["loops"]) for s in sm), "circles": sum(len(s["circles"]) for s in sm),
+            "candidates": sum(len(s["candidates"]) for s in sm), "balloons": sum(len(s["balloons"]) for s in sm),
+            "bom_rows": sum(len(s["bom"]) for s in res["s1"]["sheets"]), "warnings": dict(warn)}
 
 
 def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, probe: str = "run",
@@ -191,14 +212,17 @@ def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, pr
         alias = f"S{i:03d}"
         t1 = time.time()
         try:
-            nums = sheet_numbers(SH.stats(SH.load(p)))
-            row = {"sheet": alias, "code": "READ_OK", **nums}
+            doc = SH.load(p)
+            nums = sheet_numbers(SH.stats(doc))
+            row = {"sheet": alias, "code": "READ_OK", **nums, **read_numbers(doc)}
         except Exception as e:   # noqa: BLE001 - 장별 실패를 코드로 남기고 계속
             row = {"sheet": alias, "code": "READ_FAIL", "error": type(e).__name__}
         row["sec"] = round(time.time() - t1, 2)
         rows.append(row)
         log(f"  {alias} {row['code']} 엔티티 {row.get('entities', '-')} 치수 {row.get('dimension', '-')} "
-            f"숨은선 {row.get('hidden_like', '-')} {row['sec']} s")
+            f"숨은선 {row.get('hidden_like', '-')} | 도곽 {row.get('borders', '-')} 부품 {row.get('parts', '-')} "
+            f"뷰 {row.get('views', '-')} 치수 연결 {row.get('dims_linked', '-')}/{row.get('dims', '-')} "
+            f"경고 {sum(row.get('warnings', {}).values()) if 'warnings' in row else '-'} {row['sec']} s")
     res["sheets"] = rows
     res["steps"]["read"] = "ok" if rows else "no_dxf"
     res["seconds"]["read"] = round(time.time() - t0, 1)

@@ -1,7 +1,9 @@
 """정답 세트 생성기. 정답 모델(models/*.py)을 제한 실행기로 돌려 솔리드를 얻고, 뷰별 HLR 투영으로 DXF 시트를 만든다.
 
 시트 1장 = 도곽(테두리·표제란) 안에 부품 1개(다중 도곽 변형은 2~4개). 정답 JSON에는 뷰 위치·축척·선 수·원·치수를 적는다.
-작도 습관 변형(variants): bulge, two_arc, broken, overlap, layer_hidden, dim_override, view_scale, multi_border, iso_section.
+작도 습관 변형(variants): bulge, two_arc, broken, overlap, layer_hidden, dim_override, view_scale, multi_border, iso_section,
+first_angle(1각법 배치·기호), bom(부품 2개·풍선·부품표), stretch(평면도 가로 1.08배, 뷰 간 모순).
+모든 시트의 표제란에 투영법 기호(블록 삽입)를 넣는다.
 """
 from __future__ import annotations
 
@@ -46,9 +48,14 @@ VARIANT_SHEETS = [
     ("v07_view_scale", ["m11_step_support"], ["view_scale"]),
     ("v08_multi_border", ["m01_l_bracket", "m02_z_frame", "m10_slope_block"], ["multi_border"]),
     ("v09_iso_section", ["m13_bearing_housing"], ["iso_section"]),
+    ("v10_first_angle", ["m11_step_support"], ["first_angle"]),
+    ("v11_bom", ["m01_l_bracket", "m15_tab_cover"], ["bom"]),
+    ("v12_inconsistent", ["m02_z_frame"], ["stretch"]),
 ]
 VARIANTS = ("bulge", "two_arc", "broken", "overlap", "layer_hidden", "dim_override", "view_scale", "multi_border",
-            "iso_section")
+            "iso_section", "first_angle", "bom", "stretch")
+STRETCH = 1.08          # stretch 변형: 평면도 가로 배율
+EXPECTED_WARNINGS = {"dim_override": ["dim_override"], "stretch": ["extent_mismatch"]}
 
 
 def model_names() -> List[str]:
@@ -65,11 +72,107 @@ def run_model(name: str, work: Path):
 
 
 # ---- 뷰 그리기 자료 ------------------------------------------------------------------------------------
-def view_items(shape, view: str) -> Dict[str, List[dict]]:
-    """뷰 국소 좌표(외곽 최소점 = 0,0)의 보이는 선·숨은선."""
+def view_items(shape, view: str, with_offset: bool = False):
+    """뷰 국소 좌표(외곽 최소점 = 0,0)의 보이는 선·숨은선. with_offset이면 (선, (x0, y0))."""
     res = project_clean(shape, view)
     x0, y0, _, _ = item_bbox(res["visible"] + res["hidden"])
-    return {k: shift(v, -x0, -y0) for k, v in res.items()}
+    out = {k: shift(v, -x0, -y0) for k, v in res.items()}
+    return (out, (x0, y0)) if with_offset else out
+
+
+def stretch_u(items: List[dict], k: float) -> List[dict]:
+    """가로만 k배(선분만 있는 뷰에 쓴다)."""
+    out = []
+    for it in items:
+        if it["type"] != "line":
+            raise ValueError("stretch 변형은 선분만 있는 뷰에 쓴다")
+        p = it["p"]
+        out.append({"type": "line", "p": [p[0] * k, p[1], p[2] * k, p[3]]})
+    return out
+
+
+# ---- 읽기 정답(도면 읽기 R27 채점용) -----------------------------------------------------------------------
+def _as_segs(items: List[dict]) -> List[dict]:
+    out = []
+    for i, it in enumerate(items):
+        if it["type"] == "poly":
+            pts = it["pts"]
+            for a, b in zip(pts, pts[1:]):
+                out.append({"type": "line", "p": [a[0], a[1], b[0], b[1]], "ids": [f"a{i}"]})
+        else:
+            d = {k: it[k] for k in ("type", "p", "c", "r", "a0", "a1") if k in it}
+            d["ids"] = [f"a{i}"]
+            out.append(d)
+    return out
+
+
+def read_truth(vis: List[dict], hid: List[dict]) -> dict:
+    """정답 선(깨끗한 HLR)을 읽기 모듈의 합치기·외형 찾기로 센 값."""
+    from ..read import geom as RG
+    tol = 1e-4
+    mv, mh = RG.merge(_as_segs(vis), tol), RG.merge(_as_segs(hid), tol)
+    return {"merged": {"outline": mv, "hidden": mh, "center": []}, "tol": tol,
+            "circles": {"outline": [x for x in mv if x["type"] == "circle"],
+                        "hidden": [x for x in mh if x["type"] == "circle"]},
+            "loops": RG.loops(mv, tol) if mv else []}
+
+
+def align_truth(views: Sequence[str]) -> List[dict]:
+    """배치표에서 바로 이웃한 뷰 쌍(가로 줄 row, 세로 줄 col)."""
+    from ..cad.views import LAYOUT
+    out = []
+    row = sorted([v for v in views if LAYOUT[v][1] == 0], key=lambda v: LAYOUT[v][0])
+    col = sorted([v for v in views if LAYOUT[v][0] == 0], key=lambda v: LAYOUT[v][1])
+    for kind, seq in (("row", row), ("col", col)):
+        for a, b in zip(seq, seq[1:]):
+            out.append({"a": a, "b": b, "kind": kind})
+    return out
+
+
+def cylinders(shape) -> List[dict]:
+    """원통 면: 축 방향·축 위 한 점·반지름·오목(구멍) 여부."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    import cadquery as cq
+    out = []
+    for f in shape.Faces():
+        if f.geomType() != "CYLINDER":
+            continue
+        ad = BRepAdaptor_Surface(f.wrapped)
+        cy = ad.Cylinder()
+        ax = cy.Axis()
+        o, d = ax.Location(), ax.Direction()
+        u = (ad.FirstUParameter() + ad.LastUParameter()) / 2
+        v = (ad.FirstVParameter() + ad.LastVParameter()) / 2
+        p = ad.Value(u, v)
+        n = f.normalAt(cq.Vector(p.X(), p.Y(), p.Z()))
+        w = (p.X() - o.X(), p.Y() - o.Y(), p.Z() - o.Z())
+        t = w[0] * d.X() + w[1] * d.Y() + w[2] * d.Z()
+        rad = (w[0] - t * d.X(), w[1] - t * d.Y(), w[2] - t * d.Z())
+        concave = (n.x * rad[0] + n.y * rad[1] + n.z * rad[2]) < 0
+        out.append({"o": (o.X(), o.Y(), o.Z()), "d": (d.X(), d.Y(), d.Z()), "r": cy.Radius(), "concave": concave})
+    return out
+
+
+def pair_truth(shape, views: Sequence[str], truth: Dict[str, dict], offs: Dict[str, Tuple[float, float]]) -> List[dict]:
+    from ..cad.views import VIEWS, project_point
+    from ..read import pre as RP
+    cyl = cylinders(shape)
+    out = []
+    for p in RP.circle_pairs({}, align_truth(views), truth):
+        v = p["view"]
+        c = p["circle"]
+        tw = VIEWS[v][0]
+        concave = None
+        for k in cyl:
+            if abs(abs(sum(a * b for a, b in zip(k["d"], tw))) - 1) > 1e-6 or abs(k["r"] - c["r"]) > 1e-4:
+                continue
+            u, w = project_point(v, k["o"])
+            if abs(u - offs[v][0] - c["c"][0]) <= 1e-3 and abs(w - offs[v][1] - c["c"][1]) <= 1e-3:
+                concave = k["concave"]
+                break
+        out.append({"view": v, "c": [round(x, 4) for x in c["c"]], "r": round(c["r"], 4), "partner": p["partner"],
+                    "line_role": "hidden" if p["line_role"] == "hidden" else "visible", "concave": concave})
+    return out
 
 
 def section_items(shape) -> Tuple[Dict[str, List[dict]], List[List[Tuple[float, float]]]]:
@@ -281,6 +384,54 @@ class Sheet:
         d.render()
         self._cnt("DIM", "DIMENSION")
 
+    def projection_symbol(self, x: float, y: float, method: str):
+        """표제란 투영법 기호(원뿔대): 사다리꼴(좁은 끝 지름 4, 넓은 끝 8, 길이 8) + 동심원 r 2·4.
+        두 원이 다 보이는 쪽 = 좁은 끝에서 본 뷰. 3각법은 원이 좁은 끝 쪽, 1각법은 반대쪽."""
+        name = "PROJ_" + method.upper()
+        if name not in self.doc.blocks:
+            b = self.doc.blocks.new(name)
+            # 사다리꼴 가운데 (0, 0), 원 중심 (14, 0) 또는 (-14, 0)
+            nx = 4.0 if method == "third" else -4.0         # 좁은 끝 x
+            wx = -nx
+            b.add_line((wx, -4), (wx, 4))
+            b.add_line((nx, -2), (nx, 2))
+            b.add_line((wx, 4), (nx, 2))
+            b.add_line((wx, -4), (nx, -2))
+            cx = 14.0
+            b.add_circle((cx, 0), 4)
+            b.add_circle((cx, 0), 2)
+        self.msp.add_blockref(name, (x, y), dxfattribs={"layer": "TITLE"})
+        self._cnt("TITLE", "INSERT")
+
+    def balloon(self, c: Tuple[float, float], label: str, tip: Tuple[float, float], r: float = 5.0):
+        self.msp.add_circle(c, r, dxfattribs={"layer": "DIM"})
+        self._cnt("DIM", "CIRCLE")
+        t = self.msp.add_text(label, height=3.5, dxfattribs={"layer": "DIM"})
+        t.set_placement(c, align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
+        self._cnt("DIM", "TEXT")
+        dx, dy = tip[0] - c[0], tip[1] - c[1]
+        L = math.hypot(dx, dy)
+        self.msp.add_line((c[0] + dx / L * r, c[1] + dy / L * r), tip, dxfattribs={"layer": "DIM"})
+        self._cnt("DIM", "LINE")
+
+    def bom(self, x0: float, y0: float, rows: List[Tuple[str, str, str, str]], w: float = TITLE_W, rh: float = 7.0):
+        """부품표: 머리줄(NO·NAME·QTY·MAT) 위, 행은 그 아래. 칸 x: 0, 15, 85, 100."""
+        cols = (0.0, 15.0, 85.0, 100.0)
+        n = len(rows) + 1
+        y1 = y0 + n * rh
+        self.rect(x0, y0, x0 + w, y1, "TITLE")
+        for k in range(1, n):
+            self.msp.add_line((x0, y0 + k * rh), (x0 + w, y0 + k * rh), dxfattribs={"layer": "TITLE"})
+            self._cnt("TITLE", "LINE")
+        for cx in cols[1:]:
+            self.msp.add_line((x0 + cx, y0), (x0 + cx, y1), dxfattribs={"layer": "TITLE"})
+            self._cnt("TITLE", "LINE")
+        for k, row in enumerate([("NO", "NAME", "QTY", "MAT")] + list(rows)):
+            yy = y1 - (k + 1) * rh + 2
+            for cx, val in zip(cols, row):
+                self.text(val, (x0 + cx + 2, yy), 3.0)
+        return y1
+
     def hatch(self, loops):
         h = self.msp.add_hatch(color=8, dxfattribs={"layer": "HATCH"})
         h.set_pattern_fill("ANSI31", scale=0.5)
@@ -289,8 +440,14 @@ class Sheet:
         self._cnt("HATCH", "HATCH")
 
 
-def layout(views: Sequence[str], ext: Dict[str, Tuple[float, float]]) -> Dict[str, Tuple[float, float]]:
-    """3각법 배치: front 기준, top 위, bottom 아래, right 오른쪽, left 왼쪽, back은 right 오른쪽."""
+def layout(views: Sequence[str], ext: Dict[str, Tuple[float, float]], method: str = "third") -> Dict[str, Tuple[float, float]]:
+    """3각법 배치: front 기준, top 위, bottom 아래, right 오른쪽, left 왼쪽, back은 right 오른쪽.
+    1각법은 top·bottom, right·left 자리를 맞바꾼다(뷰 그림 자체는 같다)."""
+    if method == "first":
+        sw = {"top": "bottom", "bottom": "top", "right": "left", "left": "right"}
+        e2 = {sw.get(k, k): v for k, v in ext.items()}
+        p2 = layout([sw.get(v, v) for v in views], e2, "third")
+        return {sw.get(k, k): v for k, v in p2.items()}
     wf, hf = ext["front"]
     pos = {"front": (0.0, 0.0)}
     if "top" in views:
@@ -308,13 +465,16 @@ def layout(views: Sequence[str], ext: Dict[str, Tuple[float, float]]) -> Dict[st
 
 
 def draw_part(sh: Sheet, name: str, shape, views: Sequence[str], origin: Tuple[float, float], rng: random.Random,
-              scaled_view: Optional[str] = None) -> dict:
-    """한 부품의 뷰들·치수·도곽 → 정답 dict."""
+              scaled_view: Optional[str] = None, border: bool = True) -> dict:
+    """한 부품의 뷰들·치수·도곽 → 정답 dict. border=False면 도곽·표제란 없이 뷰만(부품표 시트용)."""
+    method = "first" if "first_angle" in sh.variants else "third"
     bb = shape.BoundingBox()
     size = (round(bb.xlen, 4), round(bb.ylen, 4), round(bb.zlen, 4))
     scale = {v: (0.5 if v == scaled_view else 1.0) for v in views}
     ext = {v: tuple(e * scale[v] for e in view_extent(v, size)) for v in views}
-    pos = layout(views, ext)
+    stretch = {v: (STRETCH if (v == "top" and "stretch" in sh.variants) else 1.0) for v in views}
+    ext = {v: (ext[v][0] * stretch[v], ext[v][1]) for v in views}
+    pos = layout(views, ext, method)
     extra = {}
     if "iso_section" in sh.variants:
         x_right = max(pos[v][0] + ext[v][0] for v in views)
@@ -334,10 +494,14 @@ def draw_part(sh: Sheet, name: str, shape, views: Sequence[str], origin: Tuple[f
     ans_views = {}
     dims = []
     override_done = False
+    truth, offs = {}, {}
     for v in views:
-        it = view_items(shape, v)
+        it, offs[v] = view_items(shape, v, with_offset=True)
+        truth[v] = read_truth(it["visible"], it["hidden"])
         s = scale[v]
         px, py = pos[v]
+        if stretch[v] != 1.0:
+            it = {k: stretch_u(x, stretch[v]) for k, x in it.items()}
         vis = shift(it["visible"], px, py, s)
         hid = shift(it["hidden"], px, py, s)
         sh.items(vis, "OUTLINE", rng)
@@ -350,6 +514,7 @@ def draw_part(sh: Sheet, name: str, shape, views: Sequence[str], origin: Tuple[f
             sh.center_mark((c["c"][0] * s + px, c["c"][1] * s + py), c["r"] * s)
         w, h = ext[v]
         rw, rh = view_extent(v, size)
+        rw = rw * stretch[v]
         ov = None
         if "dim_override" in sh.variants and not override_done:
             ov = f"{rw + 5:g}"
@@ -363,10 +528,15 @@ def draw_part(sh: Sheet, name: str, shape, views: Sequence[str], origin: Tuple[f
             sh.dia_dim((c["c"][0] * s + px, c["c"][1] * s + py), c["r"] * s, s, 45.0 + 50.0 * k)
             dims.append({"view": v, "kind": "diameter", "value": round(2 * c["r"], 4),
                          "measured": round(2 * c["r"], 4), "override": False, "c": c["c"]})
+        tr = truth[v]
         ans_views[v] = {"kind": "ortho", "origin": [round(px, 4), round(py, 4)], "scale": s,
                         "extent": [round(rw, 4), round(rh, 4)], "n_visible": len(it["visible"]),
                         "n_hidden": len(it["hidden"]),
-                        "circles": [{"c": c["c"], "r": c["r"]} for c in circles]}
+                        "circles": [{"c": c["c"], "r": c["r"]} for c in circles],
+                        "read": {"n_visible": len(tr["merged"]["outline"]), "n_hidden": len(tr["merged"]["hidden"]),
+                                 "n_loops": len(tr["loops"]),
+                                 "hidden_circles": [{"c": [round(x, 4) for x in c["c"]], "r": round(c["r"], 4)}
+                                                    for c in tr["circles"]["hidden"]]}}
     if extra:
         sec, loops = extra["section"]
         px, py = pos["section"]
@@ -382,9 +552,16 @@ def draw_part(sh: Sheet, name: str, shape, views: Sequence[str], origin: Tuple[f
         sh.text("ISO", (px, py - 10), 5, "TITLE")
         ans_views["iso"] = {"kind": "iso", "origin": [round(px, 4), round(py, 4)], "scale": 1.0,
                             "n_visible": len(iso["visible"])}
-    # 도곽: 테두리 + 표제란(오른쪽 아래)
+    warn = sorted({w for k, ws in EXPECTED_WARNINGS.items() if k in sh.variants for w in ws})
+    extra_ans = {"method": method, "align": align_truth(views), "pairs": pair_truth(shape, views, truth, offs),
+                 "warnings": warn, "view_boxes": {v: [pos[v][0], pos[v][1], pos[v][0] + ext[v][0],
+                                                      pos[v][1] + ext[v][1]] for v in views}}
     xs = [pos[k][0] for k in pos] + [pos[k][0] + ext[k][0] for k in pos]
     ys = [pos[k][1] for k in pos] + [pos[k][1] + ext[k][1] for k in pos]
+    if not border:
+        return {"name": name, "box": [min(xs), min(ys), max(xs), max(ys)], "size": list(size),
+                "volume": round(shape.Volume(), 4), "views": ans_views, "dims": dims, **extra_ans}
+    # 도곽: 테두리 + 표제란(오른쪽 아래)
     bx0, by0 = origin
     bx1 = max(max(xs) + MARGIN + 20, bx0 + TITLE_W + 2 * MARGIN)
     by1 = max(ys) + MARGIN + 20
@@ -393,8 +570,43 @@ def draw_part(sh: Sheet, name: str, shape, views: Sequence[str], origin: Tuple[f
     sh.rect(tx0, ty0, bx1, ty0 + TITLE_H, "TITLE")
     sh.text(name.upper(), (tx0 + 4, ty0 + 18), 5)
     sh.text("SCALE 1:1" + (f"  ({scaled_view} 1:2)" if scaled_view else ""), (tx0 + 4, ty0 + 6), 3.5)
+    sh.projection_symbol(tx0 + 92, ty0 + 15, method)
     return {"name": name, "border": [round(bx0, 4), round(by0, 4), round(bx1, 4), round(by1, 4)],
-            "size": list(size), "volume": round(shape.Volume(), 4), "views": ans_views, "dims": dims}
+            "size": list(size), "volume": round(shape.Volume(), 4), "views": ans_views, "dims": dims, **extra_ans}
+
+
+def draw_bom_sheet(sh: Sheet, models: Sequence[Tuple[str, object]], rng: random.Random) -> List[dict]:
+    """부품 2개 이상을 도곽 하나에. 뒤 부품은 앞 부품보다 오른쪽·위로 비켜 서로 정렬되지 않게 둔다.
+    부품마다 풍선(번호 = 부품표 NO)과 정면도 외형 점을 가리키는 지시선, 표제란 위에 부품표."""
+    parts = []
+    x, y = 0.0, 0.0
+    for name, shape in models:
+        views = MODEL_VIEWS.get(name, DEFAULT_VIEWS)
+        p = draw_part(sh, name, shape, views, (x, y), rng, None, border=False)
+        parts.append(p)
+        x, y = p["box"][2] + GAP, p["box"][3] + GAP
+    boxes = [p["box"] for p in parts]
+    bx0, by0 = min(b[0] for b in boxes) - MARGIN - 30, min(b[1] for b in boxes) - MARGIN - TITLE_H - 50
+    bx1, by1 = max(b[2] for b in boxes) + MARGIN + 30, max(b[3] for b in boxes) + MARGIN + 20
+    bx1 = max(bx1, bx0 + TITLE_W + 2 * MARGIN)
+    rows = []
+    for k, p in enumerate(parts, 1):
+        fb = p["view_boxes"]["front"]
+        tip = (fb[0], fb[1])                         # 정면도 왼쪽 아래 꼭짓점(외곽 상자 최소점이 외형 위)
+        c = (fb[0] - 18, fb[1] - 14)
+        sh.balloon(c, str(k), tip)
+        p["balloon"] = {"label": str(k), "view": "front"}
+        rows.append((str(k), p["name"].upper(), "1", "SS400"))
+    sh.rect(bx0, by0, bx1, by1, "BORDER")
+    tx0, ty0 = bx1 - TITLE_W, by0
+    sh.rect(tx0, ty0, bx1, ty0 + TITLE_H, "TITLE")
+    sh.text("ASSY_" + parts[0]["name"].upper(), (tx0 + 4, ty0 + 18), 5)
+    sh.text("SCALE 1:1", (tx0 + 4, ty0 + 6), 3.5)
+    sh.projection_symbol(tx0 + 92, ty0 + 15, "third")
+    sh.bom(tx0, ty0 + TITLE_H, rows)
+    for p in parts:
+        p["border"] = [round(bx0, 4), round(by0, 4), round(bx1, 4), round(by1, 4)]
+    return parts
 
 
 def make_sheet(sheet: str, models: Sequence[str], variants: Sequence[str], out_dir: Path, work: Path,
@@ -403,6 +615,7 @@ def make_sheet(sheet: str, models: Sequence[str], variants: Sequence[str], out_d
     sh = Sheet(variants)
     parts = []
     x = 0.0
+    shapes = []
     for m in models:
         if cache is not None and m in cache:
             shape = cache[m]
@@ -410,6 +623,12 @@ def make_sheet(sheet: str, models: Sequence[str], variants: Sequence[str], out_d
             shape, _ = run_model(m, work)
             if cache is not None:
                 cache[m] = shape
+        shapes.append((m, shape))
+    if "bom" in variants:
+        shapes = []
+        parts = draw_bom_sheet(sh, [(m, cache[m] if cache is not None and m in cache else run_model(m, work)[0])
+                                    for m in models], rng)
+    for m, shape in shapes:
         views = MODEL_VIEWS.get(m, DEFAULT_VIEWS)
         scaled = views[-1] if "view_scale" in variants else None
         p = draw_part(sh, m, shape, views, (x, 0.0), rng, scaled)
