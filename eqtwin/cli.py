@@ -201,6 +201,45 @@ def cmd_agent_bench(args) -> int:
     return 0
 
 
+def _mock_seta(args) -> int:
+    """세트 A(문서 08 10.1) 생성·G1 채점. G1 = 정답 계획 통과 전부, 부피 IoU ≥ 0.98, 틀린 계획 통과 0."""
+    from mock.build import parse_seeds
+    from mock.set_a import KINDS, gen_set
+    out = Path(args.out)
+    if args.action == "gen-seta":
+        dirs = gen_set(out, seeds=parse_seeds(args.seeds))
+        print(f"[OK] 세트 A {len(dirs)}장 ({len(KINDS)}종) → {out}")
+        return 0
+    from mock.eval_flow import eval_set
+    r = eval_set(out, limit=args.limit)
+    print(f"정답 계획 통과 {r['oracle_pass']}/{r['n']}, IoU≥0.98 {r['oracle_iou_ok']}/{r['n']} "
+          f"(최소 {r['oracle_iou_min']}, 중앙 {r['oracle_iou_median']}), "
+          f"틀린 계획 {r['wrong_n']}개 중 통과 {len(r['wrong_pass'])} (같은 형상 대안 {r['equivalent_plans']}개 제외)")
+    for k, b in sorted(r["by_kind"].items()):
+        print(f"  {k}: {b['pass']}/{b['n']} IoU 최소 {b['iou_min']}")
+    if r["false_reject"]:
+        print("  정답인데 검증 탈락:", ", ".join(r["false_reject"]))
+    if r["wrong_pass"]:
+        print("  틀린 계획 통과:", ", ".join(map(str, r["wrong_pass"])))
+    print("G1", "통과" if r["G1"] else "미달")
+    if args.report:
+        Path(args.report).write_text(json.dumps(r, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    return 0 if r["G1"] else 1
+
+
+def cmd_flow(args) -> int:
+    """도구형 워크플로우 한 장 실행(문서 08). R23: 계획 파일 입력."""
+    from .flow.run import run_flow
+    plan = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
+    rep = run_flow(Path(args.dxf), Path(args.out), plan=plan)
+    for st in rep["stages"]:
+        extra = st.get("error") or st.get("summary") or ""
+        print(f"{st['stage']} {'OK' if st['ok'] else 'FAIL'} {st['sec']}s {extra}")
+    print("결과:", "통과" if rep.get("pass") else ("검증 미통과" if rep.get("ok") else rep.get("error", "실패")),
+          "→", args.out)
+    return 0 if rep.get("pass") else 1
+
+
 def cmd_mock(args) -> int:
     """mock 도면 묶음 생성·검사. 결과 한 줄 = 묶음 1개."""
     from mock.build import (DIFFICULTIES, GENERATORS, check_bundle, parse_seeds,
@@ -210,6 +249,8 @@ def cmd_mock(args) -> int:
     diffs = list(DIFFICULTIES) if args.difficulty == "all" else [args.difficulty]
     if args.action in ("gen-d3", "eval-shape"):
         return _mock_d3(args)
+    if args.action in ("gen-seta", "eval-flow"):
+        return _mock_seta(args)
     if args.action == "agent-sets":
         from mock.agent_script import make_sets
         sets = make_sets(out, quick=args.quick)
@@ -882,10 +923,10 @@ def main(argv=None) -> int:
     ex.add_argument("--out", help="기본 <batch_dir>/export")
     ex.set_defaults(fn=cmd_export_summary)
     mk = sub.add_parser("mock", help="mock 도면 묶음 생성(gen)·검사(check)·파서 측정(eval-parse)·3D 대조 측정(eval-verify)"
-                                     "·판단 자리 채점(eval-sites)")
+                                     "·판단 자리 채점(eval-sites)·세트 A 생성(gen-seta)·G1 채점(eval-flow)")
     mk.add_argument("action", choices=["gen", "check", "eval-parse", "eval-verify", "eval-sites", "eval-llm",
                                            "eval-diag", "eval-ui", "gen-d2", "eval-prep", "eval-region", "gen-d3",
-                                           "eval-shape", "agent-sets"])
+                                           "eval-shape", "agent-sets", "gen-seta", "eval-flow"])
     mk.add_argument("--quick", action="store_true", help="agent-sets: 단품·조립·배치 각 1개만")
     mk.add_argument("--no-e2e", action="store_true", help="eval-shape: 전체 통로 채점 생략(형상 자리 단독만)")
     mk.add_argument("--no-baseline", action="store_true", help="eval-prep: prep 없이 돌린 비교 생략")
@@ -904,6 +945,11 @@ def main(argv=None) -> int:
     mk.add_argument("--seeds", default="0-9")
     mk.add_argument("--out", default=str(ROOT / "mock" / "out"))
     mk.set_defaults(fn=cmd_mock)
+    fl = sub.add_parser("flow", help="도구형 워크플로우(문서 08) 한 장: DXF + 해석 계획 → 번호·치수 결합·형상·검증 파일")
+    fl.add_argument("--dxf", required=True, help="DXF 파일 1장")
+    fl.add_argument("--plan", help="해석 계획 JSON(번호 C·L·D로 씀). R24부터 생략하면 LLM이 만든다")
+    fl.add_argument("--out", default="runs/flow", help="산출 폴더")
+    fl.set_defaults(fn=cmd_flow)
     pl = sub.add_parser("pipeline", help="DXF 폴더(설비 1대) → 설비 명세·glb·호출 기록·사람 확인 큐")
     pl.add_argument("path", help="설비 1대의 DXF 폴더")
     pl.add_argument("--out", required=True, help="출력 폴더")
