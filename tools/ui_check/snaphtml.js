@@ -22,7 +22,7 @@ function ser(e, base) {
 }
 const DYN = ["drawList", "regionList", "stageList", "partList", "partDetail", "downloads", "summary", "sheetName", "runHead", "ver",
   "status", "regionMsg", "nodeInfo", "stateList", "twinWarnings", "twinSummary", "folderSel", "regionKind",
-  "nextStep", "assyInfo", "twinLink", "btnTwinPause"];
+  "nextStep", "assyInfo", "twinLink", "btnTwinPause", "sheetWrap", "tabSheet", "tabDetail"];
 function snapHtml(doc, htmlPath, base, extra) {
   let html = fs.readFileSync(htmlPath, "utf8");
   // CSS는 파일 내용을 그대로 넣는다(렌더할 때 서버가 꺼져 있다)

@@ -33,7 +33,7 @@
     <div id="assyInfo"></div>
     <div class="pad"><a id="twinLink" class="hidden" href="/twin">트윈 화면 열기</a></div>
     <details class="regions">
-      <summary>영역 고치기 <span class="small">(자동으로 찾은 뷰·부품 범위가 틀릴 때만)</span></summary>
+      <summary>영역 고치기 <span class="small">(눌러서 펼침 · 자동으로 찾은 뷰·부품 범위가 틀릴 때만)</span></summary>
       <div class="small pad">도면 그림에서 마우스로 끌면 상자가 생깁니다. 고친 뒤 [영역 저장] → [실행].</div>
       <div id="regionList"></div>
       <div class="paneHead">
@@ -46,8 +46,11 @@
   </section>
   <section id="paneSheet">
     <div class="paneHead"><span id="sheetName">도면을 고르세요</span>
-      <button id="btnRun" class="primary" title="고른 도면을 읽고 부품 모델을 만듭니다. 단계가 끝날 때마다 오른쪽에 표시됩니다">실행</button></div>
+      <button id="btnRun" class="primary" title="고른 도면을 읽고 부품 모델을 만듭니다. 단계가 끝날 때마다 오른쪽에 표시됩니다">실행</button>
+      <span class="tabs"><button id="tabSheet" class="tabBtn on" title="도면 그림을 봅니다">도면</button><button id="tabDetail"
+        class="tabBtn" title="부품 모델 칸에서 고른 겹쳐 보기·코드를 봅니다">겹쳐 보기·코드</button></span></div>
     <div id="sheetWrap"><svg id="sheet" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div id="partDetail" class="detailPane hidden"></div>
   </section>
   <section id="pane3d">
     <div class="paneHead">3D
@@ -60,7 +63,6 @@
       <div id="stageList"></div>
       <div class="paneHead">부품 모델</div>
       <div id="partList"></div>
-      <div id="partDetail"></div>
       <div class="paneHead">내려받기</div>
       <div id="downloads"></div>
     </div>

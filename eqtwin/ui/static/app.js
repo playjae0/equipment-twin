@@ -7,17 +7,29 @@ const S = {
   job: null, timer: null, model: null, viewer: null, drag: null, lastUpload: null,
 };
 const KIND_TEXT = { view: "뷰", part: "부품", iso: "등각도", section: "단면도", detail: "상세도", table: "부품표", title: "표제란", other: "기타" };
-const CODE_TEXT = { MODEL_PASS: "통과", MODEL_BEST: "기준 미달(가장 나은 후보)", MODEL_FAIL: "실패", LLM_UNSET: "LLM 없음" };
+const CODE_TEXT = { MODEL_PASS: "통과", MODEL_BEST: "기준 미달", MODEL_FAIL: "실패", LLM_UNSET: "LLM 없음" };
+const STATE_BADGE = { pass: "모델 통과", best: "모델 기준 미달", fail: "모델 실패" };
 const CODE_CLASS = { MODEL_PASS: "ok", MODEL_BEST: "warn", MODEL_FAIL: "fail", LLM_UNSET: "warn" };
 const REASON_TEXT = { OUT_FREEFORM: "자유 곡선은 꺾은선으로 근사", OUT_MISSING_INFO: "도면에 없는 값(깊이 등)은 추정",
   OUT_ASSEMBLY_EXACT: "조립도에서 상자로 둠", OUT_PURCHASED: "구매품", OUT_THREAD_WELD: "나사·용접·거칠기는 표시만 있고 형상에 없음" };
 const VIEW_TEXT = { front: "정면", top: "평면", left: "좌측면", right: "우측면", side_right: "우측면", bottom: "저면", back: "배면" };
 const RUN_TEXT = { ok: "끝남", fail: "실패", running: "실행 중", none: "아직 실행 안 함" };
-const SRC_TEXT = { models: "부품 모델", llm: "LLM 모델", solid: "부품 모델", box: "외곽 상자", purchased_step: "구매품 STEP",
-  purchased_box: "구매품 상자" };
-const ASSY_WARN_TEXT = { no_assembly_sheet: "조립도(부품표와 풍선이 있는 도면)가 없음", unit_dwg_no_missing: "조립도 도면번호 없음",
-  unit_rev_missing: "조립도 개정번호 없음", dwg_no_missing: "도면번호 없음", rev_missing: "개정번호 없음",
-  no_drawing: "부품도 없음(상자로 둠)", low_score: "배치 점수 낮음", box_fallback: "상자로 둠" };
+const SRC_TEXT = { models: "도면에서 만든 모델", llm: "도면에서 만든 모델", solid: "도면에서 만든 모델", box: "외곽 상자",
+  purchased_step: "구매품 STEP", purchased_box: "구매품 상자" };
+const GOOD_SRC = new Set(["models", "llm", "solid", "purchased_step"]);
+// 조립 확인할 점: 무슨 일 → 할 일
+const ASSY_WARN_TEXT = {
+  no_assembly_sheet: "조립도(부품표와 풍선이 있는 도면)가 없습니다. 조립도를 같은 폴더에 넣고 [조립 실행]을 누르세요",
+  unit_dwg_no_missing: "조립도에 도면번호가 없어 비워 두었습니다(조립·트윈은 됨)",
+  unit_rev_missing: "조립도에 개정번호가 없어 비워 두었습니다(조립·트윈은 됨)",
+  dwg_no_missing: "부품표에 도면번호가 없어 비워 두었습니다(조립·트윈은 됨)",
+  rev_missing: "부품표에 개정번호가 없어 비워 두었습니다(조립·트윈은 됨)",
+  part_drawing_missing: "부품도가 폴더에 없어 외곽 상자로 두었습니다. 부품도를 같은 폴더에 넣고 다시 [조립 실행]",
+  balloon_missing: "조립도에 이 번호 풍선이 없어 위치를 정하지 못했습니다. 조립도 풍선을 확인하세요",
+  low_match: "조립도 선과 잘 맞지 않아 상자로 두었습니다. 3D에서 위치를 확인하세요",
+  model_error: "부품 모델을 만들지 못해 상자로 두었습니다. 그 부품도를 먼저 [실행]해 보세요",
+  no_model: "부품 모델이 없어 상자로 두었습니다. 그 부품도를 먼저 [실행]하거나 LLM을 설정하세요",
+  qty_short: "수량만큼 자리를 다 찾지 못했습니다. 3D에서 빠진 것을 확인하세요" };
 const pct = (v) => (v == null || isNaN(Number(v)) ? "-" : Math.round(Number(v) * 100) + "%");
 
 // ---- 공통 --------------------------------------------------------------------------
@@ -61,7 +73,7 @@ async function loadFolders() {
   const d = await api("GET", "/api/folders");
   const sel = $("folderSel");
   sel.innerHTML = "";
-  sel.appendChild(el("option", { value: "" }, d.folders.length ? `도면 폴더 고르기 (${d.folders.length}개)` : "도면 폴더 없음"));
+  sel.appendChild(el("option", { value: "" }, d.folders.length ? `설비 폴더 고르기 (${d.folders.length}개)` : "올린 설비 폴더 없음"));
   for (const f of d.folders) {
     const tag = f.source === "upload" ? "올림: " : "";
     sel.appendChild(el("option", { value: f.path }, `${tag}${f.name} · DXF ${f.dxf}${f.dwg ? ` · DWG ${f.dwg}` : ""}`));
@@ -93,11 +105,20 @@ function renderState() {
   const st = S.state || {};
   $("ver").textContent = st.version ? "v" + st.version : "";
   $("summary").textContent = st.opened ? `열린 설비 폴더: ${st.src} · 도면 ${st.drawings.length}장` : $("summary").textContent;
+  if (st.opened) {
+    const sel = $("folderSel");
+    const opts = Array.from(sel.children || []);
+    let o = opts.find((x) => x.getAttribute && x.getAttribute("value") === st.src);
+    if (!o) { o = el("option", { value: st.src }, "열린 폴더: " + String(st.src).split(/[\\/]/).filter(Boolean).pop()); sel.appendChild(o); }
+    sel.value = st.src;
+    for (const x of opts) if (x.removeAttribute) x.removeAttribute("selected");
+    o.setAttribute("selected", "");
+  }
   const box = $("drawList");
   box.innerHTML = "";
   for (const d of st.drawings || []) {
     const r = el("div", { class: "row" + (d.stem === S.stem ? " on" : ""), onclick: () => selectDrawing(d.stem) }, d.file);
-    if (d.model) r.appendChild(el("span", { class: "badge" }, "모델 있음"));
+    if (d.model_state) r.appendChild(el("span", { class: "badge " + d.model_state }, STATE_BADGE[d.model_state] || "모델 있음"));
     if (d.answer) r.appendChild(el("span", { class: "badge" }, "시험 세트"));
     box.appendChild(r);
   }
@@ -109,6 +130,8 @@ async function selectDrawing(stem) {
   renderState();
   $("sheetName").textContent = "도면: " + stem;
   $("partDetail").innerHTML = "";
+  showDetail(false);
+  status("도면을 골랐습니다: " + stem);
   S.info = await api("GET", `/api/sheet/info?${q({ stem })}`);
   const r = await api("GET", `/api/regions?${q({ stem })}`);
   S.regions = r.regions; S.kinds = r.kinds;
@@ -308,8 +331,12 @@ async function refreshParts() {
   S.parts = Array.isArray(r) ? r : [];
   const box = $("partList");
   box.innerHTML = "";
-  if (!S.parts.length) box.appendChild(el("div", { class: "small" }, S.job && S.job.assembly_sheet ?
-    "조립도는 부품 모델 대신 [조립 실행]으로 배치합니다." : "아직 부품이 없습니다. [실행]을 누르면 도면에서 부품을 찾습니다."));
+  if (S.job && S.job.assembly_sheet) {
+    box.appendChild(el("div", { class: "small" }, "조립도는 부품 모델을 만들지 않습니다. 왼쪽 설비 조립 칸의 [조립 실행]으로 부품도들을 배치합니다."));
+    renderNext();
+    return S.parts;
+  }
+  if (!S.parts.length) box.appendChild(el("div", { class: "small" }, "아직 부품이 없습니다. [실행]을 누르면 도면에서 부품을 찾습니다."));
   for (const p of S.parts) {
     const v = p.verify || {};
     const name = p.label || p.part;
@@ -326,11 +353,22 @@ async function refreshParts() {
   renderNext();
   return S.parts;
 }
+function showDetail(on) {
+  $("partDetail").className = "detailPane" + (on ? "" : " hidden");
+  $("sheetWrap").className = on ? "hidden" : "";
+  $("tabSheet").className = "tabBtn" + (on ? "" : " on");
+  $("tabDetail").className = "tabBtn" + (on ? " on" : "");
+}
 function showOverlay(p) {
   const box = $("partDetail");
   box.innerHTML = "";
+  showDetail(true);
   box.appendChild(el("div", { class: "detailHead" }, `${p.label || p.part} 겹쳐 보기`));
   box.appendChild(el("div", { class: "legend" }, "회색 도면 · 파랑 모델 · 빨강 도면에만 있는 선 · 주황 모델에만 있는 선. 빨강·주황이 적을수록 맞습니다."));
+  const bar = el("div", { class: "btns" });
+  bar.appendChild(el("button", { class: "primary", onclick: () => showCode(p) }, "코드 고치기"));
+  bar.appendChild(el("button", { onclick: () => showDetail(false) }, "도면으로 돌아가기"));
+  box.appendChild(bar);
   for (const view of (p.views && p.views.length ? p.views : ["front"])) {
     const f = el("figure", { class: "ov" });
     f.appendChild(el("img", { class: "overlay", alt: (VIEW_TEXT[view] || "뷰") + " 겹쳐 보기",
@@ -343,14 +381,18 @@ async function showCode(p) {
   const r = await api("GET", `/api/code?${q({ stem: S.stem, part: p.part })}`);
   const box = $("partDetail");
   box.innerHTML = "";
+  showDetail(true);
   box.appendChild(el("div", { class: "detailHead" }, `${p.label || p.part} 코드`));
   box.appendChild(el("div", { class: "legend" }, r.code ? "CadQuery 코드입니다. 겹쳐 보기에서 다른 곳을 고친 뒤 [고친 코드로 다시 돌리기]를 누르세요. LLM은 부르지 않습니다."
     : "만들어진 코드가 없어 도면 외곽 크기의 상자 틀을 넣었습니다. 도면을 보고 고친 뒤 [고친 코드로 다시 돌리기]를 누르세요."));
-  const ta = el("textarea", { id: "codeText", rows: "14", cols: "60", spellcheck: "false" });
+  const bar = el("div", { class: "btns" });
+  const ta = el("textarea", { id: "codeText", rows: "22", cols: "60", spellcheck: "false" });
   ta.value = r.code || "import cadquery as cq\n\n\ndef build(dwg):\n    # 도면 외곽 크기(mm)로 상자를 만든 틀. 구멍·단차를 더해 고친다\n    w, d, h = dwg.size\n    return cq.Workplane(\"XY\").box(max(w, 1), max(d, 1), max(h, 1), centered=False)\n";
-  box.appendChild(ta);
+  bar.appendChild(el("button", { id: "btnRerun", class: "primary", onclick: () => rerunCode(p.part, ta.value) }, "고친 코드로 다시 돌리기"));
+  if (p.code && p.code !== "MODEL_FAIL") bar.appendChild(el("button", { onclick: () => showOverlay(p) }, "겹쳐 보기로"));
+  box.appendChild(bar);
   box.appendChild(el("div", { id: "codeMsg", class: "msg" }));
-  box.appendChild(el("button", { id: "btnRerun", class: "primary", onclick: () => rerunCode(p.part, ta.value) }, "고친 코드로 다시 돌리기"));
+  box.appendChild(ta);
 }
 async function rerunCode(part, code) {
   return guard("고친 코드 실행", async () => {
@@ -368,7 +410,9 @@ async function rerunCode(part, code) {
     await renderDownloads();
     const v = r.verify || {};
     const msg = `${label}: ${CODE_TEXT[r.code] || r.code} · 선 일치 ${pct(v.score)} · 치수 맞음 ${v.dims_ok ?? 0}/${v.dims_checked ?? 0} (시도 ${r.attempt}번째)`;
-    if (m) { m.textContent = msg; m.className = "msg " + (r.code === "MODEL_PASS" ? "ok" : "err"); }
+    if (m) { m.textContent = "다시 돌린 결과 → " + msg; m.className = "msg " + (r.code === "MODEL_PASS" ? "ok" : "err"); }
+    S.lastRerun = { label, code: r.code };
+    await refreshRun();
     return msg;
   });
 }
@@ -406,15 +450,20 @@ function renderAssembly() {
   else if (a.status === "fail") box.appendChild(el("div", { class: "st fail" }, a.note || "조립하지 못했습니다"));
   else {
     const n = a.numbers || {};
-    box.appendChild(el("div", { class: "st ok" }, `조립 끝: 부품표 ${n.items}행 · 연결 ${n.linked}행 · 배치 ${n.instances}/${n.qty_total}개`));
-    for (const it of a.items || []) {
+    const items = a.items || [];
+    const good = (it) => it.placed && (it.sources || []).every((s) => GOOD_SRC.has(s)) && !(it.warnings || []).length;
+    const nGood = items.filter(good).length;
+    const head = el("div", { class: "st " + (nGood === items.length ? "ok" : "warn") },
+      `조립 끝: 부품표 ${n.items}행 · 배치 ${n.instances}/${n.qty_total}개 · 확인할 행 ${items.length - nGood}개`);
+    box.appendChild(head);
+    for (const it of items) {
       const src = (it.sources || []).map((s) => SRC_TEXT[s] || "기타").join("·") || "배치 못 함";
-      const w = (it.warnings || []).map((c) => ASSY_WARN_TEXT[c] || "확인 필요").join(", ");
-      box.appendChild(el("div", { class: "st " + (it.placed ? "ok" : "warn") }, `${it.no}. ${it.name || "(품명 없음)"} · ${src}${w ? " · " + w : ""}`));
+      const r = el("div", { class: "st " + (good(it) ? "ok" : it.placed ? "warn" : "fail") }, `${it.no}. ${it.name || "(품명 없음)"} · ${src}`);
+      for (const c of it.warnings || []) r.appendChild(el("div", { class: "small" }, ASSY_WARN_TEXT[c] || "확인할 점이 있습니다. assembly.json을 보세요"));
+      box.appendChild(r);
     }
-    const uw = (a.warnings || []).map((c) => ASSY_WARN_TEXT[c] || "확인 필요");
-    if (uw.length) box.appendChild(el("div", { class: "small" }, "참고: " + uw.join(", ") + ". 비어도 조립·트윈은 됩니다"));
-    if (a.twin_url) { link.setAttribute("href", a.twin_url); link.className = "button primary"; }
+    for (const c of a.warnings || []) box.appendChild(el("div", { class: "small" }, "참고: " + (ASSY_WARN_TEXT[c] || "확인할 점이 있습니다")));
+    if (a.twin_url) { link.setAttribute("href", a.twin_url); link.className = "button primary"; link.textContent = "트윈 화면 열기"; }
   }
   renderNext();
 }
@@ -435,7 +484,9 @@ function nextText() {
   if (j.assembly_sheet) return "이 도면은 조립도입니다. 왼쪽 [조립 실행]을 누르면 부품도를 찾아 배치합니다.";
   const ps = S.parts || [];
   if (ps.length && ps.every((p) => !p.code)) return "LLM이 없어 모델을 만들지 않았습니다. 부품 모델 칸의 [코드 넣기]로 코드를 직접 넣어 돌릴 수 있습니다.";
-  if (ps.some((p) => p.code && p.code !== "MODEL_PASS")) return "기준에 못 미친 부품이 있습니다. [겹쳐 보기]로 빨강(도면에만)·주황(모델에만) 선을 보고 [코드 고치기]로 고치세요.";
+  if (S.lastRerun && ps.some((p) => p.code && p.code !== "MODEL_PASS"))
+    return `다시 돌렸습니다(${S.lastRerun.label}: ${CODE_TEXT[S.lastRerun.code] || "결과"}). 아직 기준 미달이면 [겹쳐 보기로]에서 빨강·주황 선을 보고 코드를 더 고치세요. 이대로 쓰려면 [조립 실행]이나 내려받기로 넘어가도 됩니다.`;
+  if (ps.some((p) => p.code && p.code !== "MODEL_PASS")) return "기준에 못 미친 부품이 있습니다. 부품 모델 칸의 [겹쳐 보기]로 빨강(도면에만)·주황(모델에만) 선을 보고 [코드 고치기]로 고치세요.";
   return "모든 부품이 통과했습니다. 3D를 확인하고 내려받으세요. 조립도가 있는 설비라면 왼쪽 [조립 실행]을 누르세요.";
 }
 function renderNext() { const n = $("nextStep"); if (n) n.textContent = "다음 할 일: " + nextText(); }
@@ -596,6 +647,8 @@ async function init() {
   $("btnRegionSave").onclick = () => saveRegions();
   $("btnRegionClear").onclick = () => clearRegions();
   $("btnAssembly").onclick = () => runAssembly();
+  $("tabSheet").onclick = () => showDetail(false);
+  $("tabDetail").onclick = () => showDetail(true);
   $("btnResetView").onclick = () => { if (S.viewer) S.viewer.resetView(); };
   for (const b of document.querySelectorAll(".vbtn")) b.onclick = () => setView(b.dataset.view);
   bindDrop();

@@ -105,8 +105,8 @@ def folders_note(root: Path, rows: List[dict]) -> str:
         return ""
     root = Path(root)
     if not root.exists():
-        return "아직 등록된 도면 폴더가 없습니다. 도면 파일을 끌어다 놓거나 [도면 파일 올리기]를 누르세요"
+        return "아직 등록된 설비 폴더가 없습니다. 도면 파일을 끌어다 놓거나 [도면 파일 올리기]를 누르세요"
     scan = scan_input(root)
     if scan["reason"] == "DRAWINGS_IN_SUBFOLDERS":
-        return f"도면 폴더 {root}: 도면이 한 단계 아래 폴더에 있습니다 ({', '.join(scan['subfolders'][:3])}). 그 폴더 경로를 넣고 [폴더 열기]를 누르세요"
-    return f"도면 폴더 {root}에 도면이 든 폴더가 없습니다. 도면 파일을 끌어다 놓거나 [도면 파일 올리기]를 누르세요"
+        return f"설비 폴더 {root}: 도면이 한 단계 아래 폴더에 있습니다 ({', '.join(scan['subfolders'][:3])}). 그 폴더 경로를 넣고 [폴더 열기]를 누르세요"
+    return f"설비 폴더 {root}에 도면이 든 폴더가 없습니다. 도면 파일을 끌어다 놓거나 [도면 파일 올리기]를 누르세요"
