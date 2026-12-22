@@ -43,3 +43,6 @@ footer#status.err { background: #8a1f1f; }
   display: flex; align-items: center; justify-content: center; text-align: center; font-size: 20px;
   border: 4px dashed #cfe3ff; pointer-events: none; }
 #dropOverlay .small { color: #dde6f0; font-size: 13px; }
+#partDetail img.overlay { max-width: 100%; border: 1px solid #ddd; margin: 2px 0; background: #fff; }
+#partDetail textarea { width: 100%; font-family: monospace; font-size: 12px; }
+#partList .st button { margin-left: 6px; }

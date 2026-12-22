@@ -104,6 +104,7 @@ async function selectDrawing(stem) {
   renderRegions();
   await refreshRun();
   await refreshModel();
+  await refreshParts();
 }
 
 function renderKinds() {
@@ -250,6 +251,7 @@ async function afterRun() {
   const j = S.job || {};
   S.state = await api("GET", "/api/state"); renderState();
   await refreshModel();
+  await refreshParts();
   if (j.status === "ok") status(`실행 끝: ${(j.stages || []).length}단계 · ${j.sec}초`);
   else if (j.status === "fail") status(`실행 실패: ${j.error || ""}`, true);
 }
@@ -274,6 +276,53 @@ function renderDownloads() {
   for (const name of Object.keys(FILE_TEXT)) {
     box.appendChild(el("a", { href: `/api/file?${q({ stem: S.stem, name })}`, download: "" }, FILE_TEXT[name]));
   }
+}
+
+// ---- 부품 모델: 결과·겹쳐 보기·코드 고쳐 다시 돌리기 -------------------------------------------
+async function refreshParts() {
+  if (!S.stem) return [];
+  let r = [];
+  try { r = await api("GET", `/api/parts?${q({ stem: S.stem })}`); } catch (e) { r = []; }   // 부품 칸은 보조 표시
+  S.parts = Array.isArray(r) ? r : [];
+  const box = $("partList");
+  box.innerHTML = "";
+  for (const p of S.parts) {
+    const v = p.verify || {};
+    const txt = p.code ? `${p.part} ${p.code} · 점수 ${v.score} · 치수 ${v.dims_ok}/${v.dims_checked}` +
+      (p.reasons && p.reasons.length ? " · " + p.reasons.join(",") : "") : `${p.part} 모델 없음`;
+    const row = el("div", { class: "st " + (p.code === "MODEL_PASS" ? "ok" : p.code ? "fail" : "") }, txt);
+    row.appendChild(el("button", { title: "도면 선과 모델 투영을 겹쳐 봅니다", onclick: () => showOverlay(p) }, "겹쳐 보기"));
+    row.appendChild(el("button", { title: "모델 코드를 고쳐 LLM 없이 다시 돌립니다", onclick: () => showCode(p) }, "코드 고치기"));
+    box.appendChild(row);
+  }
+  return S.parts;
+}
+function showOverlay(p) {
+  const box = $("partDetail");
+  box.innerHTML = "";
+  for (const view of (p.views && p.views.length ? p.views : ["front"])) {
+    box.appendChild(el("img", { class: "overlay", alt: view,
+      src: `/api/overlay.svg?${q({ stem: S.stem, part: p.part, view })}&t=${Date.now()}` }));
+  }
+}
+async function showCode(p) {
+  const r = await api("GET", `/api/code?${q({ stem: S.stem, part: p.part })}`);
+  const box = $("partDetail");
+  box.innerHTML = "";
+  const ta = el("textarea", { id: "codeText", rows: "16", cols: "60", spellcheck: "false" });
+  ta.value = r.code || "import cadquery as cq\n\n\ndef build(dwg):\n    ...\n";
+  box.appendChild(ta);
+  box.appendChild(el("button", { id: "btnRerun", onclick: () => rerunCode(p.part, ta.value) }, "고친 코드로 다시 돌리기"));
+}
+async function rerunCode(part, code) {
+  return guard("고친 코드 실행", async () => {
+    const r = await api("POST", "/api/code", { stem: S.stem, part, code });
+    await refreshParts();
+    await refreshModel();
+    const v = r.verify || {};
+    return r.code === "MODEL_FAIL" ? `실행 실패: ${r.error || ""}` :
+      `${part} ${r.code} (시도 ${r.attempt}) 점수 ${v.score} 치수 ${v.dims_ok}/${v.dims_checked}`;
+  });
 }
 
 // ---- 3D -----------------------------------------------------------------------------
@@ -450,4 +499,5 @@ if (typeof window !== "undefined" && !window.__EQTWIN_TEST__) window.addEventLis
 if (typeof module !== "undefined") module.exports = {
   S, init, api, loadFolders, openFolder, selectDrawing, addRegion, editRegion, removeRegion, saveRegions, clearRegions,
   runDrawing, refreshRun, waitRun, refreshModel, groupFiles, handleDrop, onPicked, uploadGroups,
+  refreshParts, showOverlay, showCode, rerunCode,
 };

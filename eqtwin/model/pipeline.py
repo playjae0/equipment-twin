@@ -27,13 +27,14 @@ def _issue_keys(v: dict) -> List[str]:
 
 
 def run_part(part: dict, caller: Optional[Caller], out_dir: Path, limits: Optional[dict] = None,
-             log: Callable[[str], None] = lambda s: None) -> dict:
+             log: Callable[[str], None] = lambda s: None, sheet: Optional[dict] = None) -> dict:
     lim = dict(LIMITS, **(limits or {}))
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     sm = part["summary"]
     res = {"part": f"{part['sheet']}.{part['part']}", "code": None, "attempts": [], "best": None,
            "calls": {"S2": 0, "exec_fix": 0, "shape_fix": 0}, "warnings": []}
+    res["reasons"] = _reasons(part, sheet)
     t0 = time.time()
     if caller is None:
         res.update(code="LLM_UNSET", seconds=0.0)
@@ -122,6 +123,53 @@ def run_part(part: dict, caller: Optional[Caller], out_dir: Path, limits: Option
     else:
         res["code"] = "MODEL_FAIL"
         res["reason"] = "실행된 후보 없음"
+    res["seconds"] = round(time.time() - t0, 2)
+    _write(out, res)
+    return res
+
+
+def _reasons(part: dict, sheet: Optional[dict] = None) -> List[dict]:
+    from .reasons import part_reasons
+    try:
+        return part_reasons(part, sheet)
+    except Exception:   # noqa: BLE001 - 보조 정보
+        return []
+
+
+def run_code_part(part: dict, code: str, out_dir: Path, timeout_s: float = 60.0, source: str = "human",
+                  sheet: Optional[dict] = None) -> dict:
+    """사람이 고친(또는 이전) 코드로 S4 실행 → S5 대조만. LLM 호출 없음. 결과 파일은 run_part와 같다."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    prev = json.loads((out / "result.json").read_text(encoding="utf-8")) if (out / "result.json").exists() else None
+    n = 1 + max([a["n"] for a in (prev or {}).get("attempts", [])] or [0])
+    res = {"part": f"{part['sheet']}.{part['part']}", "code": None, "attempts": list((prev or {}).get("attempts", [])),
+           "best": None, "calls": (prev or {}).get("calls", {"S2": 0, "exec_fix": 0, "shape_fix": 0}),
+           "warnings": [], "reasons": _reasons(part, sheet), "source": source}
+    (out / f"attempt{n}.py").write_text(code, encoding="utf-8")
+    r = run_code(code, part["dwg"], out / f"run{n}", timeout_s=timeout_s)
+    att = {"n": n, "source": source, "run": {"ok": r.ok, "error": r.error, "seconds": round(r.seconds, 2),
+                                            "warnings": (r.stats or {}).get("warnings", [])}}
+    if r.ok:
+        shape = E.to_origin(E.load(r.brep))
+        v = verify(part, shape)
+        (out / f"verify{n}.json").write_text(json.dumps(v, ensure_ascii=False, indent=1), encoding="utf-8")
+        att.update(verify={kk: v[kk] for kk in ("pass", "score", "geom_score", "dims_ok", "dims_checked")},
+                   brep=r.brep, code_file=f"attempt{n}.py")
+        res["code"] = "MODEL_PASS" if v["pass"] else "MODEL_BEST"
+        res["best"] = n
+        (out / "model.py").write_text(code, encoding="utf-8")
+        (out / "verify.json").write_text(json.dumps(v, ensure_ascii=False, indent=1), encoding="utf-8")
+        try:
+            E.write_step(shape, out / "model.step")
+            E.write_glb([(res["part"], shape)], out / "model.glb")
+        except Exception as e:   # noqa: BLE001
+            res["warnings"].append({"code": "export_failed", "error": type(e).__name__})
+    else:
+        res["code"] = "MODEL_FAIL"
+        res["reason"] = "고친 코드 실행 실패"
+    res["attempts"].append(att)
     res["seconds"] = round(time.time() - t0, 2)
     _write(out, res)
     return res

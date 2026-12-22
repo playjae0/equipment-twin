@@ -109,6 +109,8 @@ def summarize(rows) -> dict:
                   "pass_and_iou": sum(1 for r in rs if r.get("s5") and (r.get("iou") or 0) >= 0.95),
                   "iou_median": sorted(ious)[len(ious) // 2] if ious else None,
                   "features": {k: f"{a}/{b}" for k, (a, b) in feat.items()},
+                  "dims": f"{sum(r['dims'][0] for r in rs if r.get('dims'))}/"
+                          f"{sum(r['dims'][1] for r in rs if r.get('dims'))}",
                   "calls_per_part": round(sum(calls) / len(calls), 2) if calls else None,
                   "tokens_in": tin, "tokens_out": tout,
                   "codes": {c: sum(1 for r in rs if r["code"] == c) for c in sorted({r["code"] for r in rs})}}

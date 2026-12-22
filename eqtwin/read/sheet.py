@@ -808,6 +808,10 @@ def _bom_rows(t: dict) -> List[dict]:
     for h in head:
         u = h["text"].upper().strip()
         name = ("no" if u in ("NO", "NO.", "ITEM", "품번", "번호") else
+                "dwg_no" if u in ("DWG NO", "DWG NO.", "DWG.NO", "DRAWING NO", "DRAWING NO.", "도번", "도면번호",
+                                  "도면 번호") else
+                "rev" if u in ("REV", "REV.", "REVISION", "개정", "개정번호") else
+                "type" if u in ("TYPE", "구분", "MAKE/BUY", "M/B", "REMARK", "REMARKS", "비고") else
                 "name" if u in ("NAME", "품명", "PART", "DESCRIPTION", "PART NAME") else
                 "qty" if u in ("QTY", "수량", "Q'TY") else
                 "material" if u in ("MAT", "MATERIAL", "재질") else u.lower())

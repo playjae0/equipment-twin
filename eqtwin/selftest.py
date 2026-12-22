@@ -146,6 +146,23 @@ def _testset() -> List[Check]:
              f"성공 {rep['ok']}/1" + (f", 문제 {rep['failed'][0]['problems'][:2]}" if rep["failed"] else ""))]
 
 
+def _assembly() -> List[Check]:
+    """시험 조립도 1장(부품도 정답 STEP) → 배치 → 노드 glb(m)."""
+    from .assy import run as AR
+    from .cad import export as E
+    from .testset import assy as TA
+    with tempfile.TemporaryDirectory(prefix="eqtwin_assy_") as td:
+        t = Path(td)
+        ans = TA.make_assembly("a01_bracket_unit", t / "a", t / "w")
+        TA.write_part_models("a01_bracket_unit", t / "m", t / "w")
+        rep = AR.assemble(t / "a" / "a01_bracket_unit", t / "o", models=t / "m")
+        ev = AR.evaluate(rep, ans)
+        j = E.read_glb_json(t / "o" / "assembly.glb")
+    ok = ev["pos_ok"] and ev["link_ok"] and ev["solid_ok"] and len(j["nodes"]) == 5
+    return [("OK" if ok else "FAIL", "조립 통로(시험 조립도 1장)",
+             f"부품표 연결 {'OK' if ev['link_ok'] else 'FAIL'}, 위치 오차 최대 {ev['err_rel_max']}, 노드 {len(j['nodes'])}")]
+
+
 def _probe() -> List[Check]:
     from .llm import ScriptClient
     from .llm.probe import check_exportable, oracle, run_probe
@@ -177,7 +194,8 @@ def run(config: str | None = None, e2e: bool = True, report: str | None = None,
         checks.append(_dwg(cfg))
         checks.append(_llm(cfg))
         if e2e:
-            for name, fn in (("CadQuery", _cad), ("제한 실행기", _sandbox), ("시험 도면", _testset), ("llm-probe 통로", _probe)):
+            for name, fn in (("CadQuery", _cad), ("제한 실행기", _sandbox), ("시험 도면", _testset), ("조립 통로", _assembly),
+                             ("llm-probe 통로", _probe)):
                 try:
                     checks += fn()
                 except Exception as e:  # noqa: BLE001
