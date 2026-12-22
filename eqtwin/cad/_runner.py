@@ -42,7 +42,7 @@ def main() -> int:
         bb = shape.BoundingBox()
         stats = {"volume": round(shape.Volume(), 4), "n_solids": len(solids), "valid": bool(shape.isValid()),
                  "bbox": [round(v, 4) for v in (bb.xmin, bb.ymin, bb.zmin, bb.xmax, bb.ymax, bb.zmax)],
-                 "used_numbers": sorted(set(dwg.used_numbers))}
+                 "used_numbers": sorted(set(dwg.used_numbers)), "warnings": dwg.warnings}
         shape.exportStep(str(out / "model.step"))
         shape.exportBrep(str(out / "model.brep"))
     except BaseException as e:  # noqa: BLE001 - 모든 실패를 결과로 돌려준다

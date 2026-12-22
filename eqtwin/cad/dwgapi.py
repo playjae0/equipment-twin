@@ -9,11 +9,14 @@
      "dims": {"D1": {"value": 100.0}},
      "circles": {"C1": {"view": "top", "c": [u, v], "r": 5.0}}}
 뷰 좌표(u, v)는 그 뷰 외곽 상자의 왼쪽 아래가 (0, 0)이고 mm 단위다(뷰 축척 반영 뒤).
+
+헬퍼 5개(계획서 09 11.3, LLM 코드가 쓰는 주 API): extrude_profile·cut_profile·revolve_profile·hole_at·safe_fillet.
+깊이를 주지 않으면 그 뷰 방향의 외곽 깊이 전체(관통)다. safe_fillet은 실패하면 형상을 그대로 두고 warnings에 남긴다.
 """
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import cadquery as cq
 
@@ -91,8 +94,9 @@ def _to_plane(w: "cq.Wire", pl: cq.Plane) -> "cq.Wire":
 class Dwg:
     def __init__(self, data: dict):
         self.data = data or {}
-        self.size = tuple(float(x) for x in self.data.get("size", (0.0, 0.0, 0.0)))
+        self.size = tuple(float(x) if x is not None else 0.0 for x in self.data.get("size", (0.0, 0.0, 0.0)))
         self.used_numbers: List[str] = []
+        self.warnings: List[dict] = []
 
     # ---- 뷰 --------------------------------------------------------------------------------
     def view(self, name: str) -> View:
@@ -139,6 +143,58 @@ class Dwg:
             raise DwgError(f"윤곽 번호 {lid} 없음")
         self.used_numbers.append(lid)
         return wire_from_segments(p["segs"])
+
+    # ---- 헬퍼 5개 ----------------------------------------------------------------------------
+    def depth(self, view: str) -> float:
+        """뷰 방향(눈 → 안쪽)의 외곽 깊이."""
+        dx, dy, dz = self.size
+        return {"front": dy, "back": dy, "top": dz, "bottom": dz, "right": dx, "left": dx}[View(self, view).name]
+
+    def extrude_profile(self, view: str, profile, depth: Optional[float] = None, start: float = 0.0) -> cq.Workplane:
+        """뷰의 윤곽(L 번호)을 가까운 면에서 start만큼 들어간 곳부터 안쪽으로 depth만큼(없으면 끝까지) 돌출."""
+        d = self.depth(view) - start if depth is None else depth
+        return self.view(view).solid(profile, d, start)
+
+    def cut_profile(self, body, view: str, profile, depth: Optional[float] = None, start: float = 0.0) -> cq.Workplane:
+        """body에서 뷰의 윤곽을 안쪽으로 파냄. depth 없으면 관통."""
+        d = self.depth(view) - start if depth is None else depth
+        return self.view(view).cut(body, profile, d, start)
+
+    def revolve_profile(self, view: str, profile, axis_a: Tuple[float, float], axis_b: Tuple[float, float],
+                        angle: float = 360.0, depth: float = 0.0) -> cq.Workplane:
+        """뷰 평면(깊이 depth)의 윤곽을 뷰 좌표 직선 axis_a → axis_b 둘레로 회전."""
+        return self.view(view).revolve(profile, axis_a, axis_b, angle, depth)
+
+    def hole_at(self, body, view: str, at, d: Optional[float] = None, depth: Optional[float] = None,
+                start: float = 0.0) -> cq.Workplane:
+        """구멍. at: 원 번호(C) 또는 뷰 좌표 (u, v). d: 지름(없으면 원의 지름). depth 없으면 관통."""
+        if isinstance(at, str):
+            c = self.circle(at, view)
+            u, v = c["c"]
+            dia = 2.0 * float(c["r"]) if d is None else float(d)
+        else:
+            u, v = at
+            if d is None:
+                raise DwgError("hole_at: 좌표로 줄 때는 지름 d가 필요")
+            dia = float(d)
+        dep = self.depth(view) - start if depth is None else depth
+        vw = self.view(view)
+        cyl = cq.Solid.makeCylinder(dia / 2.0, dep, cq.Vector(*vw.to3d(u, v, start)),
+                                    cq.Vector(*_neg(VIEWS[view][0], 1.0)))
+        return _wp(body).cut(cyl)
+
+    def safe_fillet(self, body, edges: str, r: float, chamfer: bool = False) -> cq.Workplane:
+        """edges(cadquery 선택 문자열, 예: "|Z")에 필렛(chamfer=True면 모따기). 실패하면 그대로 두고 경고."""
+        wp = _wp(body)
+        try:
+            out = wp.edges(edges).chamfer(r) if chamfer else wp.edges(edges).fillet(r)
+            if not out.val().isValid():
+                raise ValueError("결과 형상이 유효하지 않음")
+            return out
+        except Exception as e:   # noqa: BLE001 - OCC 오류 종류가 여러 가지
+            self.warnings.append({"code": "fillet_failed", "edges": edges, "r": r, "chamfer": chamfer,
+                                  "error": f"{type(e).__name__}: {str(e)[:80]}"})
+            return wp
 
     def profile_view(self, lid: str) -> str:
         p = (self.data.get("profiles") or {}).get(lid)
