@@ -29,7 +29,7 @@ a { color: var(--link); }
 header#top { display: flex; gap: 10px; align-items: center; padding: 6px 10px; background: var(--bar); color: var(--bar-fg); flex-wrap: wrap; }
 header#top .brand { font-weight: bold; font-size: 14px; }
 header#top .ver { color: var(--bar-muted); font-size: 11px; }
-header#top .grp { display: inline-flex; gap: 4px; align-items: center; flex-shrink: 0; }
+header#top .grp { display: inline-flex; gap: 4px; align-items: center; flex-shrink: 0; margin-left: 6px; }
 header#top .lbl { color: var(--bar-muted); font-size: 12px; white-space: nowrap; }
 .nav { display: inline-flex; gap: 4px; flex-shrink: 0; }
 .nav a { color: var(--bar-fg); text-decoration: none; padding: 3px 10px; border-radius: 3px; border: 1px solid transparent; white-space: nowrap; }
@@ -123,7 +123,7 @@ details.regions > summary .small { font-weight: normal; }
 /* 트윈 화면 */
 #paneTwin { min-width: 0; }
 #paneTwin canvas, #paneTwin #viewer { flex: 1; width: 100%; min-height: 300px; height: 100%; }
-#paneInfo { overflow: auto; }
+#paneInfo { display: block; overflow: auto; }   /* 플렉스로 두면 칸이 줄어 내용이 겹칠 수 있음 */
 .legendRow { font-weight: normal; font-size: 12px; display: inline-flex; gap: 10px; align-items: center; margin-left: auto; flex-wrap: wrap; }
 .legendRow .li { white-space: nowrap; display: inline-flex; gap: 3px; align-items: center; }
 .dot { display: inline-block; width: 11px; height: 11px; border-radius: 2px; border: 1px solid var(--line); }
@@ -140,3 +140,17 @@ details.regions > summary .small { font-weight: normal; }
 .kv td { padding: 1px 8px 1px 0; vertical-align: top; } .kv td:first-child { color: var(--muted); white-space: nowrap; }
 .warnItem { margin: 3px 0; }
 .warnItem .small { display: block; }
+/* ---- 장면 편집기(계획서 11 P2) ---- */
+body.editor main { grid-template-columns: minmax(240px, 22%) minmax(0, 1fr) minmax(320px, 28%); }
+#paneTree, #paneProps { display: block; overflow: auto; }
+.btnRow { display: flex; gap: 4px; flex-wrap: wrap; }
+.formGrid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 6px; align-items: center; }
+.formGrid label { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.formGrid input, .formGrid select { width: 100%; min-width: 0; }
+#tree { min-height: 6em; max-height: 45vh; border-bottom: 1px solid var(--line); }
+#viewWrap { flex: 1; min-height: 0; position: relative; background: var(--canvas); }
+#edCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.viewNote { position: absolute; left: 12px; top: 12px; right: 12px; padding: 6px 10px; background: var(--pane); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 3px; }
+header#top a.button { text-decoration: none; }
+#saveInfo a { display: inline-block; margin: 1px 0; }

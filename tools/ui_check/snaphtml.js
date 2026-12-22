@@ -16,13 +16,22 @@ function ser(e, base) {
     a += ` ${k}="${esc(v)}"`;
   }
   if (tag === "input") return `<input${a} value="${esc(e.value || attrs.value || "")}">`;
+  if (tag === "select") {   // 고른 값을 selected로 옮긴다
+    const opts = e.children.map((c) => {
+      const v = c.attrs.value != null ? c.attrs.value : c._text;
+      return `<option value="${esc(v)}"${String(v) === String(e.value) ? " selected" : ""}>${esc(c._text)}</option>`;
+    }).join("");
+    return `<select${a}>${opts}</select>`;
+  }
   if (tag === "textarea") return `<textarea${a}>${esc(e.value || "")}</textarea>`;
   if (VOID.has(e.tagName)) return `<${tag}${a}>`;
   return `<${tag}${a}>${esc(e._text)}${e.children.map((c) => ser(c, base)).join("")}</${tag}>`;
 }
 const DYN = ["drawList", "regionList", "stageList", "partList", "partDetail", "downloads", "summary", "sheetName", "runHead", "ver",
   "status", "regionMsg", "nodeInfo", "stateList", "twinWarnings", "twinSummary", "folderSel", "regionKind",
-  "nextStep", "assyInfo", "twinLink", "btnTwinPause", "sheetWrap", "tabSheet", "tabDetail"];
+  "nextStep", "assyInfo", "twinLink", "btnTwinPause", "sheetWrap", "tabSheet", "tabDetail",
+  "tree", "selHead", "sizeHelp", "scaleNote", "saveInfo", "viewNote", "lnkTwin", "sceneSel", "onTopSel", "aNode", "aCorner",
+  "bNode", "bCorner", "scScope", "pGrade"];
 function snapHtml(doc, htmlPath, base, extra) {
   let html = fs.readFileSync(htmlPath, "utf8");
   // CSS는 파일 내용을 그대로 넣는다(렌더할 때 서버가 꺼져 있다)
@@ -36,16 +45,17 @@ function snapHtml(doc, htmlPath, base, extra) {
     html = html.replace(re, (m, open, tag, a1, a2, inner, close) => {
       let attrs = e.className ? `${a1.replace(/\sclass="[^"]*"/, "")} id="${id}"${a2.replace(/\sclass="[^"]*"/, "")}${cls}` : `${a1} id="${id}"${a2}`;
       if (e.attrs.href) attrs = attrs.replace(/\shref="[^"]*"/, "") + ` href="${esc(e.attrs.href)}"`;
-      const body = e._text || e.children.length ? esc(e._text) + e.children.map((c) => ser(c, base)).join("") : inner;
+      const body = e.tagName === "SELECT" ? ser(e, base).replace(/^<select[^>]*>|<\/select>$/g, "")
+        : e._text || e.children.length ? esc(e._text) + e.children.map((c) => ser(c, base)).join("") : inner;
       return `<${tag}${attrs}>${body}${close}`;
     });
   }
-  for (const id of ["folderPath", "twinPath", "twinTags", "twinSignals"]) {
-    const e = doc.byId[id]; if (!e || !e.value) continue;
-    html = html.replace(new RegExp(`(<input[^>]*id="${id}")`), `$1 value="${esc(e.value)}"`);
+  for (const id of Object.keys(doc.byId)) {
+    const e = doc.byId[id]; if (!e || e.tagName !== "INPUT" || !e.value) continue;
+    html = html.replace(new RegExp(`(<input[^>]*id="${id}")([^>]*)>`), (m, a1, a2) => `${a1}${a2.replace(/\svalue="[^"]*"/, "")} value="${esc(e.value)}">`);
   }
   // 화면 코드가 바꾼 단추의 누를 수 있음(disabled) 상태를 옮긴다
-  for (const id of ["btnAssembly", "btnRun"]) {
+  for (const id of ["btnAssembly", "btnRun", "btnDup", "btnDel", "btnArray", "btnOnTop", "btnApply", "btnLoad", "btnFromAssy"]) {
     const e = doc.byId[id]; if (!e) continue;
     const off = e.disabled === true || (e.attrs && "disabled" in e.attrs);
     html = html.replace(new RegExp(`<button([^>]*)id="${id}"([^>]*)>`), (m, a1, a2) =>
@@ -53,6 +63,7 @@ function snapHtml(doc, htmlPath, base, extra) {
   }
   if (extra && extra.sheetPng) html = html.replace(/<svg id="sheet"[^>]*><\/svg>/,
     `<img id="sheetImg" src="${extra.sheetPng}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain">`);
+  html = html.replace(/<canvas id="edCanvas"([^>]*)><\/canvas>/, `<div id="edCanvas"$1 style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border:1px solid #99a;color:var(--muted, #333)">3D 캔버스(이 캡처에서는 그리지 않음)</div>`);
   html = html.replace(/<canvas id="viewer"([^>]*)><\/canvas>/, `<div id="viewer"$1 style="display:flex;align-items:center;justify-content:center;border:1px solid #99a;color:var(--muted, #333)">3D 캔버스(이 캡처에서는 그리지 않음)</div>`);
   if (extra && extra.dark) html = html.replace("<html", '<html data-theme="dark"');
   return html;

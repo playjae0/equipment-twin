@@ -226,7 +226,7 @@ class Twin:
         ex = n["extras"]
         return {"id": nid, "found": True, "name": n["name"], "path": n["path"],
                 "dwg_no": ex.get("dwg_no", ""), "rev": ex.get("rev", ""), "item_no": ex.get("item_no", ""),
-                "source": ex.get("source", ""), "reasons": ex.get("reasons", []),
+                "source": ex.get("source", ""), "grade": ex.get("grade", ""), "reasons": ex.get("reasons", []),
                 "tag": (self.table.get(nid) or {}).get("tag", "")}
 
     def state(self, t: float) -> dict:

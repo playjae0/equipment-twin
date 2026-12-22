@@ -6,7 +6,10 @@ const T = { summary: null, scene: null, state: null, viewer: null, timer: null, 
 const MODEL_STATE_TEXT = { pass: "모델 기준 통과", best: "모델 기준 미달(작업대에서 고칠 수 있음)", fail: "모델 실패(상자로 둠)" };
 const STATE_TEXT = { normal: "정상", warn: "주의", alarm: "경보", no_value: "값 없음", none: "태그 없음" };
 const SRC_TEXT = { models: "도면에서 만든 모델", llm: "도면에서 만든 모델", solid: "도면에서 만든 모델", box: "외곽 상자", purchased_step: "구매품 STEP",
-  purchased_box: "구매품 상자", photo_box: "사진 근사(상자)", photo_cylinder: "사진 근사(원통)" };
+  purchased_box: "구매품 상자", photo_box: "사진 근사(상자)", photo_cylinder: "사진 근사(원통)",
+  scene_box: "장면 편집기 상자", scene_cylinder: "장면 편집기 원통", scene_extrude: "장면 편집기 윤곽 압출" };
+const GRADE_TEXT = { precise: "정밀", inferred: "추론", hand: "손으로 만듦" };
+const EDIT_SRC = (n) => /^scene_/.test(n.source || "");
 const ONE_OFF = { no_tag_table: 1, no_assy_record: 1 };
 const MODEL_SRC = { models: 1, llm: 1, solid: 1 };
 const REASON_TEXT = { OUT_FREEFORM: "자유 곡선은 꺾은선으로 근사", OUT_MISSING_INFO: "도면에 없는 값(깊이 등)은 추정",
@@ -15,7 +18,7 @@ const REASON_TEXT = { OUT_FREEFORM: "자유 곡선은 꺾은선으로 근사", O
 const WARN_TEXT = {
   node_no_tag: ["태그가 연결되지 않은 부품", "태그 표에서 그 부품 ID 줄의 태그 칸을 채우면 상태 색이 붙습니다"],
   tag_no_node: ["장면에 없는 부품 ID를 가리키는 태그", "태그 표의 부품 ID 칸(node_id)이 장면의 부품 ID(예: U1.P2)와 같은지 확인하세요"],
-  no_assy_record: ["작업대 조립 결과(ui_assembly.json)가 없어 부품 모델의 기준 통과 여부를 모름", "장면은 그대로 써도 됩니다. 통과 여부를 보려면 작업대에서 [조립 실행]으로 만든 장면(조립 결과 폴더의 assembly.glb)을 여세요"],
+  no_assy_record: ["작업대 [조립 실행] 기록(조립 결과 폴더의 ui_assembly.json)이 이 장면 옆에 없어 부품 모델의 기준 통과 여부를 모름", "장면은 그대로 써도 됩니다. 통과 여부를 보려면 작업대 [조립 실행] 뒤 [트윈 화면 열기]로 여세요"],
   model_best: ["모델 기준 미달인 부품", "작업대에서 그 부품도를 골라 [겹쳐 보기]·[코드 고치기]로 고친 뒤 다시 [조립 실행]하면 장면이 바뀝니다"],
   no_tag_table: ["태그 표를 주지 않음", "작업대 [조립 실행]이 만든 tags.csv의 태그 칸을 채운 뒤, 그 파일 경로를 위 [태그 표] 칸에 넣고 [장면 열기]를 누르면 상태 색이 붙습니다"],
   tag_table_missing: ["태그 표 파일을 찾지 못함", "태그 표 경로를 확인하세요"],
@@ -58,13 +61,13 @@ async function load(s) {
 }
 
 async function openTwin(path, tags, signals) {
-  if (!path) { status("장면 파일 경로가 비었습니다. 작업대 조립 결과의 assembly.glb 경로를 넣으세요", true); return false; }
+  if (!path) { status("장면 파일 경로가 비었습니다. 조립 결과의 assembly.glb나 장면 편집기가 저장한 scene.glb 경로를 넣으세요", true); return false; }
   try {
     const s = await api("POST", "/api/twin/open", { path, tags: tags || null, signals: signals || null });
     await load(s);
     status(`장면을 열었습니다: 부품 ${T.summary.parts}개 · 태그 연결 ${T.summary.tagged}개 · 신호 ${T.summary.mode === "fake" ? "가짜 신호" : "신호 파일"}`);
     return true;
-  } catch (e) { status("장면 열기 실패: " + e.message + ". 경로가 assembly.glb 또는 조립 결과 폴더인지 확인하세요", true); return false; }
+  } catch (e) { status("장면 열기 실패: " + e.message + ". 경로가 장면 glb(assembly.glb·scene.glb) 또는 그 폴더인지 확인하세요", true); return false; }
 }
 
 function renderSummary() {
@@ -138,8 +141,9 @@ async function select(id) {
 async function renderInfo(id) {
   const n = await api("GET", `/api/twin/info?id=${encodeURIComponent(id)}`);
   const s = (T.state && T.state.nodes[id]) || {};
-  const rows = [["부품 ID", n.id], ["이름", n.name || "(없음)"], ["도면번호", n.dwg_no || "(도면에 없음)"], ["개정번호", n.rev || "(도면에 없음)"],
-    ["부품표 번호", n.item_no || "(없음)"], ["형상", (SRC_TEXT[n.source] || "기타") + (n.model_state ? " · " + (MODEL_STATE_TEXT[n.model_state] || "") : (MODEL_SRC[n.source] && T.summary && T.summary.assembly_record === false ? " · 기준 통과 여부 모름(ui_assembly.json 없음, 확인할 점 칸 참고)" : ""))],
+  const rows = [["부품 ID", n.id], ["이름", n.name || "(없음)"], ["도면번호", n.dwg_no || (EDIT_SRC(n) ? "(없음: 장면 편집기에서 만든 부품, 편집기 [도면번호] 칸에서 넣음)" : "(도면에 없음)")], ["개정번호", n.rev || (EDIT_SRC(n) ? "(없음)" : "(도면에 없음)")],
+    ["부품표 번호", n.item_no || "(없음)"], ["형상", (SRC_TEXT[n.source] || "기타") + (n.model_state ? " · " + (MODEL_STATE_TEXT[n.model_state] || "") : (MODEL_SRC[n.source] && T.summary && T.summary.assembly_record === false ? " · 기준 통과 여부 모름(ui_assembly.json 없음, 확인할 점 칸 참고)" : "")) +
+      (n.grade && GRADE_TEXT[n.grade] ? ` · 등급 ${GRADE_TEXT[n.grade]}` : "")],
     ["참고", (n.reasons || []).map((r) => REASON_TEXT[r] || "기타").join(" · ") || "없음"],
     ["태그", s.tag ? `${s.label || ""} ${s.tag}`.trim() : "연결 안 됨(태그 표에서 연결)"], ["값", s.value != null ? String(s.value) : (s.tag ? "없음(신호가 아직 오지 않음)" : "없음(태그가 연결되지 않음)")],
     ["상태", STATE_TEXT[s.state] || "태그 없음"]];

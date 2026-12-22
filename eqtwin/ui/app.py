@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from .. import __version__
 from ..io.dwg import prepare_drawings
+from . import scenes as SCN
 from .files import (UiError, default_drawings_root, folders_note, list_folders, new_upload_folder, safe_name,
                     upload_root, upload_target, work_root)
 
@@ -96,6 +97,11 @@ class RunReq(BaseModel):
     stem: str
 
 
+class SceneSaveReq(BaseModel):
+    name: str
+    scene: Dict[str, Any]
+
+
 class TwinReq(BaseModel):
     path: str
     tags: Optional[str] = None
@@ -137,7 +143,10 @@ class Session:
             raise UiError(f"장면을 열지 못함: {type(e).__name__}: {e}")
         self.twin_t0 = time.time()
         self.twin_quality = self._twin_quality(p if p.is_dir() else p.parent)
-        self.twin_record = ((p if p.is_dir() else p.parent) / "ui_assembly.json").exists()
+        # 도면에서 만든 모델이 있는 장면만 조립 기록(모델 기준 판정)이 의미가 있다. 편집기 장면 등은 None(묻지 않음)
+        has_models = any((n.get("extras") or {}).get("source") in ("models", "llm", "solid")
+                         for n in self.twin.scene["nodes"] if n["id"] in self.twin.part_ids)
+        self.twin_record = ((p if p.is_dir() else p.parent) / "ui_assembly.json").exists() if has_models else None
         return self.twin_summary()
 
     def _twin_quality(self, folder: Path) -> Dict[str, str]:
@@ -418,7 +427,7 @@ class Session:
             out.append(row)
         return out
 
-    def overlay(self, stem: str, key: str, view: str) -> str:
+    def overlay(self, stem: str, key: str, view: str, legend: bool = True) -> str:
         from ..cad import export as E
         from ..model.overlay import overlay_svg
         p = self.part_read(stem, key)
@@ -427,7 +436,7 @@ class Session:
             raise UiError("모델 없음: 먼저 실행하거나 코드를 돌리세요")
         if view not in p["geom"]:
             raise UiError(f"뷰 없음: {view}")
-        return overlay_svg(p, E.to_origin(E.load(f)), view)
+        return overlay_svg(p, E.to_origin(E.load(f)), view, legend=legend)
 
     def code(self, stem: str, key: str) -> str:
         f = self.stem_dir(stem) / "parts" / key / "model.py"
@@ -710,8 +719,8 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
         return S.parts(stem)
 
     @app.get("/api/overlay.svg")
-    def overlay(stem: str, part: str, view: str = "front"):
-        return Response(S.overlay(stem, part, view), media_type="image/svg+xml")
+    def overlay(stem: str, part: str, view: str = "front", legend: int = 1):
+        return Response(S.overlay(stem, part, view, legend=bool(legend)), media_type="image/svg+xml")
 
     @app.get("/api/overlay.json")
     def overlay_counts(stem: str, part: str, view: str = "front"):
@@ -748,6 +757,36 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
         if not p.exists():
             raise HTTPException(404, "아직 조립 결과가 없음")
         return FileResponse(p, filename=name)
+
+    # ---- 장면 편집기(계획서 11 P2) ---------------------------------------------------------------------
+    @app.get("/editor")
+    def editor_page():
+        return FileResponse(STATIC / "editor.html")
+
+    @app.get("/api/scene/list")
+    def scene_list():
+        has_assy = S.src is not None and (S.assembly_dir() / "assembly.json").exists()
+        return {"scenes": SCN.listing(S.root), "assembly": has_assy}
+
+    @app.get("/api/scene/load")
+    def scene_load(name: str):
+        return SCN.load(S.root, name)
+
+    @app.post("/api/scene/save")
+    def scene_save(req: SceneSaveReq):
+        return SCN.save(S.root, req.name, req.scene)
+
+    @app.get("/api/scene/file")
+    def scene_file(name: str, file: str):
+        p = SCN.file_path(S.root, name, file)
+        return FileResponse(p, filename=f"{p.parent.name}_{file}")
+
+    @app.post("/api/scene/from-assembly")
+    def scene_from_assembly():
+        if S.src is None:
+            raise UiError("열린 설비 폴더가 없음")
+        name = safe_name(S.src.name, "equipment")
+        return {"name": name, "scene": SCN.from_assembly(S.assembly_dir(), S.work(), name)}
 
     @app.get("/twin")
     def twin_page():

@@ -383,7 +383,7 @@ function showOverlay(p) {
   for (const view of (p.views && p.views.length ? p.views : ["front"])) {
     const f = el("figure", { class: "ov" });
     f.appendChild(el("img", { class: "overlay", alt: (VIEW_TEXT[view] || "뷰") + " 겹쳐 보기",
-      src: `/api/overlay.svg?${q({ stem: S.stem, part: p.part, view })}&t=${Date.now()}` }));
+      src: `/api/overlay.svg?${q({ stem: S.stem, part: p.part, view, legend: 0 })}&t=${Date.now()}` }));
     const cap = el("figcaption", { class: "ovCap" }, VIEW_TEXT[view] || "뷰");
     f.appendChild(cap);
     grid.appendChild(f);

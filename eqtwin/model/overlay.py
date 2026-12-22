@@ -28,7 +28,7 @@ def _path(s: dict) -> str:
 VIEW_KO = {"front": "정면", "top": "평면", "left": "좌측면", "right": "우측면", "side_right": "우측면", "bottom": "저면", "back": "배면"}
 
 
-def overlay_svg(part: dict, shape, view: str, px: int = 960) -> str:
+def overlay_svg(part: dict, shape, view: str, px: int = 960, legend: bool = True) -> str:
     """part: 읽기 결과 부품, shape: 모델(외곽 최소점 = 원점). 좌표는 뷰 국소(mm), 위가 +y."""
     dm = part["geom"][view]["merged"]
     mv = model_views(shape, [view])[view]
@@ -57,6 +57,8 @@ def overlay_svg(part: dict, shape, view: str, px: int = 960) -> str:
     fs = max(24, int(px * 0.04))  # 화면에서 줄여 보여도 읽히게 그림 폭에 비례
     legend = (f'<text x="8" y="{int(fs * 1.2)}" font-size="{fs}" fill="#333">{VIEW_KO.get(view, view)} · 빨강(도면에만) {nm} · '
               f'주황(모델에만) {ne}</text>')
+    if not legend:   # 작업대 화면은 그림 아래 글자로 같은 내용을 보인다(좁은 뷰에서 그림 속 글자가 너무 작아짐)
+        legend, fs = "", 0
     H = int(math.ceil((h + 2 * pad) * k)) + int(fs * 1.6)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{H}" viewBox="0 0 {px} {H}">{legend}'
             f'<g transform="translate(0,{H}) scale({k:.5f},{-k:.5f}) translate({pad:.3f},{pad:.3f})">{body}</g></svg>')

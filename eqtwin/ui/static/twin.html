@@ -9,16 +9,16 @@
 <body class="twin">
 <header id="top">
   <span class="brand">eqtwin 트윈 화면</span>
-  <nav class="nav"><a href="/">작업대</a><a href="/twin" class="on">트윈 화면</a></nav>
+  <nav class="nav"><a href="/">작업대</a><a href="/editor">장면 편집기</a><a href="/twin" class="on">트윈 화면</a></nav>
 </header>
 <div id="twinForm" class="formRow">
-  <label for="twinPath">장면 파일<input id="twinPath" placeholder="assembly.glb 경로 또는 조립 결과 폴더"></label>
+  <label for="twinPath">장면 파일<input id="twinPath" placeholder="장면 glb 경로(assembly.glb·scene.glb) 또는 그 폴더"></label>
   <label for="twinTags">태그 표 <span class="small">(없어도 됨)</span><input id="twinTags" placeholder="태그 CSV 경로"></label>
   <label for="twinSignals">신호 <span class="small">(없으면 가짜 신호)</span><input id="twinSignals" placeholder="신호 CSV 경로"></label>
   <span class="btns"><button id="btnTwinOpen" class="primary" title="장면을 엽니다. 태그·신호가 없어도 열립니다">장면 열기</button>
   <button id="btnTwinPause" title="1초마다 바뀌는 상태 색을 멈추거나 다시 시작합니다">상태 갱신 멈추기</button></span>
 </div>
-<div id="nextStep" class="next">다음 할 일: 작업대에서 [조립 실행] 뒤 [트윈 화면 열기]를 누르거나, 장면 파일(assembly.glb) 경로를 넣고 [장면 열기]를 누르세요.</div>
+<div id="nextStep" class="next">다음 할 일: 작업대에서 [조립 실행] 뒤 [트윈 화면 열기]를 누르거나, 장면 편집기 [트윈 화면 열기]를 누르거나, 장면 glb(조립 결과 assembly.glb, 편집기 저장 scene.glb) 경로를 넣고 [장면 열기]를 누르세요.</div>
 <div id="twinSummary">열린 장면 없음</div>
 <main>
   <section id="paneTwin">

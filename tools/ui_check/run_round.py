@@ -1,4 +1,4 @@
-"""UI 점검 한 바퀴: 시나리오 A~E를 돌려 캡처·자동 측정을 모은다.
+"""UI 점검 한 바퀴: 시나리오 A~F를 돌려 캡처·자동 측정을 모은다.
 
 python tools/ui_check/run_round.py --out <폴더> --data <자료 JSON> --wp <WeasyPrint venv의 python> [--only A,D]
 자료 JSON: voron·cr10(폴더), cr10_stems, assy(조립 설비 폴더, 매번 복사해 씀), assy_stems, twin_glb(시나리오 E).
@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LLM = {"A": True, "B": True, "C": False, "D": True, "E": False}
+LLM = {"A": True, "B": True, "C": False, "D": True, "E": False, "F": False}
 
 
 def _port() -> int:
@@ -32,7 +32,7 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--data", required=True)
     ap.add_argument("--wp", required=True)
-    ap.add_argument("--only", default="A,B,C,D,E")
+    ap.add_argument("--only", default="A,B,C,D,E,F")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
