@@ -75,6 +75,12 @@
       <span></span><button id="btnApply" class="primary" title="위 칸의 값을 고른 항목에 넣습니다">값 넣기</button>
     </div>
     <div id="sizeHelp" class="pad small"></div>
+    <div class="paneHead">정밀 부품 끼워 넣기 <span class="small">(작업대 모델·구매품 STEP)</span></div>
+    <div class="pad formGrid">
+      <label for="refSel">STEP 파일</label><select id="refSel"></select>
+      <label for="refPath">또는 경로</label><input id="refPath" placeholder="예: D:\구매품\모터.step">
+      <span></span><button id="btnRef" title="고른 부품의 형상을 이 STEP으로 바꿉니다. 이름·위치·태그는 그대로">STEP으로 바꾸기</button>
+    </div>
     <div class="paneHead">두 점 배율 <span class="small">(두 점 사이의 실제 길이로 크기를 맞춤)</span></div>
     <div class="pad formGrid">
       <label for="aNode">점 A 부품</label><select id="aNode"></select>

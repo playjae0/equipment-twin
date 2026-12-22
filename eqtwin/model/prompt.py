@@ -101,10 +101,15 @@ def _j(x) -> str:
     return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
 
 
-def s2_user(summary: dict, fewshot: bool = True, geom: Optional[dict] = None) -> str:
-    return ((FEWSHOT + "\n") if fewshot else "") + \
+def s2_user(summary: dict, fewshot: bool = True, geom: Optional[dict] = None, init: Optional[dict] = None) -> str:
+    """init: 장면 → CAD 모드(계획서 11 6절)에서만 장면 노드의 외곽을 초기 조건으로 덧붙인다. 없으면 지금과 같은 글."""
+    text = ((FEWSHOT + "\n") if fewshot else "") + \
         "[이번 부품 요약 JSON]\n" + _j(brief(summary, geom)) + \
         "\n\n위 요약만으로 이 부품의 build(dwg) 코드를 써라. 출력 형식 1을 지켜라."
+    if init:
+        text += ("\n\n[초기 조건: 장면 노드(참고용)]\n" + _j(init) +
+                 "\n장면에서 잡은 대략의 외곽이다. 도면 치수와 다르면 도면 치수를 따르고, 도면에 없는 값(추정한_값)만 이 값을 쓴다.")
+    return text
 
 
 def exec_fix_user(summary: dict, code: str, error: dict, geom: Optional[dict] = None) -> str:

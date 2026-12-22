@@ -126,6 +126,7 @@ def from_read(res: dict, name: str = "") -> dict:
         nid = (f"{p['sheet']}.{p['part']}" if multi else p["part"])
         n, x = part_node(p, nid, "EQ", x, ti["title"] or nid)
         n["dwg_no"], n["rev"] = ti["dwg_no"], ti["rev"]
+        n["src"] = {"sheet": p["sheet"], "part": p["part"]}   # 읽기 결과 부품(장면 → CAD 연결용)
         nodes.append(n)
     if len(nodes) > 1:
         srcs = {n["scale_source"] for n in nodes[1:]}

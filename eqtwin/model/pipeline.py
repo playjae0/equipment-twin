@@ -27,7 +27,7 @@ def _issue_keys(v: dict) -> List[str]:
 
 
 def run_part(part: dict, caller: Optional[Caller], out_dir: Path, limits: Optional[dict] = None,
-             log: Callable[[str], None] = lambda s: None, sheet: Optional[dict] = None) -> dict:
+             log: Callable[[str], None] = lambda s: None, sheet: Optional[dict] = None, init: Optional[dict] = None) -> dict:
     lim = dict(LIMITS, **(limits or {}))
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -35,13 +35,15 @@ def run_part(part: dict, caller: Optional[Caller], out_dir: Path, limits: Option
     res = {"part": f"{part['sheet']}.{part['part']}", "code": None, "attempts": [], "best": None,
            "calls": {"S2": 0, "exec_fix": 0, "shape_fix": 0}, "warnings": []}
     res["reasons"] = _reasons(part, sheet)
+    if init:
+        res["init"] = init   # 장면 → CAD 모드(계획서 11 P4): S2에 넣은 초기 조건
     t0 = time.time()
     if caller is None:
         res.update(code="LLM_UNSET", seconds=0.0)
         _write(out, res)
         return res
     try:
-        text = caller.call("S2", P.GUIDES, P.s2_user(sm, lim["fewshot"], part.get("geom")))
+        text = caller.call("S2", P.GUIDES, P.s2_user(sm, lim["fewshot"], part.get("geom"), init))
     except ExchangePending:
         raise
     except Exception as e:   # noqa: BLE001 - 호출 실패는 결과 코드로
