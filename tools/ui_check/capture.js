@@ -1,5 +1,5 @@
 // UI 점검: 처음 쓰는 사람 시나리오를 화면 코드(app.js·twin.js)로 실제 서버에 붙여 따라가며, 상태마다 정적 HTML을 남긴다.
-// node capture.js <base URL> <시나리오 A~E> <자료 JSON> <출력 폴더>
+// node capture.js <base URL> <시나리오 A~F> <자료 JSON> <출력 폴더>
 // 브라우저가 없는 환경용. 3D 캔버스·끌어다 놓기는 다루지 않는다(사내 브라우저 확인).
 "use strict";
 const fs = require("fs");
@@ -20,7 +20,7 @@ global.fetch = async (p, o) => {
   if (r.status >= 400) R.http_errors.push([(o && o.method) || "GET", p.split("?")[0], r.status]);
   return r;
 };
-const IDX = ROOT + "eqtwin/ui/static/index.html", TWIN = ROOT + "eqtwin/ui/static/twin.html";
+const IDX = ROOT + "eqtwin/ui/static/index.html", TWIN = ROOT + "eqtwin/ui/static/twin.html", EDH = ROOT + "eqtwin/ui/static/editor.html";
 let doc;
 const pending = [];
 const save = (html, name, extra) => {
@@ -98,6 +98,35 @@ async function twin(link, tags) {
   clearTimeout(tw.T.timer);
 }
 
+// 시나리오 F(계획서 11 P2): 장면 편집기만으로 설비 1대(유닛 2·부품 7)를 쌓고 두 점 배율·태그 → 저장 → 트윈
+async function editor() {
+  doc = makeDocument(EDH); global.document = doc;
+  const ed = require(ROOT + "eqtwin/ui/static/editor.js");
+  const $ = (id) => doc.getElementById(id);
+  const click = (id) => $(id).onclick({ target: $(id) });
+  const props = (o) => { for (const k in o) $(k).value = o[k]; return click("btnApply"); };
+  await ed.init(); save(EDH, "편집기_처음");
+  $("sceneName").value = "시험 설비"; $("sceneName").oninput();
+  click("btnAddUnit"); save(EDH, "유닛_더한_뒤");
+  click("btnAddBox");
+  step("베이스 값", props({ pName: "베이스", pSize: "800,500,60", pPos: "400,250,0", pTag: "BASE_TEMP", pLabel: "베이스 온도" }));
+  click("btnAddCyl"); step("모터 값", props({ pName: "모터", pSize: "120,200", pTag: "MOTOR_CUR", pLabel: "모터 전류" }));
+  $("onTopSel").value = "P1"; step("위에 올리기", click("btnOnTop"));
+  click("btnAddExt"); step("브래킷 값", props({ pName: "브래킷", pPos: "100,100,60" }));
+  $("arrN").value = "3"; $("arrStep").value = "0,150,0"; step("배열", (click("btnArray") || []).length === 2);
+  save(EDH, "부품_쌓은_뒤");
+  ed.select("U1"); click("btnAddUnit"); click("btnAddBox");
+  step("컨베이어 값", props({ pName: "컨베이어", pSize: "1200,300,100", pPos: "600,800,0", pTag: "CONV_SPEED", pLabel: "컨베이어 속도" }));
+  step("복제", !!click("btnDup"));
+  props({ pSize: "0,1,1" }); save(EDH, "잘못된_크기");
+  $("aNode").value = "P6"; $("aCorner").value = "000"; $("bNode").value = "P6"; $("bCorner").value = "100"; $("scLen").value = "1500";
+  $("aNode").onchange(); save(EDH, "두_점_고른_뒤");
+  step("배율 맞추기", !!click("btnScale")); save(EDH, "배율_맞춘_뒤");
+  const r = await ed.save();
+  step("저장", !!r && r.files.every((f) => f.ok)); save(EDH, "저장_뒤");
+  return r ? r.twin_url : null;
+}
+
 (async () => {
   try {
     if (scen === "A") await workbench(D.voron, { parts: true });
@@ -105,6 +134,7 @@ async function twin(link, tags) {
     else if (scen === "C") await workbench(D.voron, { parts: true });
     else if (scen === "D") { const link = await workbench(D.assy, { stems: D.assy_stems, assembly: true }); if (link) await twin(link, null); }
     else if (scen === "E") await twin(null, "");
+    else if (scen === "F") { const link = await editor(); if (step("트윈으로 가는 길", !!link)) await twin(link, null); }
     R.completed = R.steps.every((s) => s.ok) && R.steps.length > 0;
   } catch (e) { R.exceptions.push(String(e && e.stack || e).split("\n").slice(0, 3).join(" | ")); }
   await Promise.all(pending);
