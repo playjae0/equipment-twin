@@ -17,9 +17,37 @@ from weasyprint.formatting_structure import boxes
 # 브라우저 기본 단추·입력 모양 흉내(사용자 원천 스타일이라 페이지 CSS가 정하면 그쪽이 이김)
 UA = ("button, select, input, textarea { color: #000; background: #efefef; border: 1px solid #767676; border-radius: 2px;"
       " font: inherit; width: auto; flex: 0 0 auto; display: inline-block; white-space: nowrap; padding: 1px 6px }"
-      " input, textarea { background: #fff; white-space: normal } a { color: #0000ee }")
+      " input, textarea { background: #fff; white-space: normal } a { color: #0000ee }"
+      " [data-input], [data-select] { display: inline-block; border: 1px solid #767676; background: #fff; padding: 1px 4px;"
+      " white-space: nowrap; overflow: hidden; vertical-align: middle; line-height: 1.5; min-width: 4em; min-height: 1.5em }"
+      " [data-input] .ph { color: var(--muted, #757575) } [data-select]::after { content: \" \\25BE\" }")
 INTERNAL = re.compile(r"\b(MODEL_[A-Z]+|OUT_[A-Z_]+|LLM_UNSET|READ_[A-Z]+|S\d(?:~S\d)?(?= )|S\d{3}\.P\d+(?:\.\d+)?|ok|fail|running|none|"
                       r"third|first|models|box|purchased_\w+|photo_\w+|undefined|null|NaN|None|node_no_tag|tag_no_node|no_tag_table|\w+_missing)\b")
+
+
+def _attr(attrs, name):
+    m = re.search(r'\s%s="([^"]*)"' % name, attrs)
+    return m.group(1) if m else None
+
+
+def _input_span(m):
+    attrs = m.group(1)
+    if _attr(attrs, "type") in ("file", "hidden", "checkbox", "radio"):
+        return m.group(0)
+    val, ph = _attr(attrs, "value"), _attr(attrs, "placeholder")
+    attrs = re.sub(r'\s(value|placeholder|size|type)="[^"]*"', "", attrs)
+    inner = val if val else f'<span class="ph">{ph or ""}</span>'
+    return f'<span data-input{attrs}>{inner}</span>'
+
+
+def _select_span(m):
+    opts = re.findall(r"<option([^>]*)>(.*?)</option>", m.group(2), flags=re.S)
+    pick = next((t for a, t in opts if re.search(r"\sselected", a)), opts[0][1] if opts else "")
+    return f'<span data-select{m.group(1)}>{pick}</span>'
+
+
+def _css_form_sel(css):
+    return re.sub(r"([^{}]+)\{", lambda m: re.sub(r"(?<![\w.#-])(input|select)(?![\w-])", r"[data-\1]", m.group(1)) + "{", css)
 
 
 def _button_span(m):
@@ -95,6 +123,11 @@ def main(argv) -> int:
                                f'{m.group(2)}</pre>', src, flags=re.S)
         # WeasyPrint는 button 글자를 아래로 잘라 그린다(같은 CSS의 span은 바르게 그림): class "button"을 단 span으로 바꿔 그린다
         src = re.sub(r"<button([^>]*)>(.*?)</button>", _button_span, src, flags=re.S)
+        # WeasyPrint는 input·select 상자를 글자보다 낮게 그려 글자 아래가 잘리고, input 값이 상자 밖으로 줄바꿈된다
+        # (같은 CSS의 span은 바르게 그림). 보이는 값만 담은 span으로 바꾸고, 페이지 CSS의 input·select 선택자를 그 span에 옮긴다
+        src = re.sub(r"<input([^>]*)>", _input_span, src)
+        src = re.sub(r"<select([^>]*)>(.*?)</select>", _select_span, src, flags=re.S)
+        src = re.sub(r"(<style[^>]*>)(.*?)(</style>)", lambda m: m.group(1) + _css_form_sel(m.group(2)) + m.group(3), src, flags=re.S)
         for th in themes:
             html = src if th == "light" else src.replace("<html", '<html data-theme="dark"', 1)
             for w in widths:

@@ -430,6 +430,8 @@ def assemble(folder: Path, out: Path, models: Optional[Path] = None, purchased: 
                     tip = ((b["tip"][0] - vw["origin"][0]) / vw["scale"], (b["tip"][1] - vw["origin"][1]) / vw["scale"])
             shape, src = None, ""
             pr = ln["part"]
+            if pr is not None:
+                item["drawing"] = pr["path"].stem      # 화면이 부품도별 모델 상태를 찾는 데만 씀
             if item["purchased"]:
                 shape = _purchased_for(r, purchased)
                 src = "purchased_step" if shape is not None else ""

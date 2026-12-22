@@ -20,10 +20,10 @@ const GOOD_SRC = new Set(["models", "llm", "solid", "purchased_step"]);
 // 조립 확인할 점: 무슨 일 → 할 일
 const ASSY_WARN_TEXT = {
   no_assembly_sheet: "조립도(부품표와 풍선이 있는 도면)가 없습니다. 조립도를 같은 폴더에 넣고 [조립 실행]을 누르세요",
-  unit_dwg_no_missing: "조립도에 도면번호가 없어 비워 두었습니다(조립·트윈은 됨)",
-  unit_rev_missing: "조립도에 개정번호가 없어 비워 두었습니다(조립·트윈은 됨)",
-  dwg_no_missing: "부품표에 도면번호가 없어 비워 두었습니다(조립·트윈은 됨)",
-  rev_missing: "부품표에 개정번호가 없어 비워 두었습니다(조립·트윈은 됨)",
+  unit_dwg_no_missing: "조립도에 도면번호가 없어 비워 두었습니다. 그대로 써도 조립·트윈은 됩니다. 채우려면 조립도 표제란에 적고 다시 [조립 실행]",
+  unit_rev_missing: "조립도에 개정번호가 없어 비워 두었습니다. 그대로 써도 조립·트윈은 됩니다. 채우려면 조립도 표제란에 적고 다시 [조립 실행]",
+  dwg_no_missing: "부품표에 도면번호가 없어 비워 두었습니다. 그대로 써도 조립·트윈은 됩니다. 채우려면 부품표에 적고 다시 [조립 실행]",
+  rev_missing: "부품표에 개정번호가 없어 비워 두었습니다. 그대로 써도 조립·트윈은 됩니다. 채우려면 부품표에 적고 다시 [조립 실행]",
   part_drawing_missing: "부품도가 폴더에 없어 외곽 상자로 두었습니다. 부품도를 같은 폴더에 넣고 다시 [조립 실행]",
   balloon_missing: "조립도에 이 번호 풍선이 없어 위치를 정하지 못했습니다. 조립도 풍선을 확인하세요",
   low_match: "조립도 선과 잘 맞지 않아 상자로 두었습니다. 3D에서 위치를 확인하세요",
@@ -103,6 +103,8 @@ async function openFolder(path) {
 
 function renderState() {
   const st = S.state || {};
+  const ba = $("btnAssembly");
+  if (ba) { ba.disabled = !st.opened; if (ba.removeAttribute) { if (st.opened) ba.removeAttribute("disabled"); else ba.setAttribute("disabled", ""); } }
   $("ver").textContent = st.version ? "v" + st.version : "";
   $("summary").textContent = st.opened ? `열린 설비 폴더: ${st.src} · 도면 ${st.drawings.length}장` : $("summary").textContent;
   if (st.opened) {
@@ -319,7 +321,7 @@ async function renderDownloads() {
   for (const f of files) {
     const a = el("a", { href: `/api/file?${q({ stem: S.stem, name: f.name })}`, download: "" }, f.label);
     const w = el("span", { class: "dl" }); w.appendChild(a);
-    if (f.kb != null) w.appendChild(el("span", { class: "small" }, ` ${f.kb}KB`));
+    w.appendChild(el("span", { class: "small" }, f.kb != null ? ` ${f.kb}KB` : " (누르면 STEP에서 만듦)"));
     box.appendChild(w);
   }
 }
@@ -344,6 +346,7 @@ async function refreshParts() {
     const txt = p.code ? `${name}: ${CODE_TEXT[p.code] || p.code} · 선 일치 ${pct(v.score)} · 치수 맞음 ${v.dims_ok ?? 0}/${v.dims_checked ?? 0}`
       : `${name}: 모델 없음`;
     const row = el("div", { class: "st " + (CODE_CLASS[p.code] || "none") }, txt);
+    if (p.code === "MODEL_BEST") row.appendChild(el("div", { class: "small" }, "통과하려면 모든 뷰에서 도면 선과 모델 선이 맞고, 다시 잰 치수가 모두 맞아야 합니다."));
     if (p.reasons && p.reasons.length) row.appendChild(el("div", { class: "small" }, "참고: " + p.reasons.map((r) => REASON_TEXT[r] || "기타").join(" · ")));
     const btns = el("div", { class: "btns" });
     if (p.code && p.code !== "MODEL_FAIL") btns.appendChild(el("button", { title: "도면 선과 모델 투영을 겹쳐 봅니다", onclick: () => showOverlay(p) }, "겹쳐 보기"));
@@ -370,12 +373,14 @@ function showOverlay(p) {
   bar.appendChild(el("button", { class: "primary", onclick: () => showCode(p) }, "코드 고치기"));
   bar.appendChild(el("button", { onclick: () => showDetail(false) }, "도면으로 돌아가기"));
   box.appendChild(bar);
+  const grid = el("div", { class: "ovGrid" });
+  box.appendChild(grid);
   for (const view of (p.views && p.views.length ? p.views : ["front"])) {
     const f = el("figure", { class: "ov" });
     f.appendChild(el("img", { class: "overlay", alt: (VIEW_TEXT[view] || "뷰") + " 겹쳐 보기",
       src: `/api/overlay.svg?${q({ stem: S.stem, part: p.part, view })}&t=${Date.now()}` }));
     f.appendChild(el("figcaption", { class: "small" }, VIEW_TEXT[view] || "뷰"));
-    box.appendChild(f);
+    grid.appendChild(f);
   }
 }
 async function showCode(p) {
@@ -386,11 +391,11 @@ async function showCode(p) {
   box.appendChild(el("div", { class: "detailHead" }, `${p.label || p.part} 코드`));
   box.appendChild(el("div", { class: "legend" }, r.code ? "CadQuery 코드입니다. 겹쳐 보기에서 다른 곳을 고친 뒤 [고친 코드로 다시 돌리기]를 누르세요. LLM은 부르지 않습니다."
     : "만들어진 코드가 없어 도면 외곽 크기의 상자 틀을 넣었습니다. 도면을 보고 고친 뒤 [고친 코드로 다시 돌리기]를 누르세요."));
-  const bar = el("div", { class: "btns" });
+  const bar = el("div", { id: "codeBar", class: "btns" });
   const ta = el("textarea", { id: "codeText", rows: "22", cols: "60", spellcheck: "false" });
   ta.value = r.code || "import cadquery as cq\n\n\ndef build(dwg):\n    # 도면 외곽 크기(mm)로 상자를 만든 틀. 구멍·단차를 더해 고친다\n    w, d, h = dwg.size\n    return cq.Workplane(\"XY\").box(max(w, 1), max(d, 1), max(h, 1), centered=False)\n";
   bar.appendChild(el("button", { id: "btnRerun", class: "primary", onclick: () => rerunCode(p.part, ta.value) }, "고친 코드로 다시 돌리기"));
-  if (p.code && p.code !== "MODEL_FAIL") bar.appendChild(el("button", { onclick: () => showOverlay(p) }, "겹쳐 보기로"));
+  if (p.code && p.code !== "MODEL_FAIL") bar.appendChild(el("button", { id: "btnToOverlay", onclick: () => showOverlay(p) }, "겹쳐 보기"));
   box.appendChild(bar);
   box.appendChild(el("div", { id: "codeMsg", class: "msg" }));
   box.appendChild(ta);
@@ -411,7 +416,12 @@ async function rerunCode(part, code) {
     await renderDownloads();
     const v = r.verify || {};
     const msg = `${label}: ${CODE_TEXT[r.code] || r.code} · 선 일치 ${pct(v.score)} · 치수 맞음 ${v.dims_ok ?? 0}/${v.dims_checked ?? 0} (시도 ${r.attempt}번째)`;
-    if (m) { m.textContent = "다시 돌린 결과 → " + msg; m.className = "msg " + (r.code === "MODEL_PASS" ? "ok" : "err"); }
+    if (m) { m.textContent = "다시 돌린 결과 → " + msg + (r.code === "MODEL_PASS" ? "" : ". [겹쳐 보기]에서 빨강·주황 선을 보고 더 고치세요");
+      m.className = "msg " + (r.code === "MODEL_PASS" ? "ok" : "warn"); }
+    const bar = Array.from($("partDetail").children || []).find((c) => c.id === "codeBar");
+    const np = (S.parts || []).find((x) => x.part === part);
+    if (bar && np && !Array.from(bar.children || []).some((c) => c.id === "btnToOverlay"))
+      bar.appendChild(el("button", { id: "btnToOverlay", onclick: () => showOverlay(np) }, "겹쳐 보기"));
     S.lastRerun = { label, code: r.code };
     S.state = await api("GET", "/api/state"); renderState();
     await refreshRun();
@@ -453,19 +463,30 @@ function renderAssembly() {
   else {
     const n = a.numbers || {};
     const items = a.items || [];
-    const good = (it) => it.placed && (it.sources || []).every((s) => GOOD_SRC.has(s)) && !(it.warnings || []).length;
+    const good = (it) => it.placed && !(it.warnings || []).length &&
+      (it.sources || []).every((s) => s === "purchased_step" || (GOOD_SRC.has(s) && it.model_state === "pass"));
     const nGood = items.filter(good).length;
     const head = el("div", { class: "st " + (nGood === items.length ? "ok" : "warn") },
       `조립 끝: 부품표 ${n.items}행 · 배치 ${n.instances}/${n.qty_total}개 · 확인할 행 ${items.length - nGood}개`);
     box.appendChild(head);
     for (const it of items) {
       const src = (it.sources || []).map((s) => SRC_TEXT[s] || "기타").join("·") || "배치 못 함";
-      const r = el("div", { class: "st " + (good(it) ? "ok" : it.placed ? "warn" : "fail") }, `${it.no}. ${it.name || "(품명 없음)"} · ${src}`);
+      const r = el("div", { class: "st " + (good(it) ? "ok" : it.placed ? "warn" : "fail") },
+        `${it.no}. ${it.name || "(품명 없음)"} · ${src}${it.model_state ? " · " + (STATE_BADGE[it.model_state] || "") : ""}`);
+      if ((it.sources || []).some((s) => GOOD_SRC.has(s)) && it.model_state !== "pass")
+        r.appendChild(el("div", { class: "small" }, it.model_state ? "그 부품도를 골라 [겹쳐 보기]·[코드 고치기]로 고친 뒤 다시 [조립 실행]하세요"
+          : "기준 판정이 없습니다. 그 부품도를 골라 [실행]하면 기준 통과 여부가 나옵니다"));
       for (const c of it.warnings || []) r.appendChild(el("div", { class: "small" }, ASSY_WARN_TEXT[c] || "확인할 점이 있습니다. assembly.json을 보세요"));
       box.appendChild(r);
     }
     for (const c of a.warnings || []) box.appendChild(el("div", { class: "small" }, "참고: " + (ASSY_WARN_TEXT[c] || "확인할 점이 있습니다")));
     if (a.twin_url) { link.setAttribute("href", a.twin_url); link.className = "button primary"; link.textContent = "트윈 화면 열기"; }
+    for (const f of a.files || []) {
+      const w = el("div", { class: "dl" });
+      w.appendChild(el("a", { href: `/api/assembly/file?${q({ name: f.name })}`, download: "" }, f.label));
+      w.appendChild(el("span", { class: "small" }, ` ${f.kb}KB`));
+      box.appendChild(w);
+    }
   }
   renderNext();
 }
@@ -487,7 +508,7 @@ function nextText() {
   const ps = S.parts || [];
   if (ps.length && ps.every((p) => !p.code)) return "LLM이 없어 모델을 만들지 않았습니다. 부품 모델 칸의 [코드 넣기]로 코드를 직접 넣어 돌릴 수 있습니다.";
   if (S.lastRerun && ps.some((p) => p.code && p.code !== "MODEL_PASS"))
-    return `다시 돌렸습니다(${S.lastRerun.label}: ${CODE_TEXT[S.lastRerun.code] || "결과"}). 아직 기준 미달이면 [겹쳐 보기로]에서 빨강·주황 선을 보고 코드를 더 고치세요. 이대로 쓰려면 [조립 실행]이나 내려받기로 넘어가도 됩니다.`;
+    return `다시 돌렸습니다(${S.lastRerun.label}: ${CODE_TEXT[S.lastRerun.code] || "결과"}). 아직 기준 미달이면 [겹쳐 보기]에서 빨강·주황 선을 보고 코드를 더 고치세요. 이대로 쓰려면 왼쪽 내려받기에서 받으면 됩니다(조립도가 있는 설비 폴더면 [조립 실행]으로 이어 갑니다).`;
   if (ps.some((p) => p.code && p.code !== "MODEL_PASS")) return "기준에 못 미친 부품이 있습니다. 부품 모델 칸의 [겹쳐 보기]로 빨강(도면에만)·주황(모델에만) 선을 보고 [코드 고치기]로 고치세요.";
   return "모든 부품이 통과했습니다. 3D를 확인하고 내려받으세요. 조립도가 있는 설비라면 왼쪽 [조립 실행]을 누르세요.";
 }

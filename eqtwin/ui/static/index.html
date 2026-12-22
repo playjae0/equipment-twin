@@ -29,7 +29,7 @@
   <section id="paneList">
     <div class="paneHead">도면</div>
     <div id="drawList"><div class="small pad">설비 폴더를 열면 도면 목록이 나옵니다.</div></div>
-    <div class="paneHead">설비 조립 <button id="btnAssembly" title="이 설비 폴더의 조립도와 부품도로 부품을 배치합니다">조립 실행</button></div>
+    <div class="paneHead">설비 조립 <button id="btnAssembly" disabled title="이 설비 폴더의 조립도와 부품도로 부품을 배치합니다(설비 폴더를 연 뒤)">조립 실행</button></div>
     <div id="assyInfo"></div>
     <div class="pad"><a id="twinLink" class="hidden" href="/twin">트윈 화면 열기</a></div>
     <div class="paneHead">내려받기 <span class="small">(고른 도면)</span></div>
@@ -61,10 +61,10 @@
       <button id="btnResetView">처음 시점</button></div>
     <canvas id="viewer"></canvas>
     <div class="scroll">
-      <div class="paneHead">단계 <span id="runHead" class="small"></span></div>
-      <div id="stageList"></div>
       <div class="paneHead">부품 모델</div>
       <div id="partList"></div>
+      <div class="paneHead">단계 <span id="runHead" class="small"></span></div>
+      <div id="stageList"></div>
     </div>
   </section>
 </main>
