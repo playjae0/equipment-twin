@@ -205,3 +205,56 @@ def from_assembly(assembly_dir: Optional[Path], models: Optional[Path], name: st
         raise UiError("조립 결과(assembly.json)가 없음")
     rep = json.loads((Path(assembly_dir) / "assembly.json").read_text(encoding="utf-8"))
     return SC.normalize(SI.from_assembly(rep, Path(assembly_dir), models, name))
+
+
+# ---- E8 LLM 초안(실험) --------------------------------------------------------------------------------------
+def upload_draft_input(work_root: Path, file_name: str, data: bytes) -> dict:
+    """초안 입력 파일: PPT(.pptx)는 도형을 읽어 확인한 뒤 _uploads/<해시>.pptx, 그림은 밑그림과 같은 곳."""
+    if file_name.lower().endswith(".pptx"):
+        from ..scene import pptread
+        try:
+            sh = pptread.read_pptx(data)
+        except pptread.PptError as e:
+            raise UiError(str(e))
+        d = root_of(work_root) / "_uploads"
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / (hashlib.sha256(data).hexdigest()[:16] + ".pptx")
+        if not f.exists():
+            f.write_bytes(data)
+        return {"path": "_uploads/" + f.name, "kind": "ppt", "shapes": len(sh["shapes"]), "warnings": sh["warnings"]}
+    r = upload_underlay(work_root, file_name, data)
+    return dict(r, kind="image")
+
+
+def draft(work_root: Path, client, kind: str, path: str = "", dims: bool = False, text: str = "", name: str = "") -> dict:
+    """그림·PPT·설명 글 → 장면 초안(실험). LLM이 없거나 실패해도 자리 상자 장면과 경고를 준다(빈 장면 없음)."""
+    import time
+    from ..llm.calls import CallLog, Caller
+    from ..scene import draft as D, pptread
+    image, shapes = None, None
+    if kind == "text":
+        unit = "text"
+        if not text.strip():
+            raise UiError("설명 글을 넣으세요")
+    else:
+        p = underlay_path(work_root, "", path)
+        if not p.exists():
+            raise UiError(f"입력 파일이 없음: {path}")
+        if kind == "ppt" or p.suffix.lower() == ".pptx":
+            unit = "ppt"
+            try:
+                shapes = pptread.read_pptx(p.read_bytes())
+            except pptread.PptError as e:
+                raise UiError(str(e))
+            image = pptread.render_png(shapes)
+        else:
+            unit = "dims" if dims else "nodims"
+            image = p.read_bytes()
+    caller = None
+    if client is not None:
+        d = root_of(work_root) / "_drafts" / time.strftime("%Y%m%d_%H%M%S")
+        d.mkdir(parents=True, exist_ok=True)
+        caller = Caller(client, CallLog(d, getattr(client, "name", "llm")))
+    r = D.run_draft(caller, unit, image=image, text=text, shapes=shapes, name=name, file=path.split("/")[-1])
+    return {"scene": r["scene"], "warnings": r["warnings"], "warning_text": r["warning_text"], "calls": r["calls"],
+            "check": r["check"], "unit": unit}

@@ -77,6 +77,28 @@ if (mode === "scale") {
     rows.push({ face: u.face, length: L, got, err: Math.abs(got - L) / L });
   }
   console.log(JSON.stringify({ rows }));
+} else if (mode === "draft") {
+  // R41: 초안 장면 붙이기(빈 장면 → 첫 설비 자리, 부품 있는 장면 → 새 설비)와 기준값 하나로 크기 맞추기
+  const draft = JSON.parse(process.argv[3]);
+  const empty = C.newScene("빈 장면");
+  const m1 = C.mergeDraft(empty, draft, 10);
+  const full = randomScene(3);
+  const before = C.parts(full).length;
+  const m2 = C.mergeDraft(full, draft, 10);
+  const ids = full.nodes.map((n) => n.id);
+  const rs = [];
+  for (const [s, m] of [[empty, m1], [full, m2]]) {
+    for (const [ax, L] of [["x", 1200], ["z", 750]]) {
+      const r = C.refScale(s, m.eq, ax, L);
+      const b = C.worldBox(s, m.eq), i = "xyz".indexOf(ax);
+      rs.push({ ok: r.ok, axis: ax, length: L, got: b[i + 3] - b[i],
+        sources: [...new Set(C.subtree(s, m.eq).map((id) => C.byId(s, id).scale_source))] });
+    }
+  }
+  console.log(JSON.stringify({ empty_eq: m1.eq, empty_roots: C.roots(empty).length, empty_parts: C.parts(empty).length,
+    full_eq: m2.eq, full_roots: C.roots(full).length, full_parts: C.parts(full).length, before, unique: new Set(ids).size === ids.length,
+    tags: C.parts(full).filter((n) => m2.ids.includes(n.id)).map((n) => n.tag), rows: rs,
+    noshape: C.refScale(C.newScene("x"), null, "x", 100) }));
 } else {
   const out = [];
   for (let i = 0; i < 10; i++) {

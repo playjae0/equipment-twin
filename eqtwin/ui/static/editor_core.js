@@ -318,10 +318,50 @@ function underlayScale(u, pa, pb, length) {
   return { ok: true, k };
 }
 
+
+// ---- LLM 초안(E8, 실험) --------------------------------------------------------------------------------------
+// draft: 서버가 준 초안 장면(설비 하나 + 부품). 지금 장면에 부품이 없으면 첫 설비 자리에, 있으면 새 설비로 오른쪽에 붙인다.
+function mergeDraft(s, draft, grid) {
+  const droot = draft.nodes.find((n) => !n.parent);
+  const dparts = draft.nodes.filter((n) => n.parent && n.kind === "part");
+  let eq;
+  if (!parts(s).length && roots(s).length === 1 && children(s, rootId(s)).length === 0) {
+    eq = rootId(s);
+    const r = byId(s, eq);
+    if (droot && droot.name) r.name = droot.name;
+    r.grade = "inferred"; r.scale_source = droot ? droot.scale_source : "ratio_only";
+  } else {
+    eq = addEquipment(s, droot && droot.name, grid);
+    const r = byId(s, eq);
+    r.grade = "inferred"; r.scale_source = droot ? droot.scale_source : "ratio_only";
+  }
+  const used = new Set(s.nodes.map((n) => n.id));
+  let k = 1;
+  const ids = [];
+  for (const n of dparts) {
+    while (used.has("P" + k)) k++;
+    const id = "P" + k; used.add(id); ids.push(id);
+    s.nodes.push(Object.assign(JSON.parse(JSON.stringify(n)), { id, parent: eq, tag: "", label: "" }));
+  }
+  if (droot && Array.isArray(draft.draft_assumed)) byId(s, eq).note = ["llm_draft"].concat(draft.draft_assumed.map((a) => "가정: " + a));
+  return { eq, ids };
+}
+// 기준값 하나: 설비(또는 장면) 전체 외곽의 axis 방향 길이를 length mm로 맞춤(두 점 배율과 같은 계산)
+function refScale(s, scope, axis, length) {
+  const ids = scope ? [scope] : roots(s).map((r) => r.id);
+  let bb = null;
+  for (const id of ids) { const b = worldBox(s, id); if (b) bb = bb ? [0, 1, 2].map((i) => Math.min(bb[i], b[i])).concat([3, 4, 5].map((i) => Math.max(bb[i], b[i]))) : b; }
+  if (!bb) return { ok: false, why: "no_shape" };
+  const i = "xyz".indexOf(axis);
+  if (i < 0) return { ok: false, why: "bad_axis" };
+  const a = [0, 0, 0], b = [0, 0, 0];
+  a[i] = bb[i]; b[i] = bb[i + 3];
+  return twoPointScale(s, a, b, length, scope || null);
+}
 const API = { FORMAT, GRADE_TEXT, SHAPE_TEXT, KIND_TEXT, CORNERS, newScene, byId, children, subtree, rootId, addUnit, addPart,
   remove, duplicate, array, copySubtree, localBox, toWorld, cornersOf, corner, worldBox, moveBy, placeOnTop, dist,
   twoPointScale, sizeFields, parts, tagged, check, snap, rotPoint, roots, equipmentOf, addEquipment, boxRelation, layout,
-  FACES, addUnderlay, underlayPoint, underlayScale };
+  FACES, addUnderlay, underlayPoint, underlayScale, mergeDraft, refScale };
 if (typeof module !== "undefined") module.exports = API;
 if (typeof window !== "undefined") window.EditorCore = API;
 })();
