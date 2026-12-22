@@ -129,6 +129,7 @@ function renderState() {
 // ---- 도면 그림·영역 -----------------------------------------------------------------
 async function selectDrawing(stem) {
   S.stem = stem; S.sel = -1; S.dirty = false; S.lastRerun = null;
+  const br = $("btnRun"); if (br) { br.disabled = false; if (br.removeAttribute) br.removeAttribute("disabled"); }
   renderState();
   $("sheetName").textContent = "도면: " + stem;
   $("partDetail").innerHTML = "";
@@ -350,7 +351,7 @@ async function refreshParts() {
     if (p.reasons && p.reasons.length) row.appendChild(el("div", { class: "small" }, "참고: " + p.reasons.map((r) => REASON_TEXT[r] || "기타").join(" · ")));
     const btns = el("div", { class: "btns" });
     if (p.code && p.code !== "MODEL_FAIL") btns.appendChild(el("button", { title: "도면 선과 모델 투영을 겹쳐 봅니다", onclick: () => showOverlay(p) }, "겹쳐 보기"));
-    btns.appendChild(el("button", { title: "모델 코드를 고쳐 LLM 없이 다시 돌립니다", onclick: () => showCode(p) }, p.code ? "코드 고치기" : "코드 넣기"));
+    btns.appendChild(el("button", { title: "모델 코드를 고쳐 LLM 없이 다시 돌립니다", onclick: () => showCode(p) }, "코드 고치기"));
     row.appendChild(btns);
     box.appendChild(row);
   }
@@ -373,6 +374,9 @@ function showOverlay(p) {
   bar.appendChild(el("button", { class: "primary", onclick: () => showCode(p) }, "코드 고치기"));
   bar.appendChild(el("button", { onclick: () => showDetail(false) }, "도면으로 돌아가기"));
   box.appendChild(bar);
+  const shown = (p.views && p.views.length) || 1;
+  if (p.n_views && p.n_views > shown) box.appendChild(el("div", { class: "small" },
+    `도면에서 찾은 뷰 ${p.n_views}개 중 ${shown}개를 보여 줍니다. 단면도·상세도처럼 투영으로 비교할 수 없는 뷰는 빠집니다.`));
   const grid = el("div", { class: "ovGrid" });
   box.appendChild(grid);
   for (const view of (p.views && p.views.length ? p.views : ["front"])) {
@@ -418,6 +422,8 @@ async function rerunCode(part, code) {
     const msg = `${label}: ${CODE_TEXT[r.code] || r.code} · 선 일치 ${pct(v.score)} · 치수 맞음 ${v.dims_ok ?? 0}/${v.dims_checked ?? 0} (시도 ${r.attempt}번째)`;
     if (m) { m.textContent = "다시 돌린 결과 → " + msg + (r.code === "MODEL_PASS" ? "" : ". [겹쳐 보기]에서 빨강·주황 선을 보고 더 고치세요");
       m.className = "msg " + (r.code === "MODEL_PASS" ? "ok" : "warn"); }
+    const lg = Array.from($("partDetail").children || []).find((c) => c.className === "legend");
+    if (lg) lg.textContent = "CadQuery 코드입니다. 겹쳐 보기에서 다른 곳을 고친 뒤 [고친 코드로 다시 돌리기]를 누르세요. LLM은 부르지 않습니다.";
     const bar = Array.from($("partDetail").children || []).find((c) => c.id === "codeBar");
     const np = (S.parts || []).find((x) => x.part === part);
     if (bar && np && !Array.from(bar.children || []).some((c) => c.id === "btnToOverlay"))
@@ -474,8 +480,8 @@ function renderAssembly() {
       const r = el("div", { class: "st " + (good(it) ? "ok" : it.placed ? "warn" : "fail") },
         `${it.no}. ${it.name || "(품명 없음)"} · ${src}${it.model_state ? " · " + (STATE_BADGE[it.model_state] || "") : ""}`);
       if ((it.sources || []).some((s) => GOOD_SRC.has(s)) && it.model_state !== "pass")
-        r.appendChild(el("div", { class: "small" }, it.model_state ? "그 부품도를 골라 [겹쳐 보기]·[코드 고치기]로 고친 뒤 다시 [조립 실행]하세요"
-          : "기준 판정이 없습니다. 그 부품도를 골라 [실행]하면 기준 통과 여부가 나옵니다"));
+        r.appendChild(el("div", { class: "small" }, (it.drawing ? `왼쪽 도면 목록에서 ${it.drawing}을 골라 ` : "그 부품도를 골라 ") +
+          (it.model_state ? "[실행] 뒤 [겹쳐 보기]·[코드 고치기]로 고치고 다시 [조립 실행]하세요" : "[실행]하면 기준 통과 여부가 나옵니다")));
       for (const c of it.warnings || []) r.appendChild(el("div", { class: "small" }, ASSY_WARN_TEXT[c] || "확인할 점이 있습니다. assembly.json을 보세요"));
       box.appendChild(r);
     }
@@ -498,7 +504,7 @@ function nextText() {
     : "도면 파일을 끌어다 놓거나 [도면 파일 올리기]를 누르세요. 이미 있는 폴더는 목록에서 고른 뒤 [폴더 열기]를 누르세요.";
   const a = S.assembly || {};
   if (a.status === "running") return "조립 중입니다. 끝나면 [트윈 화면 열기]가 나타납니다.";
-  if (a.status === "ok" && a.twin_url) return "조립이 끝났습니다. 왼쪽 [트윈 화면 열기]를 누르면 부품마다 상태 색을 볼 수 있습니다.";
+  if (a.status === "ok" && a.twin_url) return "조립이 끝났습니다. 왼쪽 [트윈 화면 열기]로 장면을 엽니다. 상태 색은 태그 표 틀(tags.csv)의 태그 칸을 채운 뒤 붙고, ! 표시 행은 왼쪽 조립 칸의 할 일을 보세요.";
   const j = S.job || {};
   if (!S.stem) return "왼쪽 도면 목록에서 도면을 고르세요.";
   if (j.status === "running") return "실행 중입니다. 오른쪽 단계 칸에 단계가 끝날 때마다 표시됩니다.";
@@ -506,7 +512,7 @@ function nextText() {
   if (j.status === "fail") return "실행이 실패했습니다. 아래 상태 줄의 이유를 보고 도면 파일을 확인하세요.";
   if (j.assembly_sheet) return "이 도면은 조립도입니다. 왼쪽 [조립 실행]을 누르면 부품도를 찾아 배치합니다.";
   const ps = S.parts || [];
-  if (ps.length && ps.every((p) => !p.code)) return "LLM이 없어 모델을 만들지 않았습니다. 부품 모델 칸의 [코드 넣기]로 코드를 직접 넣어 돌릴 수 있습니다.";
+  if (ps.length && ps.every((p) => !p.code)) return "LLM이 없어 모델을 만들지 않았습니다. 부품 모델 칸의 [코드 고치기]로 코드를 직접 넣어 돌릴 수 있습니다.";
   if (S.lastRerun && ps.some((p) => p.code && p.code !== "MODEL_PASS"))
     return `다시 돌렸습니다(${S.lastRerun.label}: ${CODE_TEXT[S.lastRerun.code] || "결과"}). 아직 기준 미달이면 [겹쳐 보기]에서 빨강·주황 선을 보고 코드를 더 고치세요. 이대로 쓰려면 왼쪽 내려받기에서 받으면 됩니다(조립도가 있는 설비 폴더면 [조립 실행]으로 이어 갑니다).`;
   if (ps.some((p) => p.code && p.code !== "MODEL_PASS")) return "기준에 못 미친 부품이 있습니다. 부품 모델 칸의 [겹쳐 보기]로 빨강(도면에만)·주황(모델에만) 선을 보고 [코드 고치기]로 고치세요.";

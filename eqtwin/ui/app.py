@@ -27,6 +27,8 @@ DOWNLOADABLE = {"model.step", "model.glb", "s0.json", "run.json", "regions.json"
                 "drawing.json", "summary.json", "dwg.json"}
 ASSEMBLY_FILES = {"assembly.glb": "조립 3D 장면 glb(트윈용)", "U1.step": "조립 3D 모델 STEP", "tags.csv": "태그 표 틀(CSV)",
                   "assembly.json": "조립 기록(JSON)"}
+TODO_BY_CODE = {"MODEL_BEST": " → 부품 모델 칸 [겹쳐 보기]로 차이를 보고 [코드 고치기]로 고치세요",
+                "MODEL_FAIL": " → 부품 모델 칸 [코드 고치기]로 코드를 넣어 다시 돌리세요"}
 FILE_LABELS = {"model.step": "3D 모델 STEP(CAD에서 열기)", "model.glb": "3D 모델 glb(화면·뷰어용)",
                "run.json": "실행 기록(JSON)", "s0.json": "도면 개체 수 요약(JSON)", "regions.json": "뷰·부품 영역(JSON)"}
 METHOD_TEXT = {"third": "3각법", "first": "1각법"}
@@ -46,6 +48,16 @@ def pct(v) -> str:
         return f"{float(v) * 100:.0f}%"
     except (TypeError, ValueError):
         return "-"
+
+
+def ensure_glb(d: Path) -> None:
+    """model.step이 있고 model.glb가 없거나 더 오래되었으면 glb를 만든다(화면·내려받기용)."""
+    st, gl = d / "model.step", d / "model.glb"
+    if not st.exists() or (gl.exists() and gl.stat().st_mtime >= st.stat().st_mtime):
+        return
+    from ..cad import export as E
+    shp = E.load(st)
+    E.write_glb([(f"P{i + 1}", s) for i, s in enumerate(shp.Solids() or [shp])], gl)
 
 
 def is_assembly(res: Optional[dict]) -> bool:
@@ -110,6 +122,7 @@ class Session:
         self.reads: Dict[str, dict] = {}
         self.client_factory = None     # 시험에서 LLM 자리를 꽂는다. 없으면 설정의 llm.client
         self.twin = None               # 트윈 장면(R30)
+        self.twin_quality: Dict[str, str] = {}
         self.twin_t0 = time.time()
 
     def twin_open(self, path: str, tags: Optional[str] = None, signals: Optional[str] = None) -> dict:
@@ -122,12 +135,37 @@ class Session:
         except (OSError, ValueError, KeyError) as e:
             raise UiError(f"장면을 열지 못함: {type(e).__name__}: {e}")
         self.twin_t0 = time.time()
+        self.twin_quality = self._twin_quality(p if p.is_dir() else p.parent)
         return self.twin_summary()
+
+    def _twin_quality(self, folder: Path) -> Dict[str, str]:
+        """작업대 조립 기록(ui_assembly.json)이 있으면 부품 노드마다 모델 기준 판정(pass·best·fail)."""
+        f = folder / "ui_assembly.json"
+        if not f.exists() or self.twin is None:
+            return {}
+        try:
+            items = json.loads(f.read_text(encoding="utf-8")).get("items", [])
+        except (OSError, ValueError):
+            return {}
+        by = {}
+        for it in items:
+            if it.get("model_state"):
+                for k in (it.get("dwg_no"), it.get("name")):
+                    if k:
+                        by[str(k)] = it["model_state"]
+        out = {}
+        for n in self.twin.scene["nodes"]:
+            ex = n.get("extras") or {}
+            ms = by.get(str(ex.get("dwg_no") or "")) or by.get(str(n.get("name") or ""))
+            if ms and n["id"] in self.twin.part_ids:
+                out[n["id"]] = ms
+        return out
 
     def twin_summary(self) -> dict:
         tw = self._tw()
         return {"nodes": [{k: n[k] for k in ("id", "name", "parent", "has_mesh")} for n in tw.scene["nodes"]],
-                "parts": len(tw.part_ids), "tagged": len(tw.table), "mode": tw.mode, "warnings": tw.warnings}
+                "parts": len(tw.part_ids), "tagged": len(tw.table), "mode": tw.mode, "warnings": tw.warnings,
+                "model_states": getattr(self, "twin_quality", {})}
 
     def _tw(self):
         if self.twin is None:
@@ -306,7 +344,7 @@ class Session:
                     key = f"{p['sheet']}.{p['part']}"
                     self._stage(j, f"{part_label(key, res)} 모델 만들기(LLM)", lambda key=key: {
                         "note": f"LLM이 설정되지 않아 건너뛰었습니다. 부품 모델 칸 {part_label(key, res)}의 "
-                                "[코드 넣기]로 코드를 직접 넣거나, config/inhouse.yaml에 LLM을 적으세요", "status": "warn"})
+                                "[코드 고치기]로 코드를 직접 넣거나, config/inhouse.yaml에 LLM을 적으세요", "status": "warn"})
             j["status"] = "ok"
         except Exception as e:     # 단계 기록에 이미 남김
             j["status"] = "fail"
@@ -324,7 +362,7 @@ class Session:
         r = run_part(p, Caller(client, CallLog(pd, getattr(client, "name", "llm"))), pd, log=note, sheet=sh)
         v = (next((a for a in r["attempts"] if a["n"] == r["best"]), {}) or {}).get("verify") or {}
         return {"note": f"{CODE_TEXT.get(r['code'], r['code'])} · 선 일치 {pct(v.get('score'))} · 치수 맞음 "
-                        f"{v.get('dims_ok', 0)}/{v.get('dims_checked', 0)} · LLM 호출 {sum(r['calls'].values())}번",
+                        f"{v.get('dims_ok', 0)}/{v.get('dims_checked', 0)} · LLM 호출 {sum(r['calls'].values())}번" + TODO_BY_CODE.get(r["code"], ""),
                 "status": "ok" if r["code"] == "MODEL_PASS" else "warn" if r["code"] == "MODEL_BEST" else "fail"}
 
     def _compose(self, d: Path) -> None:
@@ -342,6 +380,7 @@ class Session:
             gl.unlink()
         if shapes:
             E.write_step(cq.Compound.makeCompound(shapes), d / "model.step")
+            ensure_glb(d)
 
     def part_read(self, stem: str, key: str) -> dict:
         if stem not in self.reads:
@@ -363,6 +402,9 @@ class Session:
         for k in keys:
             rp = d / "parts" / k / "result.json"
             row = {"part": k, "label": part_label(k, self.reads.get(stem)), "code": None}
+            rd = next((x for x in (self.reads.get(stem) or {}).get("parts", []) if f"{x['sheet']}.{x['part']}" == k), None)
+            if rd is not None:
+                row["n_views"] = len(rd.get("views") or {})
             if rp.exists():
                 r = json.loads(rp.read_text(encoding="utf-8"))
                 a = next((x for x in r.get("attempts", []) if x["n"] == r.get("best")), {}) or {}
@@ -406,7 +448,7 @@ class Session:
                 "name": f"{part_label(key, self.reads.get(stem))} 고친 코드로 다시 돌리기", "sec": round(last["run"].get("seconds") or 0, 2),
                 "status": "ok" if r["code"] == "MODEL_PASS" else "warn" if r["code"] == "MODEL_BEST" else "fail",
                 "note": (f"{CODE_TEXT.get(r['code'])} · 선 일치 {pct(v.get('score'))} · 치수 맞음 {v.get('dims_ok', 0)}/{v.get('dims_checked', 0)}"
-                         if r["code"] != "MODEL_FAIL" else "코드 실행 실패")})
+                         if r["code"] != "MODEL_FAIL" else "코드 실행 실패") + TODO_BY_CODE.get(r["code"], "")})
             if j.get("sec") is not None:
                 j["sec"] = round(j["sec"] + (last["run"].get("seconds") or 0), 2)
             self.jobs[stem] = j
@@ -419,14 +461,17 @@ class Session:
                 "error_line": err.get("line") if not last["run"]["ok"] else None}
 
     def files(self, stem: str) -> List[dict]:
-        """내려받을 수 있는(이미 있는) 파일만. glb는 STEP이 있으면 그때 만든다."""
+        """내려받을 수 있는(이미 있는) 파일만. glb는 STEP이 있으면 여기서 만들어 둔다."""
         d = self.stem_dir(stem)
+        ensure_glb(d)
+        state = self._model_state(d)
         out = []
         for name, label in FILE_LABELS.items():
             p = d / name
-            ok = p.exists() or (name == "model.glb" and (d / "model.step").exists())
-            if ok:
-                out.append({"name": name, "label": label, "kb": round(p.stat().st_size / 1024, 1) if p.exists() else None})
+            if p.exists():
+                if name in ("model.step", "model.glb") and state == "best":
+                    label += " · 기준 미달 모델"
+                out.append({"name": name, "label": label, "kb": round(p.stat().st_size / 1024, 1)})
         return out
 
     # ---- 조립(설비 폴더 하나) ---------------------------------------------------------------------
@@ -487,7 +532,7 @@ class Session:
                         ms = {"MODEL_PASS": "pass", "MODEL_BEST": "best", "MODEL_FAIL": "fail"}.get(c)
                     elif stem and "models" in srcs:
                         ms = self._model_state(self.work() / safe_name(stem, "sheet"))
-                    items.append({"model_state": ms, "no": it.get("no"), "name": it.get("name"), "dwg_no": it.get("dwg_no"),
+                    items.append({"model_state": ms, "drawing": stem, "no": it.get("no"), "name": it.get("name"), "dwg_no": it.get("dwg_no"),
                                   "qty": it.get("qty"), "placed": len(it.get("instances", [])), "sources": srcs,
                                   "reasons": it.get("reasons", []), "warnings": [w.get("code") for w in it.get("warnings", [])]})
             j.update(status="ok" if glb.exists() else "fail", numbers=n, items=items,
@@ -532,7 +577,7 @@ class Session:
             wtxt = " · 확인할 점: " + ", ".join(f"{k}{'' if v == 1 else f' {v}곳'}" for k, v in cnt.items()) + \
                 (" → 부품 배치는 왼쪽 [조립 실행]에서 확인하세요" if is_assembly(res)
                  else " → [겹쳐 보기]로 모델이 도면과 맞는지 확인하세요" if has_model
-                 else " → [코드 넣기]로 모델을 만든 뒤 [겹쳐 보기]로 도면과 맞는지 확인하세요")
+                 else " → [코드 고치기]로 모델을 만든 뒤 [겹쳐 보기]로 도면과 맞는지 확인하세요")
         return {"note": f"도곽 {len(res['s1']['sheets'])} · 부품 {len(res['parts'])} · 뷰 {n_v} · 투영 {meth}{wtxt}",
                 "status": "warn" if ws else "ok"}
 
@@ -554,6 +599,7 @@ class Session:
         gl = d / "model.glb"
         if gl.exists():
             gl.unlink()
+        ensure_glb(d)
         return {"note": f"부품 {len(shapes)}개 → model.step"}
 
     def job(self, stem: str) -> dict:
@@ -716,7 +762,7 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
 
     @app.get("/api/twin/info")
     def twin_info(id: str):
-        return S._tw().info(id)
+        return S._tw().info(id) | {"model_state": getattr(S, "twin_quality", {}).get(id)}
 
     @app.get("/api/file")
     def file(stem: str, name: str):
@@ -724,10 +770,8 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
             raise HTTPException(404, "받을 수 없는 파일")
         d = S.stem_dir(stem)
         p = d / name
-        if name == "model.glb" and not p.exists() and (d / "model.step").exists():
-            from ..cad import export as E
-            shp = E.load(d / "model.step")
-            E.write_glb([(f"P{i + 1}", s) for i, s in enumerate(shp.Solids() or [shp])], p)
+        if name == "model.glb":
+            ensure_glb(d)
         if not p.exists():
             raise HTTPException(404, f"아직 없음: {name}")
         return FileResponse(p, filename=f"{safe_name(stem)}_{name}")

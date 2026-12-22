@@ -195,7 +195,7 @@ def test_ui_stage_shown_while_llm_runs_then_overlay_and_code(testset, tmp_path):
     parts = c.get("/api/parts", params={"stem": stem}).json()
     assert parts[0]["code"] == "MODEL_PASS" and set(parts[0]["views"]) >= {"front", "top"}
     svg = c.get("/api/overlay.svg", params={"stem": stem, "part": parts[0]["part"], "view": "front"})
-    assert svg.status_code == 200 and svg.text.startswith("<svg") and "도면에만 있는 선(빨강) 0" in svg.text
+    assert svg.status_code == 200 and svg.text.startswith("<svg") and "빨강(도면에만) 0" in svg.text
     code = c.get("/api/code", params={"stem": stem, "part": parts[0]["part"]}).json()["code"]
     assert "def build" in code
     bad = c.post("/api/code", json={"stem": stem, "part": parts[0]["part"], "code": code.replace("return", "x = 1\n    return 1/0 or")})

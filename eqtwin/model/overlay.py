@@ -54,8 +54,8 @@ def overlay_svg(part: dict, shape, view: str, px: int = 640) -> str:
     sw = 1.0 / k
     body = "".join(f'<path d="{_path(s)}" stroke="{col}" stroke-width="{lw * sw:.4f}" fill="none"{dash}/>'
                    for col, s, dash, lw in layers)
-    legend = (f'<text x="4" y="14" font-size="12" fill="#333">{VIEW_KO.get(view, view)}: 도면에만 있는 선(빨강) {nm} · '
-              f'모델에만 있는 선(주황) {ne}</text>')
-    H = int(math.ceil((h + 2 * pad) * k)) + 20
+    legend = (f'<text x="6" y="28" font-size="24" fill="#333">{VIEW_KO.get(view, view)} · 빨강(도면에만) {nm} · '
+              f'주황(모델에만) {ne}</text>')
+    H = int(math.ceil((h + 2 * pad) * k)) + 40
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{H}" viewBox="0 0 {px} {H}">{legend}'
             f'<g transform="translate(0,{H}) scale({k:.5f},{-k:.5f}) translate({pad:.3f},{pad:.3f})">{body}</g></svg>')

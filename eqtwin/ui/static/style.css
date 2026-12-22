@@ -24,7 +24,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: "Malgun Gothic", "Noto Sans KR", sans-serif; font-size: 13px; color: var(--fg); background: var(--bg);
-  display: flex; flex-direction: column; height: 100vh; }
+  display: flex; flex-direction: column; height: 100vh; word-break: keep-all; overflow-wrap: anywhere; }
 a { color: var(--link); }
 header#top { display: flex; gap: 10px; align-items: center; padding: 6px 10px; background: var(--bar); color: var(--bar-fg); flex-wrap: wrap; }
 header#top .brand { font-weight: bold; font-size: 14px; }
@@ -38,7 +38,7 @@ header#top .lbl { color: var(--bar-muted); font-size: 12px; white-space: nowrap;
 .next { padding: 6px 10px; background: var(--next); color: var(--next-fg); border-bottom: 1px solid var(--next-line); font-weight: bold; }
 #summary, #twinSummary { padding: 3px 10px; background: var(--pane); color: var(--muted); border-bottom: 1px solid var(--line);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-main { flex: 1; display: grid; grid-template-columns: minmax(230px, 22%) minmax(0, 1fr) minmax(320px, 30%); min-height: 0; overflow: hidden; }
+main { flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(230px, 22%) minmax(0, 1fr) minmax(320px, 30%); min-height: 0; overflow: hidden; }
 body.twin main { grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); }
 section { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; min-width: 0; overflow: hidden; }
 #paneList { overflow: auto; }
