@@ -82,7 +82,16 @@ function renderProps() {
   $("pSize").disabled = n.kind !== "part" || n.shape.type === "ref";
   $("sizeHelp").textContent = n.kind !== "part" ? "유닛·설비는 크기가 없고, 위치·회전은 안의 부품 전체를 옮깁니다."
     : n.shape.type === "ref" ? "STEP 부품은 크기를 바꾸지 않습니다(정밀 부품). 위치·회전만 바꿉니다."
-      : `크기 칸 순서: ${f.map(([, t]) => t).join(", ")}.${n.shape.type === "extrude" ? " 윤곽 모양은 [윤곽 압출] 기본 꼴이고, 두께만 바꿉니다." : ""}`;
+      : `크기 칸 순서: ${f.map(([, t]) => t).join(", ")}.${n.shape.type === "extrude" ? " 윤곽 모양은 도면이나 [윤곽 압출] 기본 꼴이고, 두께만 바꿉니다." : ""}` + pathHint(n);
+}
+// 도면에서 온 부품: CAD 경로로 갈 수 있는지(계획서 11 5절, 장면 쪽에서 볼 수 있는 조건만)
+const GONE = { width_assumed: "폭", depth_assumed: "깊이", height_assumed: "높이", size_unknown: "크기" };
+function pathHint(n) {
+  if (!n.src) return "";
+  const gone = (n.note || []).filter((x) => GONE[x]).map((x) => GONE[x]);
+  if (gone.length) return ` 도면에서 온 부품이고 ${gone.join("·")}을(를) 추정했습니다. 실제 값을 [크기]에 넣으면 CAD 경로(도면 → 코드)의 초기 조건으로 쓰입니다.`;
+  if ((n.note || []).includes("cad_failed")) return " 도면 → CAD 코드가 실패해 이 형상을 그대로 씁니다(등급 추론).";
+  return " 도면에서 온 부품이고 치수가 충분해 CAD 경로로 보낼 수 있습니다.";
 }
 function counts() {
   const s = E.scene;
@@ -176,6 +185,7 @@ function applyProps() {
       n.shape.h = size[0];
     } else f.forEach(([k], i) => { n.shape[k] = size[i]; });
     n.scale_source = "user_input";
+    if (n.note) n.note = n.note.filter((x) => !GONE[x]);   // 사람이 넣은 크기: 추정 표시를 뗀다
   }
   n.name = $("pName").value.trim() || n.id;
   n.tag = $("pTag").value.trim();
@@ -247,6 +257,28 @@ function moved(id, pos, rot) {   // 3D에서 끌어 옮긴 뒤
   if (rot) n.rot = rot.map((v) => Math.round(v / 15) * 15);
   E.sel = id;
   changed(`옮겼습니다: ${n.name} 위치 ${n.pos.map(fmt).join(", ")} mm.`);
+}
+
+// ---- 정밀 부품 끼워 넣기(E7) ----------------------------------------------------------------------------------
+async function refreshRefs() {
+  try {
+    const r = await api("GET", "/api/scene/models");
+    fillSelect($("refSel"), r.files.length ? r.files.map((f) => [f.path, f.label]) : [["", "(작업 폴더에 STEP 없음: 경로를 넣으세요)"]]);
+  } catch (e) { /* 목록은 보조 */ }
+}
+async function insertRef() {
+  const n = E.sel ? C.byId(E.scene, E.sel) : null;
+  if (!n || n.kind !== "part") { status("STEP으로 바꿀 부품을 왼쪽 장면 구성에서 고르세요.", true); return null; }
+  const path = $("refPath").value.trim() || $("refSel").value;
+  if (!path) { status("STEP 파일을 목록에서 고르거나 경로를 넣으세요.", true); return null; }
+  try {
+    const r = await api("POST", "/api/scene/insert-ref", { scene: E.scene, node: n.id, path });
+    const keep = E.sel;
+    E.scene.nodes = E.scene.nodes.map((x) => (x.id === n.id ? r.node : x));
+    E.sel = keep;
+    changed(`${r.node.name || r.node.id}을(를) STEP으로 바꿨습니다(${fmt(r.node.shape.w)}×${fmt(r.node.shape.d)}×${fmt(r.node.shape.h)} mm, 등급 정밀). 이름·위치·태그는 그대로입니다.`);
+    return r.node;
+  } catch (e) { status("STEP으로 바꾸지 못함: " + e.message + ". 작업 폴더나 도면 폴더 안의 .step·.stp 파일인지 확인하세요.", true); return null; }
 }
 
 // ---- 밑그림(E3) ---------------------------------------------------------------------------------------------
@@ -417,6 +449,7 @@ function bind() {
   $("btnPickB").onclick = () => startPick("B");
   for (const id of ["aNode", "aCorner", "bNode", "bCorner", "scLen"]) { $(id).onchange = renderScaleNote; $(id).oninput = renderScaleNote; }
   $("btnAddEq").onclick = addEquipment;
+  $("btnRef").onclick = insertRef;
   $("btnUlAdd").onclick = () => $("ulFile").click();
   $("ulFile").onchange = async () => { const f = $("ulFile").files && $("ulFile").files[0]; if (f) await uploadUnderlay(f.name, f); $("ulFile").value = ""; };
   $("ulSel").onchange = renderUnderlays;
@@ -432,6 +465,7 @@ async function init() {
   bind();
   try { const st = await api("GET", "/api/state"); E.ver = st.version || ""; $("ver").textContent = E.ver ? "v" + E.ver : ""; } catch (e) { /* 판 번호는 보조 */ }
   await refreshList();
+  await refreshRefs();
   render();
   if (E.view) E.view.fit();
   if (!E.view) { const n = $("viewNote"); n.textContent = "3D를 그리는 중입니다. 3D 없이도 왼쪽·오른쪽 칸만으로 모든 조작이 됩니다."; n.classList.remove("hidden"); }
@@ -442,7 +476,7 @@ function attachView(v) {   // editor_view.js가 three.js를 읽은 뒤 부른다
   if (E.scene) { render(); v.fit(); }
 }
 function underlayUrl(u) { return ulUrl(u); }
-const ED = { E, underlayUrl, init, render, select, addUnit, addEquipment, uploadUnderlay, applyUnderlay, removeUnderlay, addPart, applyProps, duplicate, makeArray, remove, onTop, applyScale, startPick, picked,
+const ED = { E, underlayUrl, insertRef, refreshRefs, init, render, select, addUnit, addEquipment, uploadUnderlay, applyUnderlay, removeUnderlay, addPart, applyProps, duplicate, makeArray, remove, onTop, applyScale, startPick, picked,
   moved, save, load, fromAssembly, newScene, attachView, refreshList };
 if (typeof module !== "undefined") module.exports = ED;
 if (typeof window !== "undefined") {

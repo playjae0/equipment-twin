@@ -31,7 +31,7 @@ const DYN = ["drawList", "regionList", "stageList", "partList", "partDetail", "d
   "status", "regionMsg", "nodeInfo", "stateList", "twinWarnings", "twinSummary", "folderSel", "regionKind",
   "nextStep", "assyInfo", "twinLink", "btnTwinPause", "sheetWrap", "tabSheet", "tabDetail",
   "tree", "selHead", "sizeHelp", "scaleNote", "saveInfo", "viewNote", "lnkTwin", "sceneSel", "onTopSel", "aNode", "aCorner",
-  "bNode", "bCorner", "scScope", "pGrade", "layoutInfo", "ulSel", "ulFace", "ulNote", "ulPreview"];
+  "bNode", "bCorner", "scScope", "pGrade", "layoutInfo", "ulSel", "ulFace", "ulNote", "ulPreview", "refSel"];
 function snapHtml(doc, htmlPath, base, extra) {
   let html = fs.readFileSync(htmlPath, "utf8");
   // CSS는 파일 내용을 그대로 넣는다(렌더할 때 서버가 꺼져 있다)

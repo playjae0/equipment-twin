@@ -102,6 +102,12 @@ class SceneSaveReq(BaseModel):
     scene: Dict[str, Any]
 
 
+class RefReq(BaseModel):
+    scene: Dict[str, Any]
+    node: str
+    path: str
+
+
 class TwinReq(BaseModel):
     path: str
     tags: Optional[str] = None
@@ -783,6 +789,14 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
     @app.get("/api/scene/underlay")
     def scene_underlay(path: str, name: str = ""):
         return FileResponse(SCN.underlay_path(S.root, name, path))
+
+    @app.get("/api/scene/models")
+    def scene_models():
+        return {"files": SCN.step_files(S.root)}
+
+    @app.post("/api/scene/insert-ref")
+    def scene_insert_ref(req: RefReq):
+        return SCN.insert_ref(S.root, [default_drawings_root(cfg)], req.scene, req.node, req.path)
 
     @app.get("/api/scene/file")
     def scene_file(name: str, file: str):

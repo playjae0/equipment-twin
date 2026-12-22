@@ -164,6 +164,41 @@ def file_path(work_root: Path, name: str, file: str) -> Path:
     return p
 
 
+def step_files(work_root: Path, limit: int = 300) -> list:
+    """작업 폴더 안의 STEP(작업대 부품 모델·조립 결과·편집기 저장본). 정밀 부품 끼워 넣기(E7) 목록."""
+    out = []
+    for p in sorted(Path(work_root).glob("**/*.st*p")):
+        if p.suffix.lower() not in (".step", ".stp") or "_scenes" in p.parts and p.name == "scene.step":
+            continue
+        rel = p.relative_to(work_root)
+        out.append({"path": str(p), "label": " / ".join(rel.parts[-4:])})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def insert_ref(work_root: Path, extra_roots: list, scene: dict, node: str, path: str) -> dict:
+    """노드 형상을 STEP 참조로(E7). 파일은 작업 폴더나 도면 폴더 안의 .step·.stp만."""
+    from ..scene import cad_link as CL
+    p = Path(path).expanduser().resolve()
+    roots = [Path(work_root).resolve()] + [Path(r).resolve() for r in extra_roots if r]
+    if p.suffix.lower() not in (".step", ".stp") or not p.exists():
+        raise UiError("STEP 파일(.step·.stp)이 아니거나 없음")
+    if not any(p == r or r in p.parents for r in roots):
+        raise UiError("작업 폴더·도면 폴더 밖의 파일은 쓸 수 없음")
+    r = SC.check(scene)
+    if r["errors"]:
+        raise UiError("장면 검사 실패: " + ", ".join(f"{a}({b})" for a, b in r["errors"][:6]))
+    s = SC.normalize(scene)
+    try:
+        n = CL.insert_ref(s, node, p, source="ref_inserted")
+    except ValueError as e:
+        raise UiError(str(e))
+    except Exception as e:   # noqa: BLE001 - STEP을 못 읽음
+        raise UiError(f"STEP을 읽지 못함: {type(e).__name__}")
+    return {"scene": s, "node": n}
+
+
 def from_assembly(assembly_dir: Optional[Path], models: Optional[Path], name: str) -> dict:
     from ..scene import inlet as SI
     if assembly_dir is None or not (Path(assembly_dir) / "assembly.json").exists():
