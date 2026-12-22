@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter, defaultdict
 from typing import Dict, List, Optional, Tuple
 
@@ -239,18 +240,105 @@ def consistency(sheet: dict, part: dict, per, dims_linked) -> List[dict]:
 
 
 # ---- 부품 요약 -----------------------------------------------------------------------------------------
+_NUMTXT = re.compile(r"^\s*(\d+\s*[x×X-]\s*)?[(]?\s*(Ø|⌀|φ|R|M|C)?\s*\d+([.,]\d+)?\s*[)]?\s*$")
+_SCALE_LABEL = re.compile(r"\(\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\s*\)")
+
+
+def _guard(warns: List[dict], code: str, fn, default):
+    """보조 계산 하나. 예외면 기본값과 경고(원칙 8)."""
+    try:
+        return fn()
+    except Exception as e:   # noqa: BLE001
+        warns.append({"code": code, "error": type(e).__name__})
+        return default
+
+
+def leader_callouts(part_views: Dict[str, dict], s0: dict, texts: List[dict]) -> List[dict]:
+    """지시선 화살표 끝이 이 부품의 뷰 안에 있는 인출선 주기. 문자는 연결 핸들 → 지시선 끝 가까운 문자 순."""
+    by_handle = {t.get("handle"): t for t in texts if t.get("handle")}
+    out = []
+    for ld in s0.get("entities", []):
+        if ld["type"] != "leader" or len(ld.get("pts") or []) < 1:
+            continue
+        tip = ld["pts"][0]
+        hit = None
+        for n, v in part_views.items():
+            b = v["box"]
+            m = 0.02 * math.hypot(b[2] - b[0], b[3] - b[1])
+            if b[0] - m <= tip[0] <= b[2] + m and b[1] - m <= tip[1] <= b[3] + m:
+                hit = n
+                break
+        if hit is None:
+            continue
+        txt = (ld.get("text") or "").strip()
+        if not txt and ld.get("ann") in by_handle:
+            txt = by_handle[ld["ann"]]["text"].strip()
+        if not txt:
+            end = ld["pts"][-1]
+            best, bd = None, None
+            for t in texts:
+                bx = ent_bbox(t)
+                d = math.hypot(max(bx[0] - end[0], 0, end[0] - bx[2]), max(bx[1] - end[1], 0, end[1] - bx[3]))
+                if d <= 3 * max(t.get("h", 2.5), 1e-6) and (bd is None or d < bd):
+                    best, bd = t, d
+            txt = best["text"].strip() if best else ""
+        out.append({"view": hit, "text": txt, "id": ld["id"]})
+    return out
+
+
+def empty_part(sheet: dict, part: dict, error: str) -> dict:
+    """분석이 실패한 부품: 키는 모두 있고 값은 비움."""
+    summary = {"part": part["id"], "sheet": sheet["id"], "sheet_info": {}, "projection": {"method": sheet.get("method")},
+               "size": [None, None, None], "views": [{"name": n, "kind": v["kind"]} for n, v in part["views"].items()],
+               "align": [], "line_roles": {}, "loops": {}, "circles": {}, "axes": {}, "hatch": {}, "dimensions": [],
+               "callouts": [], "sections": [], "parts": [], "balloons": [], "candidates": [],
+               "consistency": [{"code": "analyse_error", "error": error}]}
+    return {"summary": summary, "dwg": {"size": [None, None, None], "views": {}, "profiles": {}, "dims": {}, "circles": {}},
+            "geom": {}}
+
+
 def analyse_part(sheet: dict, part: dict, tol: float, s0_meta: dict) -> dict:
     views = part["views"]
     gv = {n: view_geometry(v, tol) for n, v in views.items()}
     align = sheet["align"].get(part["id"], [])
-    pairs = circle_pairs(views, align, gv)
+    guard: List[dict] = []
+    pairs = _guard(guard, "pairs_error", lambda: circle_pairs(views, align, gv), [])
     linked = []
     for n, v in views.items():
         if v["kind"] == "view":
-            linked += link_dims(n, v, gv[n])
+            linked += _guard(guard, "dim_link_error", lambda n=n, v=v: link_dims(n, v, gv[n]), [])
     ortho = {n: v for n, v in views.items() if n in ORTHO}
     size, per = world_size(ortho)
-    warns = consistency(sheet, part, per, linked)
+    warns = _guard(guard, "consistency_error", lambda: consistency(sheet, part, per, linked), [])
+    warns += guard
+    texts = [e for e in s0_meta.get("entities", []) if e["type"] == "text"]
+    leaders = _guard(warns, "leader_error", lambda: leader_callouts(views, s0_meta, texts), [])
+    # 경고 없이 틀린 값을 내지 않는다(원칙 8)
+    for k, ax in enumerate("xyz"):
+        if size[k] <= max(tol, 1e-9):
+            size[k] = None
+            warns.append({"code": "depth_unknown", "axis": ax,
+                          "sections": [n for n, v in views.items() if v["kind"] == "section"]})
+    n_dim = sum(len(v.get("dims", [])) for v in views.values())
+    if n_dim == 0:
+        pb = [min(v["box"][0] for v in views.values()), min(v["box"][1] for v in views.values()),
+              max(v["box"][2] for v in views.values()), max(v["box"][3] for v in views.values())]
+        near = 0.3 * math.hypot(pb[2] - pb[0], pb[3] - pb[1])
+        num = [t for t in texts if _NUMTXT.match((t["text"] or "").split(" ")[0]) and box_in(ent_bbox(t), tuple(pb), near)]
+        warns.append({"code": "dims_as_text" if len(num) >= 2 else "no_dims", "n_text": len(num)})
+    if len(views) == 1:
+        (n1, _), = views.items()
+        tops = [lp for lp in gv[n1]["loops"] if lp["parent"] is None]
+        big = max((lp["area"] for lp in tops), default=0.0)
+        if len([lp for lp in tops if lp["area"] >= 0.05 * big]) >= 2:
+            warns.append({"code": "multi_body", "view": n1, "n": len(tops)})
+    for n, v in views.items():
+        m = _SCALE_LABEL.search(v.get("label") or "")
+        if m and v.get("scale_why") == "dims":
+            a, b = float(m.group(1)), float(m.group(2))
+            want = a / b if b else None
+            if want and abs(v["scale"] - want) > 0.05 * want:
+                warns.append({"code": "scale_conflict", "view": n, "label_scale": _r(want, 4), "dims_scale": _r(v["scale"], 4)})
     # 번호
     L, C, A, D = {}, {}, {}, {}
     loops_out, circ_out, axes_out = {}, {}, {}
@@ -316,18 +404,20 @@ def analyse_part(sheet: dict, part: dict, tol: float, s0_meta: dict) -> dict:
         "sheet_info": {"units": s0_meta.get("units", 0), "scale_title": sheet.get("scale_title"),
                        "title_text": sheet.get("title_text", []), "notes": sheet.get("notes", [])},
         "projection": {"method": sheet["method"], "evidence": sheet.get("method_evidence", {})},
-        "size": [_r(x) for x in size],
+        "size": [None if x is None else _r(x) for x in size],
         "views": vlist,
         "align": align,
         "line_roles": {k: dict(v) for k, v in roles.items()},
         "loops": loops_out, "circles": circ_out, "axes": axes_out, "hatch": hatch,
         "dimensions": dims_out,
-        "callouts": [d["shown"] for d in dims_out if d["prefix"] in ("thread", "chamfer")],
+        "callouts": [d["shown"] for d in dims_out if d["prefix"] in ("thread", "chamfer")] +
+                    [c["text"] for c in leaders if c["text"]],
+        "leaders": leaders,
         "sections": [n for n, v in views.items() if v["kind"] in ("section", "detail")],
         "parts": part.get("bom", []), "balloons": part.get("balloons", []),
         "candidates": cands, "consistency": warns,
     }
-    dwg = {"size": [_r(x) for x in size],
+    dwg = {"size": [None if x is None else _r(x) for x in size],
            "views": {n: {"w": _r(v["extent"][0]), "h": _r(v["extent"][1])} for n, v in ortho.items()},
            "profiles": L, "dims": D, "circles": C}
     return {"summary": summary, "dwg": dwg, "geom": gv}

@@ -106,7 +106,8 @@ def read_numbers(doc) -> dict:
     sm = [p["summary"] for p in res["parts"]]
     dims = [d for s in sm for d in s["dimensions"]]
     warn = Counter(w["code"] for s in sm for w in s["consistency"])
-    return {"read_code": "S1_OK", "borders": len(res["s1"]["sheets"]), "parts": len(sm),
+    warn.update(w["code"] for w in res.get("warnings", []))
+    return {"read_code": "S1_OK" if res.get("code", "READ_OK") == "READ_OK" else "S1_EMPTY", "borders": len(res["s1"]["sheets"]), "parts": len(sm),
             "views": sum(len(s["views"]) for s in sm),
             "methods": sorted({s["method"] for s in res["s1"]["sheets"]}),
             "method_by_symbol": sum(1 for s in res["s1"]["sheets"] if s["method_why"] == "symbol"),

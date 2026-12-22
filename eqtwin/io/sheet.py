@@ -11,10 +11,12 @@ from ezdxf import bbox
 
 
 def load(path) -> "ezdxf.document.Drawing":
+    """일반 읽기가 어떤 이유로든 실패하면 복구 읽기. 복구도 실패하면 그 예외를 그대로 낸다(필수 입력 깨짐)."""
+    from ezdxf import recover
     try:
         return ezdxf.readfile(str(path))
-    except (IOError, ezdxf.DXFStructureError):
-        doc, _ = ezdxf.recover.readfile(str(path))
+    except Exception:   # noqa: BLE001 - 깨진 헤더·없는 클래스 등은 복구 읽기로
+        doc, _ = recover.readfile(str(path))
         return doc
 
 
