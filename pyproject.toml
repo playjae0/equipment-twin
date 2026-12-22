@@ -1,6 +1,6 @@
 [project]
 name = "eqtwin"
-version = "0.35.0"
+version = "0.36.0"
 requires-python = ">=3.11"
 description = "2D CAD drawings to equipment-level 3D digital twin"
 

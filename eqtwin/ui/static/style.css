@@ -38,10 +38,12 @@ header#top .lbl { color: var(--bar-muted); font-size: 12px; white-space: nowrap;
 .next { padding: 6px 10px; background: var(--next); color: var(--next-fg); border-bottom: 1px solid var(--next-line); font-weight: bold; }
 #summary, #twinSummary { padding: 3px 10px; background: var(--pane); color: var(--muted); border-bottom: 1px solid var(--line);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#twinSummary { white-space: normal; }
 main { flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(230px, 22%) minmax(0, 1fr) minmax(320px, 30%); min-height: 0; overflow: hidden; }
 body.twin main { grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); }
 section { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; min-width: 0; overflow: hidden; }
-#paneList { overflow: auto; }
+/* 왼쪽 칸은 블록으로 쌓고 넘치면 스크롤(플렉스로 두면 칸이 줄어 내용이 겹칠 수 있음) */
+#paneList { display: block; overflow: auto; }
 .paneHead { padding: 4px 8px; background: var(--pane); border-bottom: 1px solid var(--line); border-top: 1px solid var(--line);
   display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-weight: bold; }
 .paneHead .small { font-weight: normal; }
@@ -95,7 +97,7 @@ header#top input { min-width: 0; }
 button[disabled], .button[disabled] { opacity: 0.5; cursor: default; }
 #pane3d canvas, #pane3d #viewer { flex: 0 0 auto; height: 34vh; width: 100%; min-height: 160px; background: var(--canvas); display: block; }
 #downloads { display: flex; flex-direction: column; gap: 3px; padding: 4px 8px; }
-#downloads .dl { white-space: nowrap; }
+#downloads .dl, #assyInfo .dl { white-space: normal; }
 footer#status { padding: 4px 10px; background: var(--bar); color: var(--bar-fg); font-size: 12px; min-height: 1.8em; }
 footer#status.err { background: var(--err-bar); color: #ffffff; }
 #dropOverlay { position: fixed; inset: 0; z-index: 50; background: rgba(36, 54, 74, 0.86); color: #ffffff;
@@ -107,6 +109,7 @@ footer#status.err { background: var(--err-bar); color: #ffffff; }
 .legend { font-size: 12px; color: var(--muted); margin: 2px 0 4px; }
 .ovGrid { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 figure.ov { margin: 4px 0; max-width: calc(50% - 4px); }
+figure.ov .ovCap { font-size: 12.5px; color: var(--fg); margin-top: 2px; }
 /* 겹쳐 보기 그림은 화면 높이 안에 다 보이게 줄인다 */
 #partDetail img.overlay { max-width: 100%; max-height: calc(100vh - 330px); width: auto; height: auto; border: 1px solid var(--line); background: #ffffff; display: block; }
 /* 코드 칸은 남은 높이를 채운다(pre[data-ta]: 캡처 도구가 textarea를 바꿔 그린 것) */

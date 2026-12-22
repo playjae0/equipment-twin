@@ -709,6 +709,13 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
     def overlay(stem: str, part: str, view: str = "front"):
         return Response(S.overlay(stem, part, view), media_type="image/svg+xml")
 
+    @app.get("/api/overlay.json")
+    def overlay_counts(stem: str, part: str, view: str = "front"):
+        """겹쳐 보기 그림 제목의 빨강(도면에만)·주황(모델에만) 선 수(화면 글자로 보이기 위함)."""
+        import re as _re
+        m = _re.search(r"빨강\(도면에만\) (\d+) · 주황\(모델에만\) (\d+)", S.overlay(stem, part, view))
+        return {"view": view, "missing": int(m.group(1)) if m else None, "extra": int(m.group(2)) if m else None}
+
     @app.get("/api/code")
     def code(stem: str, part: str):
         return {"part": part, "code": S.code(stem, part)}

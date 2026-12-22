@@ -62,12 +62,12 @@ async function workbench(folder, flow) {
     const p = (app.S.parts || [])[0];
     if (!step("부품 결과 " + stem, !!p)) continue;
     const hasModel = !!p.code && p.code !== "MODEL_FAIL";     // 사람처럼: 모델이 있으면 겹쳐 보기 먼저, 없으면 코드부터
-    if (hasModel) { app.showOverlay(p); save(IDX, "겹쳐_보기_" + stem, sp()); }
+    if (hasModel) { app.showOverlay(p); await new Promise((r) => setTimeout(r, 600)); save(IDX, "겹쳐_보기_" + stem, sp()); }
     await app.showCode(p); save(IDX, "코드_고치기_" + stem, sp());
     const ta = $("partDetail").children.find((c) => c.tagName === "TEXTAREA");
     step("다시 돌리기 " + stem, await app.rerunCode(p.part, ta ? ta.value : "")); save(IDX, "다시_돌린_뒤_" + stem, sp());
     const p2 = (app.S.parts || []).find((x) => x.part === p.part);
-    if (!hasModel && p2 && p2.code && p2.code !== "MODEL_FAIL") { app.showOverlay(p2); save(IDX, "겹쳐_보기_" + stem, sp()); }
+    if (!hasModel && p2 && p2.code && p2.code !== "MODEL_FAIL") { app.showOverlay(p2); await new Promise((r) => setTimeout(r, 600)); save(IDX, "겹쳐_보기_" + stem, sp()); }
   }
   if (flow.assembly) {
     if (!step("조립 단추", typeof app.runAssembly === "function", "작업대에 조립 실행이 없음")) return null;
