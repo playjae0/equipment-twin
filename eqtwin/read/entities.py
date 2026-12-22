@@ -96,8 +96,15 @@ class Reader:
         for e in self.doc.modelspace():
             n += 1
             self._entity(e, f"E{n}", None, 0)
+        paper = 0
+        try:
+            for lay in self.doc.layouts:
+                if lay.name != "Model":
+                    paper += sum(1 for e in lay if e.dxftype() != "VIEWPORT")
+        except Exception:   # noqa: BLE001 - 배치 공간 집계는 보조 정보
+            paper = -1
         return {"entities": self.out, "skipped": dict(self.skipped), "ltscale": self.ltscale,
-                "units": int(self.doc.header.get("$INSUNITS", 0))}
+                "units": int(self.doc.header.get("$INSUNITS", 0)), "model_n": n, "paper_n": paper}
 
     def _entity(self, e, eid: str, parent: Optional[dict], depth: int):
         t = e.dxftype()
@@ -133,8 +140,8 @@ class Reader:
             elif t == "DIMENSION":
                 self._dim(e, eid, layer, lt)
             elif t == "LEADER":
-                vs = [[v.x, v.y] for v in e.vertices]
-                self._add(eid, "leader", layer, lt, pts=vs)
+                vs = [[float(v[0]), float(v[1])] for v in e.vertices]
+                self._add(eid, "leader", layer, lt, pts=vs, ann=e.dxf.get("annotation_handle"))
             elif t == "MULTILEADER":
                 self._mleader(e, eid, layer, lt)
             elif t == "HATCH":
@@ -180,7 +187,8 @@ class Reader:
             p = p if p is not None else e.dxf.insert
             h = e.dxf.get("height", 2.5)
         s = (s or "").replace("%%c", "Ø").replace("%%C", "Ø").replace("%%d", "°").replace("%%p", "±")
-        self._add(eid, "text", layer, lt, text=s, at=[p.x, p.y], h=h, rot=e.dxf.get("rotation", 0.0))
+        self._add(eid, "text", layer, lt, text=s, at=[p.x, p.y], h=h, rot=e.dxf.get("rotation", 0.0),
+                  handle=e.dxf.get("handle"))
 
     def _dim(self, e, eid, layer, lt):
         dt = DIMTYPES.get(e.dimtype & 7, "other")
@@ -229,7 +237,7 @@ class Reader:
                 txt = _clean_mtext(ctx.mtext.default_content)
             for ld in ctx.leaders:
                 for ln in ld.lines:
-                    pts.append([[v.x, v.y] for v in ln.vertices])
+                    pts.append([[float(v[0]), float(v[1])] for v in ln.vertices])
         except Exception:   # noqa: BLE001
             pass
         self._add(eid, "leader", layer, lt, pts=pts[0] if pts else [], text=txt)

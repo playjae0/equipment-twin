@@ -64,6 +64,9 @@ def write_crops(res: dict, out_dir) -> Dict[str, List[str]]:
             g = p["geom"].get(n)
             if g is None:
                 continue
-            files.append(view_png(g, v["extent"], Path(out_dir) / key / f"{n}.png"))
+            try:
+                files.append(view_png(g, v["extent"], Path(out_dir) / key / f"{n}.png"))
+            except Exception:   # noqa: BLE001 - 그림은 보조 입력, 못 그린 뷰는 빠짐
+                continue
         out[key] = files
     return out

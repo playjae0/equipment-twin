@@ -16,20 +16,36 @@ KIND_TO_UI = {"view": "view", "section": "section", "detail": "detail", "iso": "
 
 
 def read_doc(doc) -> dict:
+    """읽기 결과. code: READ_OK(부품 1개 이상)·READ_EMPTY(형상 없음·부품 없음). warnings: 파일·시트 단위 경고.
+
+    선택 정보·보조 계산의 실패는 경고로 바꾸고 끝까지 간다(계획서 09 원칙 8)."""
     s0 = EN.read_doc(doc)
     s1 = SH.read_sheets(s0)
     tol = s1["tol"]
     ext = s1.get("extent") or [0, 0, 1, 1]
     touch = 0.002 * math.hypot(ext[2] - ext[0], ext[3] - ext[1])
+    warns: List[dict] = list(s1.get("warnings", []))
+    for sh in s1["sheets"]:
+        warns += [dict(w, sheet=sh["id"]) for w in sh.get("warnings", [])]
+    if not any(e["type"] in ("line", "arc", "circle") for e in s0["entities"]) and s0.get("paper_n", 0) > 0:
+        warns.append({"code": "paperspace_only"})
     parts = []
     for sh in s1["sheets"]:
-        PR.attach_balloons(sh, touch)
-        PR.sheet_texts(sh, sh.get("texts", []), touch)
+        for step, fn in (("balloon_error", lambda: PR.attach_balloons(sh, touch)),
+                         ("text_error", lambda: PR.sheet_texts(sh, sh.get("texts", []), touch))):
+            try:
+                fn()
+            except Exception as e:   # noqa: BLE001 - 풍선·표제란 문자는 선택 정보
+                warns.append({"code": step, "sheet": sh["id"], "error": type(e).__name__})
         for p in sh["parts"]:
-            a = PR.analyse_part(sh, p, tol, s0)
+            try:
+                a = PR.analyse_part(sh, p, tol, s0)
+            except Exception as e:   # noqa: BLE001 - 부품 하나의 분석 실패는 그 부품만 비움
+                a = PR.empty_part(sh, p, f"{type(e).__name__}")
             parts.append({"sheet": sh["id"], "part": p["id"], "summary": a["summary"], "dwg": a["dwg"],
                           "geom": a["geom"], "views": p["views"]})
-    return {"s0": s0, "s1": s1, "parts": parts}
+    code = "READ_OK" if parts else "READ_EMPTY"
+    return {"s0": s0, "s1": s1, "parts": parts, "code": code, "warnings": warns}
 
 
 def read_file(path) -> dict:
@@ -64,7 +80,8 @@ def drawing_json(res: dict) -> dict:
                                                            for n, v in p["views"].items()}} for p in sh["parts"]],
                        "regions": sh["regions"], "bom": sh["bom"],
                        "balloons": [b.get("link") for b in sh["balloons"]], "align": sh["align"]})
-    return {"entities": len(s0["entities"]), "skipped": s0["skipped"],
+    return {"code": res.get("code", "READ_OK"), "warnings": res.get("warnings", []),
+            "entities": len(s0["entities"]), "skipped": s0["skipped"],
             "roles": {f"{t}/{r}": n for (t, r), n in sorted(roles.items())}, "sheets": sheets}
 
 

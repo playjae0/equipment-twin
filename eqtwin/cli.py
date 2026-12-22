@@ -92,6 +92,7 @@ def cmd_read(args) -> int:
         ok = sum(1 for d in sm["dimensions"] if d["link"].get("ok"))
         print(f"  {p['sheet']}.{p['part']} 크기 {sm['size']} 뷰 {[v['name'] for v in sm['views']]} "
               f"치수 연결 {ok}/{len(sm['dimensions'])} 경고 {[w['code'] for w in sm['consistency']]}")
+    print(f"결과 {res['code']} 파일 경고 {[w['code'] for w in res['warnings']]}")
     print("파일: " + ", ".join(Path(f).name for f in files.values()) + ", crops/")
     return 0 if res["parts"] else 1
 

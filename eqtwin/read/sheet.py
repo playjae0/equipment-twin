@@ -239,16 +239,37 @@ def find_borders(ents: List[dict], tol: float, ext: Box) -> List[dict]:
                                         for o in rects)]
     geo = [e for e in ents if e["type"] in ("line", "arc", "circle") and e["role"] in GEOM_ROLES]
     side_ids = {i for r in maxi for i in r["ids"]}
+    role = {e["id"]: e["role"] for e in ents}
     ok = []
     for r in maxi:
         inside = [e for e in geo if e["id"] not in side_ids and box_in(G.seg_bbox(e), r["box"], tol)]
-        if inside:
+        inner = any(o is not r and box_in(o["box"], r["box"], tol) and
+                    (o["box"][2] - o["box"][0]) * (o["box"][3] - o["box"][1]) >=
+                    0.7 * (r["box"][2] - r["box"][0]) * (r["box"][3] - r["box"][1]) for o in rects)
+        if inside and (inner or _border_like(r, inside, role, tol)):
             ok.append(r)
     rest = [e for e in geo if e["id"] not in side_ids and not any(box_in(G.seg_bbox(e), r["box"], tol) for r in ok)]
     if not ok or rest:
         return [{"box": tuple(ext), "ids": [], "whole": True}]
     ok.sort(key=lambda r: (r["box"][0], -r["box"][3]))
     return ok
+
+
+def _border_like(r: dict, inside: List[dict], role: Dict[str, str], tol: float) -> bool:
+    """직사각형 판 외형과 도곽 구분: 도곽 레이어이거나, 안쪽 선 2개 이상이 변에 닿는다(표제란 칸·안쪽 테두리 연결)."""
+    if any(role.get(i) == "border" for i in r["ids"]):
+        return True
+    x0, y0, x1, y1 = r["box"]
+    n = 0
+    for e in inside:
+        if e["type"] != "line":
+            continue
+        for x, y in ((e["p"][0], e["p"][1]), (e["p"][2], e["p"][3])):
+            if (abs(x - x0) <= tol or abs(x - x1) <= tol) and y0 - tol <= y <= y1 + tol or \
+               (abs(y - y0) <= tol or abs(y - y1) <= tol) and x0 - tol <= x <= x1 + tol:
+                n += 1
+                break
+    return n >= 2
 
 
 def _dedupe_rects(rects, tol):
@@ -308,6 +329,10 @@ def classify(region: dict, texts: List[dict], hatches: List[dict], tol: float) -
     ins = [t for t in texts if box_in(ent_bbox(t), box, tol)]
     up = " ".join(t["text"].upper() for t in ins)
     lab = (region.get("label") or "").upper()
+    geo = [e for e in region["ents"] if e["role"] in GEOM_ROLES]
+    if geo and len(ins) >= 2 and sum(1 for e in geo if e["role"] == "title") >= 0.6 * len(geo):
+        n_words = sum(1 for w in BOM_WORDS if re.search(rf"(^|\W){re.escape(w)}(\W|$)", up))
+        return "table" if n_words >= 2 else "title"
     if len(ins) >= 2 and _axis_frac(region["ents"]) > 0.99 and not any(e["type"] in ("arc",) for e in region["ents"]):
         n_words = sum(1 for w in BOM_WORDS if re.search(rf"(^|\W){re.escape(w)}(\W|$)", up))
         return "table" if n_words >= 2 else "title"
@@ -401,6 +426,15 @@ def name_views(idx: List[int], views: List[dict], g, method: str) -> Dict[int, s
     for i in idx:
         names.setdefault(i, "unnamed")
     del fb
+    # 같은 이름이 두 뷰에 붙으면(배치가 표준이 아닌 도면) 뒤 뷰에 번호를 붙여 모두 남긴다
+    used: Dict[str, int] = {}
+    for i in sorted(idx, key=lambda k: (views[k]["box"][1], views[k]["box"][0])):
+        n = names[i]
+        if n in used:
+            used[n] += 1
+            names[i] = f"{n}_{used[n]}"
+        else:
+            used[n] = 1
     return names
 
 
@@ -465,9 +499,12 @@ def read_sheets(s0: dict) -> dict:
     for si, b in enumerate(borders):
         bbx = b["box"]
         g_in = [e for e in geo if box_in(G.seg_bbox(e), bbx, tol)]
-        t_in = [t for t in texts if box_in(ent_bbox(t), bbx, touch)]
-        d_in = [d for d in dims if all(box_in((p[0], p[1], p[0], p[1]), bbx, tol) for p in dim_points(d))]
-        h_in = [h for h in hatches if box_in(ent_bbox(h), bbx, tol)]
+        if b.get("whole"):   # 도곽 없는 도면: 형상 범위 밖 문자·치수도 이 시트의 것
+            t_in, d_in, h_in = texts, dims, hatches
+        else:
+            t_in = [t for t in texts if box_in(ent_bbox(t), bbx, touch)]
+            d_in = [d for d in dims if all(box_in((p[0], p[1], p[0], p[1]), bbx, tol) for p in dim_points(d))]
+            h_in = [h for h in hatches if box_in(ent_bbox(h), bbx, tol)]
         bl_in = [x for x in balloons if box_in((x["c"][0], x["c"][1], x["c"][0], x["c"][1]), bbx, tol)]
         sym_in = next((sy for sy in symbols if box_in(tuple(sy["box"]), bbx, touch * 5)), None)
         sheets.append(_one_sheet(f"S{si + 1:03d}", bbx, b.get("whole", False), g_in, t_in, d_in, h_in, bl_in,
@@ -557,12 +594,28 @@ def _one_sheet(sid, bbx, whole, geo, texts, dims, hatches, balloons, symbol, met
         rows = _bom_rows(t) if t["kind"] == "table" else []
         bom.append(rows)
         others += _split_table(t, rows)
+    warns: List[dict] = []
+    align = {}
+    for p in parts:
+        try:
+            align[p["id"]] = _align_pairs(p, views, g)
+        except Exception as e:   # noqa: BLE001 - 정렬 쌍은 보조 정보(원칙 8)
+            align[p["id"]] = []
+            warns.append({"code": "align_error", "part": p["id"], "error": type(e).__name__})
+    if whole:
+        warns.append({"code": "no_border"})
+    if not tables:
+        warns.append({"code": "no_title"})
+    if method_why == "default":
+        warns.append({"code": "method_default"})
+    if not parts:
+        warns.append({"code": "no_parts"})
     return {"id": sid, "box": list(bbx), "whole": whole, "method": method, "method_why": method_why,
             "method_evidence": {"symbol": symbol["method"] if symbol else None, "text": method_text,
                                 "used": method_why},
             "scale_title": tscale, "texts": texts,
             "parts": out_parts, "regions": others, "bom": [{k: v for k, v in r.items() if k != "_texts"} for b in bom for r in b], "balloons": balloons,
-            "align": {p["id"]: _align_pairs(p, views, g) for p in parts},
+            "align": align, "warnings": warns,
             "n_regions": len(regions)}
 
 
