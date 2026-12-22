@@ -147,6 +147,8 @@ async function renderInfo(id) {
     ["참고", (n.reasons || []).map((r) => REASON_TEXT[r] || "기타").join(" · ") || "없음"],
     ["태그", s.tag ? `${s.label || ""} ${s.tag}`.trim() : "연결 안 됨(태그 표에서 연결)"], ["값", s.value != null ? String(s.value) : (s.tag ? "없음(신호가 아직 오지 않음)" : "없음(태그가 연결되지 않음)")],
     ["상태", STATE_TEXT[s.state] || "태그 없음"]];
+  if (n.warn != null) rows.push(["상태 기준", `주의 ${n.warn} 이상 · 경보 ${n.alarm} 이상` +
+    (n.limits_default ? " (기본값, 바꾸려면 태그 표의 주의·경보 기준 칸(warn·alarm)을 채움)" : " (태그 표 값)")]);
   const box = $("nodeInfo");
   box.innerHTML = "";
   const tb = el("table", { class: "kv" });

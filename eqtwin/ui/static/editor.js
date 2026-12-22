@@ -42,7 +42,7 @@ function renderTree() {
     box.appendChild(r);
     for (const c of C.children(E.scene, id)) walk(c.id, depth + 1);
   };
-  walk(C.rootId(E.scene), 0);
+  for (const r of C.roots(E.scene)) walk(r.id, 0);
 }
 function fillSelect(sel, items, keep) {
   const old = keep !== undefined ? keep : sel.value;
@@ -60,7 +60,7 @@ function renderSelects() {
   fillSelect($("aCorner"), cs);
   fillSelect($("bCorner"), cs, $("bCorner").value || "100");   // 처음에는 A와 다른 꼭짓점(오른쪽·앞·아래)
   const scope = [["", "장면 전체"]];
-  if (E.sel && E.sel !== C.rootId(E.scene)) scope.push([E.sel, `고른 항목만: ${C.byId(E.scene, E.sel).name || E.sel}`]);
+  if (E.sel && !(C.roots(E.scene).length === 1 && E.sel === C.rootId(E.scene))) scope.push([E.sel, `고른 항목만: ${C.byId(E.scene, E.sel).name || E.sel}`]);
   fillSelect($("scScope"), scope);
   fillSelect($("pGrade"), Object.entries(C.GRADE_TEXT));
 }
@@ -79,24 +79,27 @@ function renderProps() {
   const f = C.sizeFields(n.shape);
   $("pSize").value = f.map(([k]) => fmt(n.shape[k])).join(",");
   $("sizeHelp").className = "pad small";
+  $("pSize").disabled = n.kind !== "part" || n.shape.type === "ref";
   $("sizeHelp").textContent = n.kind !== "part" ? "유닛·설비는 크기가 없고, 위치·회전은 안의 부품 전체를 옮깁니다."
     : n.shape.type === "ref" ? "STEP 부품은 크기를 바꾸지 않습니다(정밀 부품). 위치·회전만 바꿉니다."
       : `크기 칸 순서: ${f.map(([, t]) => t).join(", ")}.${n.shape.type === "extrude" ? " 윤곽 모양은 [윤곽 압출] 기본 꼴이고, 두께만 바꿉니다." : ""}`;
 }
 function counts() {
   const s = E.scene;
-  return { units: s.nodes.filter((n) => n.kind === "unit").length, parts: C.parts(s).length, tagged: C.tagged(s).length };
+  return { eq: C.roots(s).length, units: s.nodes.filter((n) => n.kind === "unit").length, parts: C.parts(s).length,
+    tagged: C.tagged(s).length, overlaps: C.layout(s).filter((r) => r.overlap) };
 }
 function renderSummary() {
   const c = counts();
-  $("summary").textContent = `장면: ${$("sceneName").value || E.scene.name} · 설비 1 · 유닛 ${c.units} · 부품 ${c.parts} · 태그 연결 ${c.tagged}` +
-    ` · 배율 기준 ${(E.scene.scale_refs || []).length}개${E.dirty ? " · 저장하지 않은 바뀜 있음" : ""}`;
+  $("summary").textContent = `장면: ${$("sceneName").value || E.scene.name} · 설비 ${c.eq}대 · 유닛 ${c.units} · 부품 ${c.parts} · 태그 연결 ${c.tagged}` +
+    ` · 두 점 배율 적용 ${(E.scene.scale_refs || []).length}번 · 밑그림 ${(E.scene.underlays || []).length}장${E.dirty ? " · 저장하지 않은 바뀜 있음" : ""}`;
 }
 function nextText() {
   const c = counts();
   if (E.pick) return `3D에서 점 ${E.pick}가 될 부품의 꼭짓점 근처를 누르세요. 3D가 안 보이면 오른쪽 점 ${E.pick} 칸에서 부품과 꼭짓점을 고르면 됩니다.`;
   if (!c.units) return "왼쪽 [유닛 추가]로 유닛을 만든 뒤, 그 유닛을 고르고 [상자]·[원통]·[윤곽 압출]로 부품을 쌓으세요.";
   if (!c.parts) return "왼쪽 장면 구성에서 유닛을 고르고 [상자]·[원통]·[윤곽 압출]로 부품을 더하세요.";
+  if (c.overlaps.length) { const o = c.overlaps[0]; return `두 설비 ${eqName(o.a)}, ${eqName(o.b)}가 겹칩니다. 한 설비를 골라 오른쪽 [위치]의 ${o.move.axis} 값을 ${fmt(o.move.mm)} mm 넘게 바꾸고 [값 넣기]를 누르세요.`; }
   if (!(E.scene.scale_refs || []).length && !E.saved)
     return "크기를 알면 부품을 골라 오른쪽 [크기]에 넣고 [값 넣기]를 누르세요. 모르면 실제 길이를 아는 두 꼭짓점을 [두 점 배율]에서 고르고 [배율 맞추기]를 누르세요.";
   if (!c.tagged) return "상태 색을 붙일 부품을 골라 오른쪽 [태그] 칸을 채우고 [값 넣기]를 누르세요. 태그 없이도 [저장·내보내기]는 됩니다.";
@@ -107,13 +110,20 @@ function render() {
   renderTree(); renderSelects(); renderProps(); renderSummary();
   $("nextStep").textContent = "다음 할 일: " + nextText();
   const noPart = !C.parts(E.scene).length;
+  const isRoot = !E.sel || (C.byId(E.scene, E.sel) || {}).parent === null;
+  const onlyRoot = isRoot && C.roots(E.scene).length === 1;
   for (const id of ["btnScale", "btnPickA", "btnPickB"]) $(id).disabled = noPart;
-  for (const id of ["btnDup", "btnDel", "btnArray", "btnOnTop", "btnApply"]) $(id).disabled = !E.sel || (id !== "btnApply" && E.sel === C.rootId(E.scene));
-  $("btnOnTop").disabled = !E.sel || E.sel === C.rootId(E.scene) || !$("onTopSel").value;
+  for (const id of ["btnArray", "btnOnTop"]) $(id).disabled = !E.sel || isRoot;
+  $("btnDup").disabled = !E.sel;
+  $("btnDel").disabled = !E.sel || onlyRoot;
+  $("btnApply").disabled = !E.sel;
+  $("btnOnTop").disabled = !E.sel || isRoot || !$("onTopSel").value;
+  renderLayout(); renderUnderlays();
   renderScaleNote();
   if (E.view) E.view.update(E.scene, E.sel);
 }
-function renderScaleNote() {
+function renderScaleNote(ev) {
+  if (ev) clearErr();
   const a = C.corner(E.scene, $("aNode").value, $("aCorner").value), b = C.corner(E.scene, $("bNode").value, $("bCorner").value);
   const L = Number($("scLen").value);
   if (!a || !b) { $("scaleNote").textContent = "부품이 생기면 두 점을 고를 수 있습니다."; return; }
@@ -121,8 +131,22 @@ function renderScaleNote() {
   $("scaleNote").textContent = d < 1e-6 ? "점 A와 점 B가 같은 자리입니다. 다른 꼭짓점이나 다른 부품을 고르세요."
     : `지금 두 점 거리 ${fmt(d)} mm` + (L > 0 ? ` → 실제 ${fmt(L)} mm로 맞추면 ${(L / d).toFixed(3)}배` : ". 실제 길이를 넣으세요.");
 }
-function changed(msg) { E.dirty = true; render(); if (msg) status(msg); }
-function select(id) { E.sel = id; render(); }
+function eqName(id) { const n = C.byId(E.scene, id); return n ? `${n.name || id}(${id})` : id; }
+function renderLayout() {
+  const box = $("layoutInfo"), rows = C.layout(E.scene);
+  box.innerHTML = "";
+  if (C.roots(E.scene).length < 2) { box.textContent = "설비 1대입니다. 여러 대를 한 공간에 놓으려면 [설비 추가]를 누르세요."; return; }
+  if (!rows.length) { box.textContent = "부품이 있는 설비가 2대 이상이면 설비 사이 간격이 여기 나옵니다."; return; }
+  for (const r of rows) {
+    box.appendChild(r.overlap
+      ? el("div", { class: "warnItem" }, `겹침: ${eqName(r.a)} ↔ ${eqName(r.b)}, 겹친 길이 x ${fmt(r.pen[0])} · y ${fmt(r.pen[1])} · z ${fmt(r.pen[2])} mm → 한 설비를 ${r.move.axis} 방향으로 ${fmt(r.move.mm)} mm 넘게 옮기면 떨어집니다`)
+      : el("div", {}, `${eqName(r.a)} ↔ ${eqName(r.b)}: 간격 ${fmt(r.gap)} mm (x ${fmt(r.sep[0])} · y ${fmt(r.sep[1])} · z ${fmt(r.sep[2])})`));
+  }
+}
+function changed(msg) {
+  const h = $("sizeHelp"); if (h.className.indexOf("warn") >= 0) h.className = "pad small"; E.dirty = true; render(); if (msg) status(msg); }
+function clearErr() { const s = $("status"); if (s.className === "err") { s.className = ""; s.textContent = "준비"; } }
+function select(id) { E.sel = id; clearErr(); render(); }
 
 // ---- 조작 ---------------------------------------------------------------------------------------------------
 function targetParent() {
@@ -130,7 +154,7 @@ function targetParent() {
   if (!n) return C.rootId(E.scene);
   return n.kind === "part" ? n.parent : n.id;
 }
-function addUnit() { const id = C.addUnit(E.scene); E.sel = id; changed(`유닛을 더했습니다: ${C.byId(E.scene, id).name}. 이제 [상자]·[원통]·[윤곽 압출]로 부품을 더하세요.`); return id; }
+function addUnit() { const id = C.addUnit(E.scene, null, E.sel ? C.equipmentOf(E.scene, E.sel) : null); E.sel = id; changed(`유닛을 더했습니다: ${C.byId(E.scene, id).name}. 이제 [상자]·[원통]·[윤곽 압출]로 부품을 더하세요.`); return id; }
 function addPart(type) {
   const id = C.addPart(E.scene, targetParent(), type, { grid: grid() || 10 });
   E.sel = id;
@@ -161,6 +185,12 @@ function applyProps() {
   n.pos = pos; n.rot = rot;
   changed(`값을 넣었습니다: ${n.name}${n.tag ? ` (태그 ${n.tag})` : ""}.`);
   return true;
+}
+function addEquipment() {
+  const id = C.addEquipment(E.scene, null, grid() || 10);
+  E.sel = id;
+  changed(`설비를 더했습니다: ${C.byId(E.scene, id).name}. [유닛 추가]로 이 설비 안에 유닛·부품을 쌓고, 왼쪽 설비 배치에서 간격을 보세요.`);
+  return id;
 }
 function duplicate() { const id = C.duplicate(E.scene, E.sel, grid() || 10); E.sel = id; changed(`복제했습니다: ${C.byId(E.scene, id).name}. 태그는 복사하지 않으니 필요하면 새로 넣으세요.`); return id; }
 function makeArray() {
@@ -219,6 +249,74 @@ function moved(id, pos, rot) {   // 3D에서 끌어 옮긴 뒤
   changed(`옮겼습니다: ${n.name} 위치 ${n.pos.map(fmt).join(", ")} mm.`);
 }
 
+// ---- 밑그림(E3) ---------------------------------------------------------------------------------------------
+function ulUrl(u) { return `/api/scene/underlay?${new URLSearchParams({ name: ($("sceneName").value || "").trim(), path: u.path })}`; }
+function curUl() { const i = Number($("ulSel").value); const us = E.scene.underlays || []; return Number.isInteger(i) && us[i] ? [i, us[i]] : [-1, null]; }
+function renderUnderlays() {
+  const us = E.scene.underlays || [];
+  fillSelect($("ulSel"), us.length ? us.map((u, i) => [String(i), `${i + 1}. ${C.FACES[u.face]} · ${u.label || u.path.split("/").pop()}`]) : [["", "(밑그림 없음)"]]);
+  fillSelect($("ulFace"), Object.entries(C.FACES));
+  const [, u] = curUl();
+  for (const id of ["btnUlDel", "btnUlApply"]) $(id).disabled = !u;
+  const pv = $("ulPreview");
+  if (!u) {
+    for (const id of ["ulPos", "ulOpacity"]) $(id).value = "";
+    $("ulNote").textContent = "치수 없는 스캔이나 PPT 모형 그림을 깔고 그 위에 블록을 쌓을 수 있습니다. [그림 올리기]로 시작하세요(PPT는 슬라이드를 PNG로 저장해 올림).";
+    pv.className = "ulPreview hidden"; return;
+  }
+  $("ulFace").value = u.face; $("ulPos").value = u.pos.map(fmt).join(","); $("ulOpacity").value = String(u.opacity);
+  $("ulNote").textContent = `그림 ${u.px[0]}×${u.px[1]} px → 장면에서 ${fmt(u.size[0])}×${fmt(u.size[1])} mm (1 px = ${(u.size[0] / u.px[0]).toFixed(3)} mm).` +
+    " 크기를 맞추려면 그림에서 실제 길이를 아는 두 점(픽셀)과 그 길이를 넣고 [밑그림 값 넣기]를 누르세요.";
+  pv.setAttribute("src", ulUrl(u)); pv.className = "ulPreview";
+}
+async function uploadUnderlay(fileName, data) {
+  try {
+    const r = await fetch(`/api/scene/underlay?${new URLSearchParams({ file: fileName })}`, { method: "POST", body: data });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `서버 응답 ${r.status}`);
+    const i = C.addUnderlay(E.scene, j.path, j.px, $("ulFace").value || "floor", fileName);
+    $("ulSel").value = String(i);
+    changed(`밑그림을 깔았습니다: ${fileName} (${j.px[0]}×${j.px[1]} px, 우선 1 px = 1 mm). 두 점과 실제 길이로 크기를 맞추세요.`);
+    $("ulSel").value = String(i); renderUnderlays();
+    return i;
+  } catch (e) { status("그림 올리기 실패: " + e.message + ". PNG·JPG·GIF·BMP 그림 파일인지 확인하세요(PPT는 슬라이드를 그림으로 저장).", true); return null; }
+}
+function applyUnderlay() {
+  const [i, u] = curUl();
+  if (!u) { status("밑그림을 먼저 고르세요. 없으면 [그림 올리기]로 올리세요.", true); return null; }
+  const pos = nums($("ulPos").value), op = Number($("ulOpacity").value);
+  if (pos.length !== 3 || pos.some(isNaN)) return ulErr("위치는 숫자 3개(x,y,z mm)여야 합니다. 예: 0,0,0 꼴로 다시 넣으세요.");
+  if (!(op >= 0 && op <= 1)) return ulErr("불투명도는 0(안 보임)~1(진함) 사이 숫자여야 합니다. 예: 0.5");
+  const a = nums($("ulA").value), b = nums($("ulB").value), L = $("ulLen").value.trim();
+  let r = null;
+  if (a.length || b.length || L) {
+    if (a.length !== 2 || b.length !== 2 || a.concat(b).some(isNaN)) return ulErr("그림 점 A·B는 픽셀 숫자 2개(x,y)씩이어야 합니다. 예: 120,340");
+    r = C.underlayScale(u, a, b, Number(L));
+    if (!r.ok) return ulErr(r.why === "same_point" ? "그림 점 A와 B가 같습니다. 서로 다른 두 점을 고르세요." : "실제 길이는 0보다 큰 숫자(mm)여야 합니다.");
+  }
+  u.face = $("ulFace").value; u.pos = pos; u.opacity = op;
+  changed(r ? `밑그림 크기를 맞췄습니다: 1 px = ${r.k.toFixed(3)} mm, 그림 ${fmt(u.size[0])}×${fmt(u.size[1])} mm.` : "밑그림 면·위치·불투명도를 넣었습니다.");
+  $("ulSel").value = String(i); renderUnderlays();
+  return r || { ok: true };
+}
+function ulErr(msg) { status(msg, true); $("ulNote").textContent = "값을 넣지 못했습니다: " + msg; return null; }
+function removeUnderlay() {
+  const [i, u] = curUl();
+  if (!u) return false;
+  E.scene.underlays.splice(i, 1);
+  changed(`밑그림을 뺐습니다: ${u.label || u.path.split("/").pop()}.`);
+  return true;
+}
+let ulNext = "A";
+function previewClick(e) {   // 미리 보기 그림을 누르면 점 A, 다음은 B
+  const [, u] = curUl(), img = $("ulPreview");
+  if (!u || !img.clientWidth) return;
+  const x = Math.round(e.offsetX * u.px[0] / img.clientWidth), y = Math.round(e.offsetY * u.px[1] / img.clientHeight);
+  $(ulNext === "A" ? "ulA" : "ulB").value = `${x},${y}`;
+  status(`그림 점 ${ulNext}: ${x},${y} px.${ulNext === "A" ? " 다음으로 점 B를 누르세요." : " 실제 길이를 넣고 [밑그림 값 넣기]를 누르세요."}`);
+  ulNext = ulNext === "A" ? "B" : "A";
+}
+
 // ---- 저장·열기 ----------------------------------------------------------------------------------------------
 async function save() {
   const name = $("sceneName").value.trim();
@@ -232,6 +330,7 @@ async function save() {
     status("저장·내보내기 중… (삼면도 DXF·STEP·glb를 만드는 데 몇 초 걸립니다)");
     const r = await api("POST", "/api/scene/save", { name, scene: E.scene });
     E.saved = r; E.dirty = false;
+    if (r.scene && r.scene.underlays) E.scene.underlays = r.scene.underlays;   // 올린 그림이 장면 폴더로 옮겨진 경로
     renderSave(); render();
     const bad = r.files.filter((f) => !f.ok).map((f) => f.name);
     status(bad.length ? `저장했지만 ${bad.join(", ")}를 못 만들었습니다. 저장 결과 칸의 이유를 보고 그 부품의 크기·모양을 고친 뒤 다시 저장하세요.`
@@ -317,6 +416,13 @@ function bind() {
   $("btnPickA").onclick = () => startPick("A");
   $("btnPickB").onclick = () => startPick("B");
   for (const id of ["aNode", "aCorner", "bNode", "bCorner", "scLen"]) { $(id).onchange = renderScaleNote; $(id).oninput = renderScaleNote; }
+  $("btnAddEq").onclick = addEquipment;
+  $("btnUlAdd").onclick = () => $("ulFile").click();
+  $("ulFile").onchange = async () => { const f = $("ulFile").files && $("ulFile").files[0]; if (f) await uploadUnderlay(f.name, f); $("ulFile").value = ""; };
+  $("ulSel").onchange = renderUnderlays;
+  $("btnUlApply").onclick = applyUnderlay;
+  $("btnUlDel").onclick = removeUnderlay;
+  $("ulPreview").onclick = previewClick;
   $("btnModeMove").onclick = () => E.view && E.view.mode("translate");
   $("btnModeRot").onclick = () => E.view && E.view.mode("rotate");
   for (const b of document.querySelectorAll("[data-view]")) b.onclick = () => E.view && E.view.setView(b.dataset.view);
@@ -335,7 +441,8 @@ function attachView(v) {   // editor_view.js가 three.js를 읽은 뒤 부른다
   $("viewNote").classList.add("hidden");
   if (E.scene) { render(); v.fit(); }
 }
-const ED = { E, init, render, select, addUnit, addPart, applyProps, duplicate, makeArray, remove, onTop, applyScale, startPick, picked,
+function underlayUrl(u) { return ulUrl(u); }
+const ED = { E, underlayUrl, init, render, select, addUnit, addEquipment, uploadUnderlay, applyUnderlay, removeUnderlay, addPart, applyProps, duplicate, makeArray, remove, onTop, applyScale, startPick, picked,
   moved, save, load, fromAssembly, newScene, attachView, refreshList };
 if (typeof module !== "undefined") module.exports = ED;
 if (typeof window !== "undefined") {

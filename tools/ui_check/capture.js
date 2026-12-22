@@ -120,8 +120,21 @@ async function editor() {
   step("복제", !!click("btnDup"));
   props({ pSize: "0,1,1" }); save(EDH, "잘못된_크기");
   $("aNode").value = "P6"; $("aCorner").value = "000"; $("bNode").value = "P6"; $("bCorner").value = "100"; $("scLen").value = "1500";
-  $("aNode").onchange(); save(EDH, "두_점_고른_뒤");
+  $("aNode").onchange({}); save(EDH, "두_점_고른_뒤");
   step("배율 맞추기", !!click("btnScale")); save(EDH, "배율_맞춘_뒤");
+  // 계획서 11 P3: 설비 한 대 더(배치·간격·겹침), 밑그림 그림 깔고 두 점으로 크기 맞춤
+  const eq2 = click("btnAddEq"); click("btnAddUnit"); click("btnAddBox");
+  step("둘째 설비 부품", props({ pName: "포장기", pSize: "900,700,1100", pPos: "450,350,0", pTag: "PACK_TEMP", pLabel: "포장기 온도" }));
+  ed.select(eq2); props({ pPos: "1000,200,0" }); save(EDH, "설비_겹침");
+  ed.select(eq2); props({ pPos: "4200,200,0" });
+  step("설비 옮기기(겹침 풀림)", !require(ROOT + "eqtwin/ui/static/editor_core.js").layout(ed.E.scene).some((x) => x.overlap));
+  if (D.underlay_png) {
+    const ul = await ed.uploadUnderlay(path.basename(D.underlay_png), fs.readFileSync(D.underlay_png));
+    step("밑그림 올리기", ul === 0);
+    $("ulFace").value = "floor"; $("ulPos").value = "-500,-1500,0"; $("ulOpacity").value = "0.5";
+    $("ulA").value = "100,600"; $("ulB").value = "1100,600"; $("ulLen").value = "5000";
+    step("밑그림 크기 맞춤", !!ed.applyUnderlay()); save(EDH, "밑그림_맞춘_뒤");
+  }
   const r = await ed.save();
   step("저장", !!r && r.files.every((f) => f.ok)); save(EDH, "저장_뒤");
   return r ? r.twin_url : null;

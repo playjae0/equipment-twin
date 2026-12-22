@@ -39,9 +39,9 @@ function defaultShape(type) {
   return { type: "box", w: 200, d: 100, h: 100 };
 }
 // 유닛 추가: 장면 루트(설비) 아래
-function addUnit(s, name) {
+function addUnit(s, name, equipment) {
   const id = nextId(s, "U");
-  s.nodes.push({ id, parent: rootId(s), kind: "unit", name: name || `유닛 ${id.slice(1)}`, pos: [0, 0, 0], rot: [0, 0, 0],
+  s.nodes.push({ id, parent: equipment || rootId(s), kind: "unit", name: name || `유닛 ${id.slice(1)}`, pos: [0, 0, 0], rot: [0, 0, 0],
     scale_source: "user_input", grade: "hand" });
   return id;
 }
@@ -258,9 +258,70 @@ function check(s) {
   return { errors, warnings };
 }
 
+// ---- 설비 배치(E4): 루트(설비) 여러 대, 설비 간 간격·겹침 -----------------------------------------------------
+function roots(s) { return s.nodes.filter((n) => n.parent === null); }
+function equipmentOf(s, id) { let n = byId(s, id); while (n && n.parent) n = byId(s, n.parent); return n ? n.id : null; }
+function addEquipment(s, name, grid) {
+  let k = 2;
+  const ids = new Set(s.nodes.map((n) => n.id));
+  while (ids.has("EQ" + k)) k++;
+  const id = "EQ" + k;      // 첫 설비가 EQ이므로 둘째는 EQ2
+  let x = 0;
+  for (const r of roots(s)) { const b = worldBox(s, r.id); x = Math.max(x, b ? b[3] : r.pos[0]); }
+  const g = grid || 10;
+  s.nodes.push({ id, parent: null, kind: "equipment", name: name || `설비 ${roots(s).length + 1}`, pos: [snap(x + 1000, g), 0, 0],
+    rot: [0, 0, 0], scale_source: "user_input", grade: "hand" });
+  return id;
+}
+// 두 상자 [x0,y0,z0,x1,y1,z1]: 겹침(세 축 모두 tol보다 깊이 겹침)과 최소 거리(mm, 떨어진 축만 더함)
+function boxRelation(a, b, tol) {
+  tol = tol == null ? 1e-6 : tol;
+  const sep = [0, 1, 2].map((i) => Math.max(a[i] - b[i + 3], b[i] - a[i + 3], 0));
+  const pen = [0, 1, 2].map((i) => Math.min(a[i + 3], b[i + 3]) - Math.max(a[i], b[i]));
+  const overlap = pen.every((v) => v > tol);
+  // 떼어 놓으려면: 바닥(x·y) 방향 중 덜 옮겨도 되는 쪽과 그 거리(겹친 길이)
+  const move = overlap ? (pen[0] <= pen[1] ? { axis: "x", mm: pen[0] } : { axis: "y", mm: pen[1] }) : null;
+  return { overlap, gap: Math.hypot(...sep), sep, depth: overlap ? Math.min(...pen) : 0, pen, move };
+}
+function layout(s) {
+  const rs = roots(s).filter((r) => worldBox(s, r.id));
+  const out = [];
+  for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
+    const r = boxRelation(worldBox(s, rs[i].id), worldBox(s, rs[j].id));
+    out.push(Object.assign({ a: rs[i].id, b: rs[j].id }, r));
+  }
+  return out;
+}
+
+// ---- 밑그림(E3): 그림(스캔·PPT를 그림으로 내보낸 것)을 바닥·정면·옆면에 깔고 두 점으로 크기를 맞춘다 ----------
+const FACES = { floor: "바닥(평면)", front: "정면", side: "옆면(우측면)" };
+function addUnderlay(s, path, px, face, label) {
+  s.underlays = s.underlays || [];
+  s.underlays.push({ path, label: label || path.split("/").pop(), face: face || "floor", pos: [0, 0, 0], size: [px[0], px[1]], px: [px[0], px[1]], opacity: 0.5 });
+  return s.underlays.length - 1;
+}
+// 그림 픽셀(왼쪽 위 0,0, 아래로 +) → 장면 좌표 mm
+function underlayPoint(u, p) {
+  const kx = u.size[0] / u.px[0], ky = u.size[1] / u.px[1];
+  const a = p[0] * kx, b = (u.px[1] - p[1]) * ky;
+  if (u.face === "front") return [u.pos[0] + a, u.pos[1], u.pos[2] + b];
+  if (u.face === "side") return [u.pos[0], u.pos[1] + a, u.pos[2] + b];
+  return [u.pos[0] + a, u.pos[1] + b, u.pos[2]];
+}
+// 그림 위 두 점(픽셀)과 그 사이 실제 길이 → 그림 크기(mm). 가로·세로 같은 배율
+function underlayScale(u, pa, pb, length) {
+  const d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]);
+  if (!(d > 0)) return { ok: false, why: "same_point" };
+  if (!(length > 0)) return { ok: false, why: "bad_length" };
+  const k = length / d;
+  u.size = [r4(u.px[0] * k), r4(u.px[1] * k)];
+  return { ok: true, k };
+}
+
 const API = { FORMAT, GRADE_TEXT, SHAPE_TEXT, KIND_TEXT, CORNERS, newScene, byId, children, subtree, rootId, addUnit, addPart,
   remove, duplicate, array, copySubtree, localBox, toWorld, cornersOf, corner, worldBox, moveBy, placeOnTop, dist,
-  twoPointScale, sizeFields, parts, tagged, check, snap, rotPoint };
+  twoPointScale, sizeFields, parts, tagged, check, snap, rotPoint, roots, equipmentOf, addEquipment, boxRelation, layout,
+  FACES, addUnderlay, underlayPoint, underlayScale };
 if (typeof module !== "undefined") module.exports = API;
 if (typeof window !== "undefined") window.EditorCore = API;
 })();

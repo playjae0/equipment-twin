@@ -776,6 +776,14 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
     def scene_save(req: SceneSaveReq):
         return SCN.save(S.root, req.name, req.scene)
 
+    @app.post("/api/scene/underlay")
+    async def scene_underlay_up(request: Request, file: str):
+        return SCN.upload_underlay(S.root, file, await request.body())
+
+    @app.get("/api/scene/underlay")
+    def scene_underlay(path: str, name: str = ""):
+        return FileResponse(SCN.underlay_path(S.root, name, path))
+
     @app.get("/api/scene/file")
     def scene_file(name: str, file: str):
         p = SCN.file_path(S.root, name, file)

@@ -40,6 +40,17 @@ export function geometry(sh) {
   }
   return g;
 }
+// 밑그림 면: 그림 왼쪽 아래 = pos, 가로 → (바닥·정면) x 또는 (옆면) y, 세로 → (바닥) y 또는 (정면·옆면) z
+export function underlayGeometry(u) {
+  const g = new THREE.PlaneGeometry(u.size[0], u.size[1]);
+  g.translate(u.size[0] / 2, u.size[1] / 2, 0);
+  const m = new THREE.Matrix4();
+  if (u.face === "front") m.set(1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1);       // (a,b) → (a,0,b)
+  else if (u.face === "side") m.set(0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1);   // (a,b) → (0,a,b)
+  if (u.face === "front" || u.face === "side") g.applyMatrix4(m);
+  g.translate(...u.pos);
+  return g;
+}
 export function place(obj, n) {
   obj.position.set(...(n.pos || [0, 0, 0]));
   obj.rotation.set(...(n.rot || [0, 0, 0]).map((d) => d * D2R), "ZYX");

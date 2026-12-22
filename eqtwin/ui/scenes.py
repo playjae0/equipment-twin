@@ -6,7 +6,10 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import json
+import shutil
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
@@ -44,12 +47,62 @@ def write_tags(scene: dict, path: Path) -> int:
     return n
 
 
+UL_MAX_MB = 30
+UL_EXT = {"PNG": ".png", "JPEG": ".jpg", "GIF": ".gif", "BMP": ".bmp"}
+
+
+def upload_underlay(work_root: Path, file_name: str, data: bytes) -> dict:
+    """밑그림 그림을 _scenes/_uploads/<내용 해시>.<확장자>에 둔다. 그림이 아니면 거절. 저장할 때 장면 폴더로 복사된다."""
+    if len(data) > UL_MAX_MB * 1024 * 1024:
+        raise UiError(f"그림이 너무 큼: {len(data) / 1048576:.0f}MB > {UL_MAX_MB}MB")
+    from PIL import Image
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.verify()
+        im = Image.open(io.BytesIO(data))
+        fmt, px = im.format, [int(im.size[0]), int(im.size[1])]
+    except Exception:   # noqa: BLE001 - 무엇이든 그림이 아니면 같은 안내
+        raise UiError(f"그림 파일이 아님: {file_name}")
+    if fmt not in UL_EXT:
+        raise UiError(f"받지 않는 그림 형식: {fmt} (PNG·JPG·GIF·BMP)")
+    d = root_of(work_root) / "_uploads"
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / (hashlib.sha256(data).hexdigest()[:16] + UL_EXT[fmt])
+    if not f.exists():
+        f.write_bytes(data)
+    return {"path": "_uploads/" + f.name, "px": px}
+
+
+def underlay_path(work_root: Path, name: str, path: str) -> Path:
+    """밑그림 그림 파일: 저장 전 _uploads/<파일>, 저장 뒤 장면 폴더의 underlays/<파일>. 다른 경로는 거절."""
+    head, _, base = path.partition("/")
+    if head not in ("_uploads", "underlays") or not base or "/" in base or "\\" in base or base.startswith("."):
+        raise UiError("밑그림 경로가 아님")
+    p = (root_of(work_root) / "_uploads" / base) if head == "_uploads" else (scene_dir(work_root, name) / "underlays" / base)
+    if not p.exists():
+        raise UiError(f"밑그림 그림이 없음: {base}")
+    return p
+
+
+def _keep_underlays(work_root: Path, d: Path, scene: dict) -> None:
+    """올린 그림(_uploads)을 장면 폴더 underlays/로 복사하고 경로를 바꾼다(장면 폴더만 옮겨도 그림이 따라감)."""
+    for u in scene.get("underlays") or []:
+        path = str(u.get("path", ""))
+        if path.startswith("_uploads/"):
+            src = underlay_path(work_root, d.name, path)
+            (d / "underlays").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, d / "underlays" / src.name)
+            u["path"] = "underlays/" + src.name
+
+
 def save(work_root: Path, name: str, scene: dict) -> dict:
     d = scene_dir(work_root, name)
     r = SC.check(scene)
     if r["errors"]:
         raise UiError("장면 검사 실패: " + ", ".join(f"{a}({b})" for a, b in r["errors"][:6]))
     s = SC.normalize(scene)
+    d.mkdir(parents=True, exist_ok=True)
+    _keep_underlays(work_root, d, s)
     from ..scene import build as SB   # CadQuery를 쓸 때만 읽는다
     d.mkdir(parents=True, exist_ok=True)
     rep = SB.export_all(s, d)
@@ -65,8 +118,10 @@ def save(work_root: Path, name: str, scene: dict) -> dict:
     no_dwg = sum(1 for n in SC.parts(s) if not (n.get("dwg_no") or "").strip())
     out = {"name": d.name, "dir": str(d), "files": files, "parts": n_parts, "tagged": tagged, "no_dwg": no_dwg,
            "untagged": n_parts - tagged, "warnings": [list(w) for w in r["warnings"]],
+           "scene": s,
            "twin_url": f"/twin?path={quote(str(d / 'scene.glb'))}&tags={quote(str(d / 'tags.csv'))}"}
-    (d / "save.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    (d / "save.json").write_text(json.dumps({k: v for k, v in out.items() if k != "scene"}, ensure_ascii=False, indent=1),
+                                 encoding="utf-8")
     return out
 
 
