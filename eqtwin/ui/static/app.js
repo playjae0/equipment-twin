@@ -126,7 +126,7 @@ function renderState() {
 
 // ---- 도면 그림·영역 -----------------------------------------------------------------
 async function selectDrawing(stem) {
-  S.stem = stem; S.sel = -1; S.dirty = false;
+  S.stem = stem; S.sel = -1; S.dirty = false; S.lastRerun = null;
   renderState();
   $("sheetName").textContent = "도면: " + stem;
   $("partDetail").innerHTML = "";
@@ -246,6 +246,7 @@ async function runDrawing() {
   if (!S.stem) { status("도면을 고르세요. 먼저 설비 폴더를 열어야 도면 목록이 나옵니다", true); return false; }
   if (S.dirty && !(await saveRegions())) return false;
   const ok = await guard("실행 시작", async () => {
+    S.lastRerun = null;
     S.job = await api("POST", "/api/run", { stem: S.stem });
     renderRun();
     return "실행 중: 단계가 끝날 때마다 오른쪽에 표시됩니다";
@@ -412,6 +413,7 @@ async function rerunCode(part, code) {
     const msg = `${label}: ${CODE_TEXT[r.code] || r.code} · 선 일치 ${pct(v.score)} · 치수 맞음 ${v.dims_ok ?? 0}/${v.dims_checked ?? 0} (시도 ${r.attempt}번째)`;
     if (m) { m.textContent = "다시 돌린 결과 → " + msg; m.className = "msg " + (r.code === "MODEL_PASS" ? "ok" : "err"); }
     S.lastRerun = { label, code: r.code };
+    S.state = await api("GET", "/api/state"); renderState();
     await refreshRun();
     return msg;
   });

@@ -10,11 +10,11 @@ const REASON_TEXT = { OUT_FREEFORM: "자유 곡선은 꺾은선으로 근사", O
   OUT_ASSEMBLY_EXACT: "조립도에서 상자로 둠", OUT_PURCHASED: "구매품", OUT_THREAD_WELD: "나사·용접·거칠기는 표시만 있고 형상에 없음" };
 // 경고: [무슨 일, 할 일]
 const WARN_TEXT = {
-  node_no_tag: ["태그가 연결되지 않은 부품", "태그 표에서 그 부품 ID 줄의 태그 칸(tag)을 채우면 상태 색이 붙습니다"],
+  node_no_tag: ["태그가 연결되지 않은 부품", "태그 표에서 그 부품 ID 줄의 태그 칸을 채우면 상태 색이 붙습니다"],
   tag_no_node: ["장면에 없는 부품 ID를 가리키는 태그", "태그 표의 부품 ID 칸(node_id)이 장면의 부품 ID(예: U1.P2)와 같은지 확인하세요"],
-  no_tag_table: ["태그 표를 주지 않음", "작업대 [조립 실행]이 만든 tags.csv의 태그 칸(tag)을 채워 위 태그 표 칸에 경로를 넣고 [장면 열기]를 누르면 상태 색이 붙습니다"],
+  no_tag_table: ["태그 표를 주지 않음", "작업대 [조립 실행]이 만든 tags.csv의 태그 칸을 채운 뒤, 그 파일 경로를 위 [태그 표] 칸에 넣고 [장면 열기]를 누르면 상태 색이 붙습니다"],
   tag_table_missing: ["태그 표 파일을 찾지 못함", "태그 표 경로를 확인하세요"],
-  bad_row: ["부품 ID나 태그가 비어 있는 태그 표 줄", "그 줄의 부품 ID 칸(node_id)과 태그 칸(tag)을 채우거나 줄을 지우세요"],
+  bad_row: ["부품 ID나 태그가 비어 있는 태그 표 줄", "그 줄의 부품 ID 칸과 태그 칸을 채우거나 줄을 지우세요"],
   duplicate_node: ["같은 부품이 태그 표에 두 번 나옴", "한 부품에 한 줄만 남기세요"],
   bad_threshold: ["숫자가 아닌 기준값(warn·alarm)", "주의·경보 기준값 칸(warn·alarm)을 숫자로 고치세요. 비우면 75·90을 씁니다"],
   signal_file_missing: ["신호 파일을 찾지 못함", "신호 CSV 경로를 확인하세요. 비우면 가짜 신호로 봅니다"],
@@ -82,7 +82,9 @@ function renderSummary() {
     box.appendChild(d);
   }
   next(s.tagged ? "부품을 누르면 도면번호와 태그 값이 나옵니다. 색은 1초마다 신호에 따라 바뀝니다."
-    : "태그가 하나도 연결되지 않았습니다. 위 태그 표 칸에 넣은 CSV의 태그 칸(tag)을 채운 뒤 [장면 열기]를 다시 누르세요. 부품을 누르면 도면번호는 지금도 볼 수 있습니다.");
+    : counts.no_tag_table
+      ? "태그 표가 없어 상태 색이 없습니다. 작업대 [조립 실행]이 만든 tags.csv의 태그 칸을 채운 뒤, 그 파일 경로를 위 [태그 표] 칸에 넣고 [장면 열기]를 누르세요. 부품을 누르면 도면번호는 지금도 볼 수 있습니다."
+      : "넣은 태그 표에 연결된 태그가 없습니다. 표의 부품 ID가 오른쪽 부품 목록의 ID와 같은지, 태그 칸이 채워졌는지 확인하고 [장면 열기]를 다시 누르세요.");
 }
 
 async function tick(t) {
@@ -112,7 +114,7 @@ function renderStates() {
     const r = el("div", { class: "srow " + s.state + (id === T.sel ? " on" : ""), onclick: () => select(id) });
     r.appendChild(el("span", { class: "nm" }, `${T.names[id] || id} (${id})`));
     if (s.tag) {
-      r.appendChild(el("span", {}, `${s.label || s.tag} ${s.value != null ? s.value : "-"}`));
+      r.appendChild(el("span", {}, `${s.label || s.tag} ${s.value != null ? s.value : "값 없음"}`));
       r.appendChild(el("span", { class: "small" }, STATE_TEXT[s.state] || "확인 필요"));
     } else r.appendChild(el("span", { class: "small" }, "태그 없음"));
     box.appendChild(r);
@@ -128,11 +130,11 @@ async function select(id) {
 async function renderInfo(id) {
   const n = await api("GET", `/api/twin/info?id=${encodeURIComponent(id)}`);
   const s = (T.state && T.state.nodes[id]) || {};
-  const rows = [["부품 ID", n.id], ["이름", n.name || "(없음)"], ["도면번호", n.dwg_no || "(도면에 없음)"], ["개정", n.rev || "(도면에 없음)"],
+  const rows = [["부품 ID", n.id], ["이름", n.name || "(없음)"], ["도면번호", n.dwg_no || "(도면에 없음)"], ["개정번호", n.rev || "(도면에 없음)"],
     ["부품표 번호", n.item_no || "(없음)"], ["형상", SRC_TEXT[n.source] || "기타"],
     ["참고", (n.reasons || []).map((r) => REASON_TEXT[r] || "기타").join(" · ") || "없음"],
-    ["태그", s.tag ? `${s.label || ""} ${s.tag}`.trim() : "연결 안 됨(태그 표에서 연결)"], ["값", s.value != null ? String(s.value) : "-"],
-    ["상태", STATE_TEXT[s.state] || "-"]];
+    ["태그", s.tag ? `${s.label || ""} ${s.tag}`.trim() : "연결 안 됨(태그 표에서 연결)"], ["값", s.value != null ? String(s.value) : (s.tag ? "없음(신호가 아직 오지 않음)" : "없음(태그가 연결되지 않음)")],
+    ["상태", STATE_TEXT[s.state] || "태그 없음"]];
   const box = $("nodeInfo");
   box.innerHTML = "";
   const tb = el("table", { class: "kv" });

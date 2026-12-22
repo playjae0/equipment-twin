@@ -22,6 +22,15 @@ INTERNAL = re.compile(r"\b(MODEL_[A-Z]+|OUT_[A-Z_]+|LLM_UNSET|READ_[A-Z]+|S\d(?:
                       r"third|first|models|box|purchased_\w+|photo_\w+|undefined|null|NaN|None|node_no_tag|tag_no_node|no_tag_table|\w+_missing)\b")
 
 
+def _button_span(m):
+    attrs = m.group(1)
+    if re.search(r'class="', attrs):
+        attrs = re.sub(r'class="', 'class="button ', attrs, count=1)
+    else:
+        attrs += ' class="button"'
+    return f'<span role="button"{attrs}>{m.group(2)}</span>'
+
+
 def _rgb(c):
     if c is None:
         return None
@@ -81,9 +90,11 @@ def main(argv) -> int:
         src = f.read_text(encoding="utf-8")
         # WeasyPrint는 textarea를 한 줄로만 그린다: 브라우저처럼 여러 줄이 보이게 pre로 바꿔 그린다
         src = re.sub(r"<textarea([^>]*)>(.*?)</textarea>",
-                     lambda m: f'<pre{m.group(1)} style="border:1px solid var(--btn-line, #888);padding:4px;margin:0;'
-                               f'min-height:22em;max-height:30em;overflow:hidden;background:var(--input, #fff);font-size:12px">'
+                     lambda m: f'<pre data-ta{m.group(1)} style="border:1px solid var(--btn-line, #888);padding:4px;margin:0;'
+                               f'overflow:hidden;background:var(--input, #fff);font-size:12px">'
                                f'{m.group(2)}</pre>', src, flags=re.S)
+        # WeasyPrint는 button 글자를 아래로 잘라 그린다(같은 CSS의 span은 바르게 그림): class "button"을 단 span으로 바꿔 그린다
+        src = re.sub(r"<button([^>]*)>(.*?)</button>", _button_span, src, flags=re.S)
         for th in themes:
             html = src if th == "light" else src.replace("<html", '<html data-theme="dark"', 1)
             for w in widths:

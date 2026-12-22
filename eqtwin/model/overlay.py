@@ -24,6 +24,10 @@ def _path(s: dict) -> str:
     return f"M{a0[0]:.3f} {a0[1]:.3f} A{r:.3f} {r:.3f} 0 {1 if span > 180 else 0} 1 {a1[0]:.3f} {a1[1]:.3f}"
 
 
+# 겹쳐 보기 그림 제목에 쓰는 뷰 이름(화면 표시용)
+VIEW_KO = {"front": "정면", "top": "평면", "left": "좌측면", "right": "우측면", "side_right": "우측면", "bottom": "저면", "back": "배면"}
+
+
 def overlay_svg(part: dict, shape, view: str, px: int = 640) -> str:
     """part: 읽기 결과 부품, shape: 모델(외곽 최소점 = 원점). 좌표는 뷰 국소(mm), 위가 +y."""
     dm = part["geom"][view]["merged"]
@@ -50,8 +54,8 @@ def overlay_svg(part: dict, shape, view: str, px: int = 640) -> str:
     sw = 1.0 / k
     body = "".join(f'<path d="{_path(s)}" stroke="{col}" stroke-width="{lw * sw:.4f}" fill="none"{dash}/>'
                    for col, s, dash, lw in layers)
-    legend = (f'<text x="4" y="14" font-size="12" fill="#333">{view}: 회색 도면 · 파랑 모델 · 빨강 도면에만 {nm} · '
-              f'주황 모델에만 {ne}</text>')
+    legend = (f'<text x="4" y="14" font-size="12" fill="#333">{VIEW_KO.get(view, view)}: 도면에만 있는 선(빨강) {nm} · '
+              f'모델에만 있는 선(주황) {ne}</text>')
     H = int(math.ceil((h + 2 * pad) * k)) + 20
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{H}" viewBox="0 0 {px} {H}">{legend}'
             f'<g transform="translate(0,{H}) scale({k:.5f},{-k:.5f}) translate({pad:.3f},{pad:.3f})">{body}</g></svg>')
