@@ -59,7 +59,7 @@ def view_geometry(v: dict, tol: float) -> dict:
     o, k = v["origin"], v["scale"]
     by = defaultdict(list)
     for e in v["ents"]:
-        if e["type"] not in ("line", "arc", "circle"):
+        if e["type"] not in ("line", "arc", "circle") or e["role"] == "cutplane":
             continue
         role = e["role"] if e["role"] in ("hidden", "center", "phantom") else "outline"
         s = to_local({kk: e[kk] for kk in ("type", "p", "c", "r", "a0", "a1") if kk in e} | {"ids": [e["id"]]}, o, k)

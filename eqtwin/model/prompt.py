@@ -10,7 +10,8 @@ GUIDES = """너는 2D 기계 도면을 읽고 CadQuery 2.8 코드로 3D 솔리�
   json 키: "part"(무엇인지 한 줄), "views"(뷰마다 무엇이 보이는지 한 줄), "plan"(모델링 순서 3~8줄), "assumed"(도면에 없어 가정한 값 목록).
 [2 선 읽기] 보이는 선=바깥 모서리, 숨은선=안 보이는 모서리(구멍·안쪽 홈), 중심선=축·구멍 중심. 원 하나와 이웃 뷰의 평행선 두 줄(c±r)은 원통이다. 그 선이 숨은선이면 구멍, 보이는 선이면 보스·축.
 [3 기호] Ø=지름, R=반지름, M=나사(호칭 지름 원통으로만), n×=같은 것 n개, C=모따기, (값)=참고 치수. GD&T·거칠기 기호는 형상에 쓰지 않는다.
-[4 뷰 → 좌표] 3각법. 모델 축: X 오른쪽, Y 안쪽(깊이), Z 위. 외곽 상자 최소점 = 원점, 크기 = dwg.size(Dx, Dy, Dz).
+[4 뷰 → 좌표] 요약의 views 이름은 투영법(projection)을 반영해 이미 정해져 있다. projection.by가 default면 투영법을 도면에서 못 읽은 것이니 뷰 이름을 정렬·크기로 확인하고 다르면 assumed에 적는다.
+  3각법 기준 설명. 모델 축: X 오른쪽, Y 안쪽(깊이), Z 위. 외곽 상자 최소점 = 원점, 크기 = dwg.size(Dx, Dy, Dz).
   front: 뷰 (u, v) = (X, Z), 가까운 면 Y=0, 안쪽 = +Y.   top: (u, v) = (X, Y), 가까운 면 Z=Dz, 안쪽 = -Z.
   right: (u, v) = (Y, Z), 가까운 면 X=Dx, 안쪽 = -X.   left: (u, v) = (Dy-Y, Z), 가까운 면 X=0.
   bottom: (u, v) = (X, Dy-Y), 가까운 면 Z=0.            back: (u, v) = (Dx-X, Z), 가까운 면 Y=Dy.
@@ -77,7 +78,8 @@ def brief(summary: dict, geom: Optional[dict] = None) -> dict:
     s = summary
     return {
         "part": s.get("part"), "size": s.get("size"),
-        "projection": (s.get("projection") or {}).get("method"),
+        "projection": {"method": (s.get("projection") or {}).get("method"),
+                       "by": ((s.get("projection") or {}).get("evidence") or {}).get("used")},
         "views": [{k: v.get(k) for k in KEEP_VIEW if k in v} for v in s.get("views", [])],
         "loops": {k: {kk: l[kk] for kk in ("view", "kind", "area", "n_segs", "parent", "bbox") if kk in l}
                   for k, l in (s.get("loops") or {}).items()},
