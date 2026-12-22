@@ -363,11 +363,21 @@ class Viewer {
     }
   }
 
+  _bg() {
+    // 바탕색은 화면 테마(CSS의 canvas 바탕)를 따른다. 읽지 못하면 밝은 회색
+    try {
+      const c = getComputedStyle(this.canvas).backgroundColor.match(/\d+(\.\d+)?/g).map(Number);
+      if (c.length >= 3) return [c[0] / 255, c[1] / 255, c[2] / 255];
+    } catch (e) { /* 시험 흉내 문맥 */ }
+    return [0.90, 0.92, 0.95];
+  }
+
   draw() {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(0.90, 0.92, 0.95, 1);
+    const bg = this._bg();
+    gl.clearColor(bg[0], bg[1], bg[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this._drawAll(false);
   }

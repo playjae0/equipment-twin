@@ -179,7 +179,7 @@ def test_ui_stage_shown_while_llm_runs_then_overlay_and_code(testset, tmp_path):
     for _ in range(200):
         j = c.get("/api/run/state", params={"stem": stem}).json()
         names = [(s["name"], s["status"]) for s in j["stages"]]
-        if any(n.startswith("S2~S6") and st == "running" for n, st in names):
+        if any("모델 만들기(LLM)" in n and st == "running" for n, st in names):
             seen = names
             break
         time.sleep(0.05)
@@ -191,7 +191,7 @@ def test_ui_stage_shown_while_llm_runs_then_overlay_and_code(testset, tmp_path):
             break
         time.sleep(0.1)
     assert j["status"] == "ok", j
-    assert "MODEL_PASS" in j["stages"][-1]["note"]
+    assert j["stages"][-1]["note"].startswith("통과") and j["stages"][-1]["status"] == "ok"
     parts = c.get("/api/parts", params={"stem": stem}).json()
     assert parts[0]["code"] == "MODEL_PASS" and set(parts[0]["views"]) >= {"front", "top"}
     svg = c.get("/api/overlay.svg", params={"stem": stem, "part": parts[0]["part"], "view": "front"})

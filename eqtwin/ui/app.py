@@ -25,7 +25,40 @@ from .files import (UiError, default_drawings_root, folders_note, list_folders, 
 STATIC = Path(__file__).resolve().parent / "static"
 DOWNLOADABLE = {"model.step", "model.glb", "s0.json", "run.json", "regions.json", "regions_auto.json", "calls.jsonl",
                 "drawing.json", "summary.json", "dwg.json"}
+FILE_LABELS = {"model.step": "3D 모델(STEP)", "model.glb": "3D 모델(glb)", "s0.json": "도면 개체 요약", "run.json": "실행 기록",
+               "regions.json": "영역", "regions_auto.json": "자동 영역"}
+METHOD_TEXT = {"third": "3각법", "first": "1각법"}
+CODE_TEXT = {"MODEL_PASS": "통과", "MODEL_BEST": "기준 미달(가장 나은 후보)", "MODEL_FAIL": "실패", "LLM_UNSET": "LLM 없음"}
+WARN_READ_TEXT = {"extent_mismatch": "외곽 크기와 치수가 다름", "dim_override": "그림과 다른 값으로 덮어쓴 치수",
+                  "count_mismatch": "개수 표기와 그림이 다름", "dim_target_missing": "치수가 가리키는 선을 못 찾음",
+                  "depth_unknown": "깊이 치수가 없어 추정", "method_default": "투영법 표시가 없어 3각법으로 봄"}
 REGION_KINDS = ("view", "part", "iso", "section", "detail", "table", "title", "other")
+
+
+def pct(v) -> str:
+    try:
+        return f"{float(v) * 100:.0f}%"
+    except (TypeError, ValueError):
+        return "-"
+
+
+def is_assembly(res: Optional[dict]) -> bool:
+    """조립도: 부품표와 풍선이 함께 있는 도면(assy.run.scan과 같은 판정)."""
+    if not res:
+        return False
+    sh = res["s1"]["sheets"]
+    return bool([r for s in sh for r in s.get("bom", [])]) and bool([b for s in sh for b in s.get("balloons", [])])
+
+
+def part_label(key: str, res: Optional[dict] = None) -> str:
+    """S001.P1 → '부품 1'(도곽이 여럿이면 '도곽 2 부품 1'). 화면 표시용."""
+    import re
+    m = re.match(r"S(\d+)\.P(\d+)", key or "")
+    if not m:
+        return key
+    n_sheets = len(res["s1"]["sheets"]) if res else 1
+    return (f"도곽 {int(m.group(1))} 부품 {int(m.group(2))}" if n_sheets > 1 or int(m.group(1)) > 1
+            else f"부품 {int(m.group(2))}")
 
 
 class OpenReq(BaseModel):
@@ -210,7 +243,7 @@ class Session:
         j["stages"].append(st)
         try:
             out = fn(lambda msg: st.__setitem__("note", str(msg).strip()[:200])) if live else fn()
-            st["status"] = "ok"
+            st["status"] = out.get("status", "ok") if isinstance(out, dict) else "ok"
             st["note"] = out.get("note", st["note"]) if isinstance(out, dict) else st["note"]
             return out
         except Exception as e:
@@ -229,18 +262,27 @@ class Session:
                 (d / "s0.json").write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
                 return {"note": f"엔티티 {st['total']['entities']} · 레이어 {len(st['layers'])} · "
                                 f"치수 {st['types'].get('DIMENSION', 0)}"}
-            self._stage(j, "S0 도면 읽기", s0)
-            self._stage(j, "S1 시트 나누기·선계산", lambda: self._read(stem, d))
+            self._stage(j, "도면 열기", s0)
+            self._stage(j, "도면 읽기(부품·뷰 나누기)", lambda: self._read(stem, d))
             ans = self.dxf(stem).parent / f"{stem}.answer.json"
             client = self.llm_client()
-            if client is not None:
-                for p in self.reads[stem]["parts"]:
+            res = self.reads[stem]
+            if is_assembly(res):
+                j["assembly_sheet"] = True
+                self._stage(j, "조립도 확인", lambda: {"note": "조립도입니다(부품표·풍선 있음). 단품 모델은 만들지 않습니다. "
+                                                         "왼쪽 [조립 실행]으로 부품을 배치하세요", "status": "info"})
+            elif client is not None:
+                for p in res["parts"]:
                     key = f"{p['sheet']}.{p['part']}"
-                    self._stage(j, f"S2~S6 {key} LLM 모델링", lambda note, p=p, key=key: self._model_part(
+                    self._stage(j, f"{part_label(key, res)} 모델 만들기(LLM)", lambda note, p=p, key=key: self._model_part(
                         stem, d, p, key, client, note), live=True)
                 self._compose(d)
             elif ans.exists():
                 self._stage(j, "시험 세트 정답 모델", lambda: self._answer_model(ans, d))
+            else:
+                self._stage(j, "부품 모델 만들기", lambda: {"note": "LLM이 설정되지 않아 건너뛰었습니다. 부품 모델 칸의 "
+                                                         "[코드 고치기]로 코드를 직접 넣거나, config/inhouse.yaml에 LLM을 적으세요",
+                                                         "status": "warn"})
             j["status"] = "ok"
         except Exception as e:     # 단계 기록에 이미 남김
             j["status"] = "fail"
@@ -257,8 +299,9 @@ class Session:
         pd = d / "parts" / key
         r = run_part(p, Caller(client, CallLog(pd, getattr(client, "name", "llm"))), pd, log=note, sheet=sh)
         v = (next((a for a in r["attempts"] if a["n"] == r["best"]), {}) or {}).get("verify") or {}
-        return {"note": f"{r['code']} · 점수 {v.get('score')} · 치수 {v.get('dims_ok')}/{v.get('dims_checked')} · "
-                        f"호출 {sum(r['calls'].values())}"}
+        return {"note": f"{CODE_TEXT.get(r['code'], r['code'])} · 선 일치 {pct(v.get('score'))} · 치수 맞음 "
+                        f"{v.get('dims_ok', 0)}/{v.get('dims_checked', 0)} · LLM 호출 {sum(r['calls'].values())}번",
+                "status": "ok" if r["code"] == "MODEL_PASS" else "warn" if r["code"] == "MODEL_BEST" else "fail"}
 
     def _compose(self, d: Path) -> None:
         """부품 모델들을 옆으로 늘어놓아 화면 3D용 model.step 하나로(조립 배치는 assembly 명령)."""
@@ -295,7 +338,7 @@ class Session:
         keys += sorted(x.name for x in (d / "parts").glob("*") if x.is_dir() and x.name not in keys)
         for k in keys:
             rp = d / "parts" / k / "result.json"
-            row = {"part": k, "code": None}
+            row = {"part": k, "label": part_label(k, self.reads.get(stem)), "code": None}
             if rp.exists():
                 r = json.loads(rp.read_text(encoding="utf-8"))
                 a = next((x for x in r.get("attempts", []) if x["n"] == r.get("best")), {}) or {}
@@ -332,8 +375,90 @@ class Session:
         if r["code"] != "MODEL_FAIL":
             self._compose(d)
         last = r["attempts"][-1]
-        return {"part": key, "code": r["code"], "attempt": last["n"], "verify": last.get("verify"),
-                "error": (last["run"].get("error") or {}).get("type") if not last["run"]["ok"] else None}
+        err = last["run"].get("error") or {}
+        return {"part": key, "code": r["code"], "code_text": CODE_TEXT.get(r["code"], r["code"]), "attempt": last["n"],
+                "verify": last.get("verify"),
+                "error": (f"{err.get('type', '')}: {str(err.get('message', ''))[:200]}".strip(": ")
+                          if not last["run"]["ok"] else None),
+                "error_line": err.get("line") if not last["run"]["ok"] else None}
+
+    def files(self, stem: str) -> List[dict]:
+        """내려받을 수 있는(이미 있는) 파일만. glb는 STEP이 있으면 그때 만든다."""
+        d = self.stem_dir(stem)
+        out = []
+        for name, label in FILE_LABELS.items():
+            p = d / name
+            ok = p.exists() or (name == "model.glb" and (d / "model.step").exists())
+            if ok:
+                out.append({"name": name, "label": label, "kb": round(p.stat().st_size / 1024, 1) if p.exists() else None})
+        return out
+
+    # ---- 조립(설비 폴더 하나) ---------------------------------------------------------------------
+    def assembly_dir(self) -> Path:
+        return self.work() / "_assembly"
+
+    def assembly_state(self) -> dict:
+        j = getattr(self, "assy_job", None)
+        if j is None or j.get("src") != str(self.src):
+            p = self.assembly_dir() / "ui_assembly.json" if self.src else None
+            if p is not None and p.exists():
+                return json.loads(p.read_text(encoding="utf-8"))
+            return {"status": "none"}
+        return {k: v for k, v in j.items() if k != "t0"}
+
+    def assembly_run(self) -> dict:
+        if self.dxf_dir is None:
+            raise UiError("먼저 설비 폴더를 여세요")
+        j = getattr(self, "assy_job", None)
+        if j and j.get("status") == "running":
+            return self.assembly_state()
+        self.assy_job = {"status": "running", "src": str(self.src), "note": "조립도·부품도 읽는 중", "t0": time.time()}
+        threading.Thread(target=self._assembly, args=(self.assy_job,), daemon=True).start()
+        return self.assembly_state()
+
+    def _assembly(self, j: dict) -> None:
+        from ..assy import run as AR
+        from ..twin.scene import load_scene, write_tag_template
+        out = self.assembly_dir()
+        try:
+            client = self.llm_client()
+            model_fn = None
+            if client is not None:
+                from ..cad import export as E
+                from ..llm.calls import CallLog, Caller
+                from ..model.pipeline import run_part
+
+                def model_fn(part, d):
+                    r = run_part(part, Caller(client, CallLog(d, getattr(client, "name", "llm"))), d)
+                    return E.load(d / "model.step") if (d / "model.step").exists() and r["code"] != "MODEL_FAIL" else None
+            rep = AR.assemble(self.dxf_dir, out, models=self.work(), model_fn=model_fn,
+                              log=lambda m: j.__setitem__("note", str(m).strip()[:200]))
+            n = AR.numbers(rep)
+            glb = out / "assembly.glb"
+            tags = out / "tags.csv"
+            if glb.exists() and not tags.exists():
+                write_tag_template(load_scene(glb)["nodes"], tags)
+            items = []
+            for u in rep.get("units", []):
+                for it in u.get("items", []):
+                    srcs = sorted({i.get("source", "") for i in it.get("instances", [])})
+                    items.append({"no": it.get("no"), "name": it.get("name"), "dwg_no": it.get("dwg_no"),
+                                  "qty": it.get("qty"), "placed": len(it.get("instances", [])), "sources": srcs,
+                                  "reasons": it.get("reasons", []), "warnings": [w.get("code") for w in it.get("warnings", [])]})
+            j.update(status="ok" if glb.exists() else "fail", numbers=n, items=items,
+                     warnings=[w.get("code") for w in rep.get("warnings", [])] +
+                     [w.get("code") for u in rep.get("units", []) for w in u.get("warnings", [])],
+                     glb=str(glb) if glb.exists() else None, tags=str(tags) if tags.exists() else None,
+                     note="조립 끝" if glb.exists() else "조립도(부품표와 풍선이 있는 도면)를 찾지 못했습니다")
+            if glb.exists():
+                from urllib.parse import quote
+                j["twin_url"] = f"/twin?path={quote(str(glb))}&tags={quote(str(tags))}"
+        except Exception as e:   # noqa: BLE001 - 화면에 이유를 보인다
+            j.update(status="fail", note=f"조립 중 오류: {type(e).__name__}: {e}"[:300])
+        j["sec"] = round(time.time() - j["t0"], 2)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "ui_assembly.json").write_text(json.dumps({k: v for k, v in j.items() if k != "t0"}, ensure_ascii=False,
+                                                         indent=1), encoding="utf-8")
 
     def _read(self, stem: str, d: Path) -> dict:
         """도면 읽기: drawing·summary·dwg.json, 자동 영역(regions_auto.json), 뷰별 형상선 크롭.
@@ -349,10 +474,17 @@ class Session:
             (d / "regions.json").write_text(json.dumps(auto, ensure_ascii=False, indent=1), encoding="utf-8")
         RC.write_crops(res, d / "crops")
         n_v = sum(len(p["views"]) for p in res["parts"])
-        n_w = sum(len(p["summary"]["consistency"]) for p in res["parts"])
-        meth = ",".join(sorted({s["method"] for s in res["s1"]["sheets"]}))
-        return {"note": f"도곽 {len(res['s1']['sheets'])} · 부품 {len(res['parts'])} · 뷰 {n_v} · "
-                        f"투영 {meth} · 경고 {n_w}"}
+        ws = [c.get("code", "") for p in res["parts"] for c in p["summary"]["consistency"]]
+        meth = ",".join(sorted({METHOD_TEXT.get(s["method"], s["method"]) for s in res["s1"]["sheets"]}))
+        wtxt = ""
+        if ws:
+            cnt: Dict[str, int] = {}
+            for w in ws:
+                t = WARN_READ_TEXT.get(w, "기타 확인 필요")
+                cnt[t] = cnt.get(t, 0) + 1
+            wtxt = " · 확인할 점 " + ", ".join(f"{k} {v}" for k, v in cnt.items())
+        return {"note": f"도곽 {len(res['s1']['sheets'])} · 부품 {len(res['parts'])} · 뷰 {n_v} · 투영 {meth}{wtxt}",
+                "status": "warn" if ws else "ok"}
 
     def _answer_model(self, ans: Path, d: Path) -> dict:
         """시험 세트 도면이면 정답 CadQuery 모델을 실행해 model.step으로(화면·내보내기 경로 점검용)."""
@@ -489,6 +621,18 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
     def rerun(req: CodeReq):
         return S.rerun(req.stem, req.part, req.code)
 
+    @app.get("/api/files")
+    def files(stem: str):
+        return S.files(stem)
+
+    @app.post("/api/assembly")
+    def assembly_run():
+        return S.assembly_run()
+
+    @app.get("/api/assembly/state")
+    def assembly_state():
+        return S.assembly_state()
+
     @app.get("/twin")
     def twin_page():
         return FileResponse(STATIC / "twin.html")
@@ -499,7 +643,9 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
 
     @app.get("/api/twin/summary")
     def twin_summary():
-        return S.twin_summary()
+        if S.twin is None:
+            return {"opened": False}
+        return S.twin_summary() | {"opened": True}
 
     @app.get("/api/twin/scene")
     def twin_scene():

@@ -34,7 +34,7 @@ FORBIDDEN = [
 
 
 def test_version():
-    assert __version__ == "0.30.0"
+    assert __version__ == "0.31.0"
 
 
 @pytest.mark.parametrize("code", FORBIDDEN)
@@ -177,10 +177,10 @@ def test_ui_open_sheet_regions_run(client):
     j = _wait(c, stem)
     assert j["status"] == "ok", j
     names = [s["name"] for s in j["stages"]]
-    assert names[0].startswith("S0") and any("정답" in n for n in names)
+    assert names[0] == "도면 열기" and any("정답" in n for n in names)
     m = c.get("/api/model", params={"stem": stem}).json()
     assert m["meshes"] and m["instances"]
-    assert any(n.startswith("S1") for n in names)
+    assert any(n.startswith("도면 읽기") for n in names)
     for name in ("model.step", "model.glb", "s0.json", "run.json", "regions.json", "summary.json", "dwg.json",
                  "drawing.json", "regions_auto.json"):
         r = c.get("/api/file", params={"stem": stem, "name": name})

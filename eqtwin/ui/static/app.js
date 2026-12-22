@@ -7,7 +7,18 @@ const S = {
   job: null, timer: null, model: null, viewer: null, drag: null, lastUpload: null,
 };
 const KIND_TEXT = { view: "뷰", part: "부품", iso: "등각도", section: "단면도", detail: "상세도", table: "부품표", title: "표제란", other: "기타" };
-const FILE_TEXT = { "model.step": "STEP", "model.glb": "glb", "s0.json": "도면 요약", "run.json": "실행 기록", "regions.json": "영역", "calls.jsonl": "LLM 호출" };
+const CODE_TEXT = { MODEL_PASS: "통과", MODEL_BEST: "기준 미달(가장 나은 후보)", MODEL_FAIL: "실패", LLM_UNSET: "LLM 없음" };
+const CODE_CLASS = { MODEL_PASS: "ok", MODEL_BEST: "warn", MODEL_FAIL: "fail", LLM_UNSET: "warn" };
+const REASON_TEXT = { OUT_FREEFORM: "자유 곡선은 꺾은선으로 근사", OUT_MISSING_INFO: "도면에 없는 값(깊이 등)은 추정",
+  OUT_ASSEMBLY_EXACT: "조립도에서 상자로 둠", OUT_PURCHASED: "구매품", OUT_THREAD_WELD: "나사·용접·거칠기는 표시만 있고 형상에 없음" };
+const VIEW_TEXT = { front: "정면", top: "평면", left: "좌측면", right: "우측면", side_right: "우측면", bottom: "저면", back: "배면" };
+const RUN_TEXT = { ok: "끝남", fail: "실패", running: "실행 중", none: "아직 실행 안 함" };
+const SRC_TEXT = { models: "부품 모델", llm: "LLM 모델", solid: "부품 모델", box: "외곽 상자", purchased_step: "구매품 STEP",
+  purchased_box: "구매품 상자" };
+const ASSY_WARN_TEXT = { no_assembly_sheet: "조립도(부품표와 풍선이 있는 도면)가 없음", unit_dwg_no_missing: "조립도 도면번호 없음",
+  unit_rev_missing: "조립도 개정번호 없음", dwg_no_missing: "도면번호 없음", rev_missing: "개정번호 없음",
+  no_drawing: "부품도 없음(상자로 둠)", low_score: "배치 점수 낮음", box_fallback: "상자로 둠" };
+const pct = (v) => (v == null || isNaN(Number(v)) ? "-" : Math.round(Number(v) * 100) + "%");
 
 // ---- 공통 --------------------------------------------------------------------------
 async function api(method, path, body) {
@@ -50,19 +61,20 @@ async function loadFolders() {
   const d = await api("GET", "/api/folders");
   const sel = $("folderSel");
   sel.innerHTML = "";
-  sel.appendChild(el("option", { value: "" }, `폴더 목록 (${d.folders.length}개, 기준 ${d.root})`));
+  sel.appendChild(el("option", { value: "" }, d.folders.length ? `도면 폴더 고르기 (${d.folders.length}개)` : "도면 폴더 없음"));
   for (const f of d.folders) {
     const tag = f.source === "upload" ? "올림: " : "";
     sel.appendChild(el("option", { value: f.path }, `${tag}${f.name} · DXF ${f.dxf}${f.dwg ? ` · DWG ${f.dwg}` : ""}`));
   }
   sel.onchange = () => { if (sel.value) $("folderPath").value = sel.value; };
-  if (d.note) status(d.note);
+  S.folderNote = d.note || "";
+  renderNext();
   return d;
 }
 
 async function openFolder(path) {
   path = (path || $("folderPath").value || "").trim();
-  if (!path) { status("설비 폴더 경로가 비었습니다", true); return false; }
+  if (!path) { status("설비 폴더 경로가 비었습니다. 목록에서 고르거나 경로를 넣으세요", true); return false; }
   return guard("폴더 열기", async () => {
     S.state = await api("POST", "/api/open", { path });
     S.stem = null; S.job = null; S.regions = []; S.sel = -1;
@@ -70,8 +82,9 @@ async function openFolder(path) {
     const ds = S.state.drawings;
     const c = S.state.convert;
     if (c && c.failed && c.failed.length) throw new Error(c.message);
-    if (!ds.length) throw new Error("도면(DXF)이 없음");
+    if (!ds.length) throw new Error("이 폴더에 도면(DWG·DXF)이 없습니다. 도면이 바로 들어 있는 폴더를 고르세요");
     await selectDrawing(ds[0].stem);
+    await refreshAssembly();
     return `폴더 열기 완료: 도면 ${ds.length}장${c ? ` (DWG ${c.total}개 중 ${c.ok}개 변환)` : ""}`;
   });
 }
@@ -79,14 +92,13 @@ async function openFolder(path) {
 function renderState() {
   const st = S.state || {};
   $("ver").textContent = st.version ? "v" + st.version : "";
-  $("summary").textContent = st.opened ? `${st.src} · 도면 ${st.drawings.length}장` : $("summary").textContent;
+  $("summary").textContent = st.opened ? `열린 설비 폴더: ${st.src} · 도면 ${st.drawings.length}장` : $("summary").textContent;
   const box = $("drawList");
   box.innerHTML = "";
   for (const d of st.drawings || []) {
     const r = el("div", { class: "row" + (d.stem === S.stem ? " on" : ""), onclick: () => selectDrawing(d.stem) }, d.file);
-    if (d.regions) r.appendChild(el("span", { class: "badge" }, "영역"));
-    if (d.model) r.appendChild(el("span", { class: "badge" }, "3D"));
-    if (d.answer) r.appendChild(el("span", { class: "badge" }, "정답"));
+    if (d.model) r.appendChild(el("span", { class: "badge" }, "모델 있음"));
+    if (d.answer) r.appendChild(el("span", { class: "badge" }, "시험 세트"));
     box.appendChild(r);
   }
 }
@@ -95,7 +107,8 @@ function renderState() {
 async function selectDrawing(stem) {
   S.stem = stem; S.sel = -1; S.dirty = false;
   renderState();
-  $("sheetName").textContent = stem;
+  $("sheetName").textContent = "도면: " + stem;
+  $("partDetail").innerHTML = "";
   S.info = await api("GET", `/api/sheet/info?${q({ stem })}`);
   const r = await api("GET", `/api/regions?${q({ stem })}`);
   S.regions = r.regions; S.kinds = r.kinds;
@@ -207,7 +220,7 @@ function bindSheet() {
 
 // ---- 실행·단계 ----------------------------------------------------------------------
 async function runDrawing() {
-  if (!S.stem) { status("도면을 고르세요", true); return false; }
+  if (!S.stem) { status("도면을 고르세요. 먼저 설비 폴더를 열어야 도면 목록이 나옵니다", true); return false; }
   if (S.dirty && !(await saveRegions())) return false;
   const ok = await guard("실행 시작", async () => {
     S.job = await api("POST", "/api/run", { stem: S.stem });
@@ -260,21 +273,30 @@ function renderRun() {
   const j = S.job || { stages: [] };
   const box = $("stageList");
   box.innerHTML = "";
-  for (const s of j.stages || []) {
-    const r = el("div", { class: "st " + s.status }, s.name);
-    r.appendChild(el("span", { class: "small" }, `${s.sec != null ? s.sec + "초" : ""}${s.note ? " · " + s.note : ""}`));
+  (j.stages || []).forEach((s, i) => {
+    const r = el("div", { class: "st " + s.status }, `${i + 1}. ${s.name}`);
+    r.appendChild(el("div", { class: "small" }, `${s.sec != null ? s.sec + "초" : ""}${s.note ? " · " + s.note : ""}`));
     box.appendChild(r);
-  }
-  $("runHead").textContent = j.status === "none" ? "아직 실행 안 함" : `${j.status}${j.sec != null ? " · " + j.sec + "초" : ""}`;
+  });
+  const warnN = (j.stages || []).filter((s) => s.status === "warn" || s.status === "fail").length;
+  $("runHead").textContent = (RUN_TEXT[j.status] || j.status) + (j.sec != null ? ` · ${j.sec}초` : "") +
+    (j.status === "ok" && warnN ? ` · 확인할 단계 ${warnN}개` : "");
   renderDownloads();
+  renderNext();
 }
 
-function renderDownloads() {
+async function renderDownloads() {
   const box = $("downloads");
+  if (!S.stem) { box.innerHTML = ""; return; }
+  let files = [];
+  try { files = await api("GET", `/api/files?${q({ stem: S.stem })}`); } catch (e) { files = []; }
   box.innerHTML = "";
-  if (!S.stem) return;
-  for (const name of Object.keys(FILE_TEXT)) {
-    box.appendChild(el("a", { href: `/api/file?${q({ stem: S.stem, name })}`, download: "" }, FILE_TEXT[name]));
+  if (!Array.isArray(files) || !files.length) { box.appendChild(el("div", { class: "small" }, "아직 받을 파일이 없습니다. [실행]을 누르면 생깁니다.")); return; }
+  for (const f of files) {
+    const a = el("a", { href: `/api/file?${q({ stem: S.stem, name: f.name })}`, download: "" }, f.label);
+    const w = el("span", { class: "dl" }); w.appendChild(a);
+    if (f.kb != null) w.appendChild(el("span", { class: "small" }, ` ${f.kb}KB`));
+    box.appendChild(w);
   }
 }
 
@@ -286,44 +308,137 @@ async function refreshParts() {
   S.parts = Array.isArray(r) ? r : [];
   const box = $("partList");
   box.innerHTML = "";
+  if (!S.parts.length) box.appendChild(el("div", { class: "small" }, S.job && S.job.assembly_sheet ?
+    "조립도는 부품 모델 대신 [조립 실행]으로 배치합니다." : "아직 부품이 없습니다. [실행]을 누르면 도면에서 부품을 찾습니다."));
   for (const p of S.parts) {
     const v = p.verify || {};
-    const txt = p.code ? `${p.part} ${p.code} · 점수 ${v.score} · 치수 ${v.dims_ok}/${v.dims_checked}` +
-      (p.reasons && p.reasons.length ? " · " + p.reasons.join(",") : "") : `${p.part} 모델 없음`;
-    const row = el("div", { class: "st " + (p.code === "MODEL_PASS" ? "ok" : p.code ? "fail" : "") }, txt);
-    row.appendChild(el("button", { title: "도면 선과 모델 투영을 겹쳐 봅니다", onclick: () => showOverlay(p) }, "겹쳐 보기"));
-    row.appendChild(el("button", { title: "모델 코드를 고쳐 LLM 없이 다시 돌립니다", onclick: () => showCode(p) }, "코드 고치기"));
+    const name = p.label || p.part;
+    const txt = p.code ? `${name}: ${CODE_TEXT[p.code] || p.code} · 선 일치 ${pct(v.score)} · 치수 맞음 ${v.dims_ok ?? 0}/${v.dims_checked ?? 0}`
+      : `${name}: 모델 없음`;
+    const row = el("div", { class: "st " + (CODE_CLASS[p.code] || "none") }, txt);
+    if (p.reasons && p.reasons.length) row.appendChild(el("div", { class: "small" }, "참고: " + p.reasons.map((r) => REASON_TEXT[r] || "기타").join(" · ")));
+    const btns = el("div", { class: "btns" });
+    if (p.code && p.code !== "MODEL_FAIL") btns.appendChild(el("button", { title: "도면 선과 모델 투영을 겹쳐 봅니다", onclick: () => showOverlay(p) }, "겹쳐 보기"));
+    btns.appendChild(el("button", { title: "모델 코드를 고쳐 LLM 없이 다시 돌립니다", onclick: () => showCode(p) }, p.code ? "코드 고치기" : "코드 넣기"));
+    row.appendChild(btns);
     box.appendChild(row);
   }
+  renderNext();
   return S.parts;
 }
 function showOverlay(p) {
   const box = $("partDetail");
   box.innerHTML = "";
+  box.appendChild(el("div", { class: "detailHead" }, `${p.label || p.part} 겹쳐 보기`));
+  box.appendChild(el("div", { class: "legend" }, "회색 도면 · 파랑 모델 · 빨강 도면에만 있는 선 · 주황 모델에만 있는 선. 빨강·주황이 적을수록 맞습니다."));
   for (const view of (p.views && p.views.length ? p.views : ["front"])) {
-    box.appendChild(el("img", { class: "overlay", alt: view,
+    const f = el("figure", { class: "ov" });
+    f.appendChild(el("img", { class: "overlay", alt: (VIEW_TEXT[view] || "뷰") + " 겹쳐 보기",
       src: `/api/overlay.svg?${q({ stem: S.stem, part: p.part, view })}&t=${Date.now()}` }));
+    f.appendChild(el("figcaption", { class: "small" }, VIEW_TEXT[view] || "뷰"));
+    box.appendChild(f);
   }
 }
 async function showCode(p) {
   const r = await api("GET", `/api/code?${q({ stem: S.stem, part: p.part })}`);
   const box = $("partDetail");
   box.innerHTML = "";
-  const ta = el("textarea", { id: "codeText", rows: "16", cols: "60", spellcheck: "false" });
-  ta.value = r.code || "import cadquery as cq\n\n\ndef build(dwg):\n    ...\n";
+  box.appendChild(el("div", { class: "detailHead" }, `${p.label || p.part} 코드`));
+  box.appendChild(el("div", { class: "legend" }, r.code ? "CadQuery 코드입니다. 겹쳐 보기에서 다른 곳을 고친 뒤 [고친 코드로 다시 돌리기]를 누르세요. LLM은 부르지 않습니다."
+    : "만들어진 코드가 없어 도면 외곽 크기의 상자 틀을 넣었습니다. 도면을 보고 고친 뒤 [고친 코드로 다시 돌리기]를 누르세요."));
+  const ta = el("textarea", { id: "codeText", rows: "14", cols: "60", spellcheck: "false" });
+  ta.value = r.code || "import cadquery as cq\n\n\ndef build(dwg):\n    # 도면 외곽 크기(mm)로 상자를 만든 틀. 구멍·단차를 더해 고친다\n    w, d, h = dwg.size\n    return cq.Workplane(\"XY\").box(max(w, 1), max(d, 1), max(h, 1), centered=False)\n";
   box.appendChild(ta);
-  box.appendChild(el("button", { id: "btnRerun", onclick: () => rerunCode(p.part, ta.value) }, "고친 코드로 다시 돌리기"));
+  box.appendChild(el("div", { id: "codeMsg", class: "msg" }));
+  box.appendChild(el("button", { id: "btnRerun", class: "primary", onclick: () => rerunCode(p.part, ta.value) }, "고친 코드로 다시 돌리기"));
 }
 async function rerunCode(part, code) {
   return guard("고친 코드 실행", async () => {
     const r = await api("POST", "/api/code", { stem: S.stem, part, code });
+    const label = ((S.parts || []).find((x) => x.part === part) || {}).label || part;
+    const m = Array.from($("partDetail").children || []).find((c) => c.id === "codeMsg") || null;
+    if (r.code === "MODEL_FAIL") {
+      const msg = `코드 실행 실패${r.error_line ? ` (${r.error_line}번째 줄)` : ""}: ${r.error || "원인 모름"}. 코드를 고쳐 다시 누르세요`;
+      if (m) { m.textContent = msg; m.className = "msg err"; }
+      await refreshParts();
+      throw new Error(msg);
+    }
     await refreshParts();
     await refreshModel();
+    await renderDownloads();
     const v = r.verify || {};
-    return r.code === "MODEL_FAIL" ? `실행 실패: ${r.error || ""}` :
-      `${part} ${r.code} (시도 ${r.attempt}) 점수 ${v.score} 치수 ${v.dims_ok}/${v.dims_checked}`;
+    const msg = `${label}: ${CODE_TEXT[r.code] || r.code} · 선 일치 ${pct(v.score)} · 치수 맞음 ${v.dims_ok ?? 0}/${v.dims_checked ?? 0} (시도 ${r.attempt}번째)`;
+    if (m) { m.textContent = msg; m.className = "msg " + (r.code === "MODEL_PASS" ? "ok" : "err"); }
+    return msg;
   });
 }
+
+// ---- 조립 -----------------------------------------------------------------------------
+async function runAssembly() {
+  if (!S.state || !S.state.opened) { status("먼저 설비 폴더를 여세요", true); return false; }
+  const ok = await guard("조립 실행", async () => {
+    S.assembly = await api("POST", "/api/assembly");
+    renderAssembly();
+    for (let i = 0; i < 3000 && S.assembly.status === "running"; i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      S.assembly = await api("GET", "/api/assembly/state");
+      renderAssembly();
+    }
+    if (S.assembly.status !== "ok") throw new Error(S.assembly.note || "조립하지 못함");
+    const n = S.assembly.numbers || {};
+    return `조립 끝: 부품표 ${n.items}행 중 ${n.linked}행 연결 · 배치 ${n.instances}/${n.qty_total}개`;
+  });
+  return ok;
+}
+async function refreshAssembly() {
+  try { S.assembly = await api("GET", "/api/assembly/state"); } catch (e) { S.assembly = { status: "none" }; }
+  renderAssembly();
+  return S.assembly;
+}
+function renderAssembly() {
+  const a = S.assembly || { status: "none" };
+  const box = $("assyInfo");
+  box.innerHTML = "";
+  const link = $("twinLink");
+  link.className = "hidden";
+  if (a.status === "none") { box.appendChild(el("div", { class: "small" }, "조립도(부품표·풍선이 있는 도면)와 부품도가 한 폴더에 있으면 부품을 배치해 트윈 장면을 만듭니다.")); }
+  else if (a.status === "running") box.appendChild(el("div", { class: "st running" }, "조립 중 · " + (a.note || "")));
+  else if (a.status === "fail") box.appendChild(el("div", { class: "st fail" }, a.note || "조립하지 못했습니다"));
+  else {
+    const n = a.numbers || {};
+    box.appendChild(el("div", { class: "st ok" }, `조립 끝: 부품표 ${n.items}행 · 연결 ${n.linked}행 · 배치 ${n.instances}/${n.qty_total}개`));
+    for (const it of a.items || []) {
+      const src = (it.sources || []).map((s) => SRC_TEXT[s] || "기타").join("·") || "배치 못 함";
+      const w = (it.warnings || []).map((c) => ASSY_WARN_TEXT[c] || "확인 필요").join(", ");
+      box.appendChild(el("div", { class: "st " + (it.placed ? "ok" : "warn") }, `${it.no}. ${it.name || "(품명 없음)"} · ${src}${w ? " · " + w : ""}`));
+    }
+    const uw = (a.warnings || []).map((c) => ASSY_WARN_TEXT[c] || "확인 필요");
+    if (uw.length) box.appendChild(el("div", { class: "small" }, "참고: " + uw.join(", ") + ". 비어도 조립·트윈은 됩니다"));
+    if (a.twin_url) { link.setAttribute("href", a.twin_url); link.className = "button primary"; }
+  }
+  renderNext();
+}
+
+// ---- 다음 할 일 -------------------------------------------------------------------------
+function nextText() {
+  const st = S.state || {};
+  if (!st.opened) return S.folderNote && /없/.test(S.folderNote) ? "도면 파일(DWG·DXF)을 이 창에 끌어다 놓거나 [도면 파일 올리기]를 누르세요."
+    : "도면 파일을 끌어다 놓거나 [도면 파일 올리기]를 누르세요. 이미 있는 폴더는 목록에서 고른 뒤 [폴더 열기]를 누르세요.";
+  const a = S.assembly || {};
+  if (a.status === "running") return "조립 중입니다. 끝나면 [트윈 화면 열기]가 나타납니다.";
+  if (a.status === "ok" && a.twin_url) return "조립이 끝났습니다. 왼쪽 [트윈 화면 열기]를 누르면 부품마다 상태 색을 볼 수 있습니다.";
+  const j = S.job || {};
+  if (!S.stem) return "왼쪽 도면 목록에서 도면을 고르세요.";
+  if (j.status === "running") return "실행 중입니다. 오른쪽 단계 칸에 단계가 끝날 때마다 표시됩니다.";
+  if (!j.status || j.status === "none") return "가운데 [실행]을 누르면 도면을 읽고 부품 모델을 만듭니다.";
+  if (j.status === "fail") return "실행이 실패했습니다. 아래 상태 줄의 이유를 보고 도면 파일을 확인하세요.";
+  if (j.assembly_sheet) return "이 도면은 조립도입니다. 왼쪽 [조립 실행]을 누르면 부품도를 찾아 배치합니다.";
+  const ps = S.parts || [];
+  if (ps.length && ps.every((p) => !p.code)) return "LLM이 없어 모델을 만들지 않았습니다. 부품 모델 칸의 [코드 넣기]로 코드를 직접 넣어 돌릴 수 있습니다.";
+  if (ps.some((p) => p.code && p.code !== "MODEL_PASS")) return "기준에 못 미친 부품이 있습니다. [겹쳐 보기]로 빨강(도면에만)·주황(모델에만) 선을 보고 [코드 고치기]로 고치세요.";
+  return "모든 부품이 통과했습니다. 3D를 확인하고 내려받으세요. 조립도가 있는 설비라면 왼쪽 [조립 실행]을 누르세요.";
+}
+function renderNext() { const n = $("nextStep"); if (n) n.textContent = "다음 할 일: " + nextText(); }
 
 // ---- 3D -----------------------------------------------------------------------------
 async function refreshModel() {
@@ -480,6 +595,7 @@ async function init() {
   $("btnRun").onclick = () => runDrawing();
   $("btnRegionSave").onclick = () => saveRegions();
   $("btnRegionClear").onclick = () => clearRegions();
+  $("btnAssembly").onclick = () => runAssembly();
   $("btnResetView").onclick = () => { if (S.viewer) S.viewer.resetView(); };
   for (const b of document.querySelectorAll(".vbtn")) b.onclick = () => setView(b.dataset.view);
   bindDrop();
@@ -491,13 +607,15 @@ async function init() {
     if (S.state.opened && S.state.drawings.length) {
       $("folderPath").value = S.state.src;
       await selectDrawing(S.state.drawings[0].stem);
+      await refreshAssembly();
     }
-  } catch (e) { status("시작 실패: " + e.message, true); }
+    renderNext();
+  } catch (e) { status("시작 실패: " + e.message + ". 작업대 서버(python run.py ui)가 켜져 있는지 확인하세요", true); }
 }
 
 if (typeof window !== "undefined" && !window.__EQTWIN_TEST__) window.addEventListener("load", init);
 if (typeof module !== "undefined") module.exports = {
   S, init, api, loadFolders, openFolder, selectDrawing, addRegion, editRegion, removeRegion, saveRegions, clearRegions,
   runDrawing, refreshRun, waitRun, refreshModel, groupFiles, handleDrop, onPicked, uploadGroups,
-  refreshParts, showOverlay, showCode, rerunCode,
+  refreshParts, showOverlay, showCode, rerunCode, runAssembly, refreshAssembly, nextText,
 };

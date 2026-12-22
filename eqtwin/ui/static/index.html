@@ -2,37 +2,51 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
 <title>eqtwin 작업대</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header id="top">
-  <span class="brand">eqtwin 작업대</span> <span id="ver" class="small"></span>
-  <button id="btnPickFiles" title="DWG·DXF 파일을 골라 새 설비 폴더로 올립니다">도면 파일 올리기</button>
-  <button id="btnPickDir" title="설비 폴더를 통째로 올립니다 (도면이 든 폴더마다 설비 1대)">설비 폴더 올리기</button>
+  <span class="brand">eqtwin 작업대</span> <span id="ver" class="ver"></span>
+  <nav class="nav"><a href="/" class="on">작업대</a><a href="/twin">트윈 화면</a></nav>
+  <span class="grp">
+    <button id="btnPickFiles" title="DWG·DXF 파일을 골라 새 설비 폴더로 올립니다">도면 파일 올리기</button>
+    <button id="btnPickDir" title="설비 폴더를 통째로 올립니다 (도면이 든 폴더마다 설비 1대)">설비 폴더 올리기</button>
+  </span>
   <input type="file" id="fileInput" class="hidden" multiple accept=".dwg,.dxf,.DWG,.DXF">
   <input type="file" id="dirInput" class="hidden" webkitdirectory multiple>
-  <select id="folderSel" title="DWG·DXF가 든 폴더 (올린 폴더 포함)"></select>
-  <input id="folderPath" size="40" placeholder="설비 폴더 경로 (DWG·DXF가 바로 든 폴더)">
-  <button id="btnOpen" title="폴더를 엽니다. DWG는 DXF로 바꿉니다">폴더 열기</button>
+  <span class="grp">
+    <label for="folderSel" class="lbl">설비 폴더</label>
+    <select id="folderSel" title="DWG·DXF가 든 폴더 (올린 폴더 포함)"></select>
+    <input id="folderPath" size="28" placeholder="또는 폴더 경로 (예: D:\도면\설비A)" aria-label="설비 폴더 경로">
+    <button id="btnOpen" title="폴더를 엽니다. DWG는 DXF로 바꿉니다">폴더 열기</button>
+  </span>
 </header>
-<div id="summary">DWG·DXF 파일이나 설비 폴더를 이 창에 끌어다 놓으면 올리고 엽니다. 이미 있는 폴더는 목록에서 고르세요.</div>
+<div id="nextStep" class="next">다음 할 일: 도면 파일을 끌어다 놓거나 [도면 파일 올리기]를 누르세요.</div>
+<div id="summary">열린 설비 폴더 없음</div>
 <main>
   <section id="paneList">
     <div class="paneHead">도면</div>
-    <div id="drawList"></div>
-    <div class="paneHead">영역 <span class="small">(그림에서 끌어서 상자 추가)</span></div>
-    <div id="regionList"></div>
-    <div class="paneHead">
-      <select id="regionKind" title="새 상자의 종류"></select>
-      <button id="btnRegionSave">영역 저장</button>
-      <button id="btnRegionClear">영역 모두 지우기</button>
-    </div>
-    <div id="regionMsg" class="msg"></div>
+    <div id="drawList"><div class="small pad">설비 폴더를 열면 도면 목록이 나옵니다.</div></div>
+    <div class="paneHead">설비 조립 <button id="btnAssembly" title="이 설비 폴더의 조립도와 부품도로 부품을 배치합니다">조립 실행</button></div>
+    <div id="assyInfo"></div>
+    <div class="pad"><a id="twinLink" class="hidden" href="/twin">트윈 화면 열기</a></div>
+    <details class="regions">
+      <summary>영역 고치기 <span class="small">(자동으로 찾은 뷰·부품 범위가 틀릴 때만)</span></summary>
+      <div class="small pad">도면 그림에서 마우스로 끌면 상자가 생깁니다. 고친 뒤 [영역 저장] → [실행].</div>
+      <div id="regionList"></div>
+      <div class="paneHead">
+        <select id="regionKind" title="새 상자의 종류" aria-label="새 상자의 종류"></select>
+        <button id="btnRegionSave">영역 저장</button>
+        <button id="btnRegionClear">영역 모두 지우기</button>
+      </div>
+      <div id="regionMsg" class="msg"></div>
+    </details>
   </section>
   <section id="paneSheet">
     <div class="paneHead"><span id="sheetName">도면을 고르세요</span>
-      <button id="btnRun" title="고른 도면을 단계별로 실행합니다. 단계가 끝날 때마다 오른쪽에 표시됩니다">실행</button></div>
+      <button id="btnRun" class="primary" title="고른 도면을 읽고 부품 모델을 만듭니다. 단계가 끝날 때마다 오른쪽에 표시됩니다">실행</button></div>
     <div id="sheetWrap"><svg id="sheet" xmlns="http://www.w3.org/2000/svg"></svg></div>
   </section>
   <section id="pane3d">
@@ -41,13 +55,15 @@
       <button data-view="top" class="vbtn">평면</button><button data-view="side_right" class="vbtn">우측</button>
       <button id="btnResetView">처음 시점</button></div>
     <canvas id="viewer"></canvas>
-    <div class="paneHead">단계 <span id="runHead" class="small"></span></div>
-    <div id="stageList"></div>
-    <div class="paneHead">부품 모델 <span class="small">(겹쳐 보기: 회색 도면 · 파랑 모델 · 빨강 도면에만 · 주황 모델에만)</span></div>
-    <div id="partList"></div>
-    <div id="partDetail"></div>
-    <div class="paneHead">내려받기</div>
-    <div id="downloads"></div>
+    <div class="scroll">
+      <div class="paneHead">단계 <span id="runHead" class="small"></span></div>
+      <div id="stageList"></div>
+      <div class="paneHead">부품 모델</div>
+      <div id="partList"></div>
+      <div id="partDetail"></div>
+      <div class="paneHead">내려받기</div>
+      <div id="downloads"></div>
+    </div>
   </section>
 </main>
 <footer id="status"></footer>

@@ -91,6 +91,7 @@ def test_work_flow(server):
     assert out["drag_added"] == 1 and out["drag_box_ok"] is True
     assert out["dirty"] is True and out["saved"] is True and out["saved_n"] == 2 and out["saved_label"] == "P1"
     assert out["badge"] is True and out["run"] is True
-    assert out["status"] == "ok" and set(out["stages"].split(",")) == {"ok"} and out["stage_rows"] >= 2
+    assert out["status"] == "ok" and set(out["stages"].split(",")) <= {"ok", "warn", "info"} and out["stage_rows"] >= 2
+    assert out["next"].startswith("다음 할 일:") and out["run_head"].startswith("끝남")
     assert out["instances"] == 1 and out["viewer_got_model"] is True and out["downloads"] >= 3
     assert out["after_remove"] == 1

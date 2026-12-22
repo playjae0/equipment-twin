@@ -1,13 +1,26 @@
-// eqtwin 트윈 장면 화면: /api/twin/* 를 부른다. 노드 선택 → ID·도면번호·태그·값, 상태 신호 → 색.
+// eqtwin 트윈 화면: /api/twin/* 를 부른다. 부품 선택 → ID·도면번호·태그·값, 상태 신호 → 색.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const T = { summary: null, scene: null, state: null, viewer: null, timer: null, paused: false, sel: null, keys: [] };
+const T = { summary: null, scene: null, state: null, viewer: null, timer: null, paused: false, sel: null, keys: [], names: {} };
 const STATE_TEXT = { normal: "정상", warn: "주의", alarm: "경보", no_value: "값 없음", none: "태그 없음" };
-const WARN_TEXT = { node_no_tag: "태그 없는 노드", tag_no_node: "장면에 없는 노드의 태그", no_tag_table: "태그 표 없음",
-  tag_table_missing: "태그 표 파일 없음", bad_row: "빈 칸이 있는 줄", duplicate_node: "같은 노드 두 번",
-  bad_threshold: "숫자가 아닌 기준값", signal_file_missing: "신호 파일 없음", bad_signal_row: "잘못된 신호 줄",
-  tag_no_signal: "신호 없는 태그" };
+const SRC_TEXT = { models: "부품 모델", llm: "LLM 모델", solid: "부품 모델", box: "외곽 상자", purchased_step: "구매품 STEP",
+  purchased_box: "구매품 상자", photo_box: "사진 근사(상자)", photo_cylinder: "사진 근사(원통)" };
+const REASON_TEXT = { OUT_FREEFORM: "자유 곡선은 꺾은선으로 근사", OUT_MISSING_INFO: "도면에 없는 값(깊이 등)은 추정",
+  OUT_ASSEMBLY_EXACT: "조립도에서 상자로 둠", OUT_PURCHASED: "구매품", OUT_THREAD_WELD: "나사·용접·거칠기는 표시만 있고 형상에 없음" };
+// 경고: [무슨 일, 할 일]
+const WARN_TEXT = {
+  node_no_tag: ["태그가 연결되지 않은 부품", "태그 표에서 그 부품 ID 줄의 태그 칸(tag)을 채우면 상태 색이 붙습니다"],
+  tag_no_node: ["장면에 없는 부품 ID를 가리키는 태그", "태그 표의 부품 ID 칸(node_id)이 장면의 부품 ID(예: U1.P2)와 같은지 확인하세요"],
+  no_tag_table: ["태그 표를 주지 않음", "작업대 조립이 만든 tags.csv의 태그 칸(tag)을 채워 [태그 표]에 넣으면 상태 색이 붙습니다"],
+  tag_table_missing: ["태그 표 파일을 찾지 못함", "태그 표 경로를 확인하세요"],
+  bad_row: ["부품 ID나 태그가 비어 있는 태그 표 줄", "그 줄의 부품 ID 칸(node_id)과 태그 칸(tag)을 채우거나 줄을 지우세요"],
+  duplicate_node: ["같은 부품이 태그 표에 두 번 나옴", "한 부품에 한 줄만 남기세요"],
+  bad_threshold: ["숫자가 아닌 기준값(warn·alarm)", "주의·경보 기준값 칸(warn·alarm)을 숫자로 고치세요. 비우면 75·90을 씁니다"],
+  signal_file_missing: ["신호 파일을 찾지 못함", "신호 CSV 경로를 확인하세요. 비우면 가짜 신호로 봅니다"],
+  bad_signal_row: ["읽지 못한 신호 줄", "태그(tag)와 값(value) 두 칸에 값이 있는지 확인하세요"],
+  tag_no_signal: ["신호 값이 없는 태그", "신호 CSV에 그 태그 줄을 넣으세요"],
+};
 
 async function api(method, path, body) {
   const opt = { method, headers: {} };
@@ -15,7 +28,7 @@ async function api(method, path, body) {
   const r = await fetch(path, opt);
   let data = null;
   try { data = await r.json(); } catch (e) { data = null; }
-  if (!r.ok) throw new Error((data && (data.error || data.detail)) || `${r.status}`);
+  if (!r.ok) throw new Error((data && (data.error || data.detail)) || `서버 응답 ${r.status}`);
   return data;
 }
 function status(msg, err) { const f = $("status"); f.textContent = msg || ""; f.className = err ? "err" : ""; }
@@ -25,29 +38,51 @@ function el(tag, attrs, text) {
   if (text !== undefined) e.textContent = text;
   return e;
 }
+function next(msg) { $("nextStep").textContent = "다음 할 일: " + msg; }
+
+async function load(s) {
+  T.summary = s;
+  T.scene = await api("GET", "/api/twin/scene");
+  T.keys = T.scene.instances.map((i) => i.key);
+  T.names = {};
+  for (const n of s.nodes || []) T.names[n.id] = n.name;
+  if (T.viewer) { T.viewer.setModel(T.scene); T.viewer.resetView(); }
+  renderSummary();
+  await tick();
+  loop();
+}
 
 async function openTwin(path, tags, signals) {
+  if (!path) { status("장면 파일 경로가 비었습니다. 작업대 조립 결과의 assembly.glb 경로를 넣으세요", true); return false; }
   try {
-    T.summary = await api("POST", "/api/twin/open", { path, tags: tags || null, signals: signals || null });
-    T.scene = await api("GET", "/api/twin/scene");
-    T.keys = T.scene.instances.map((i) => i.key);
-    if (T.viewer) { T.viewer.setModel(T.scene); T.viewer.resetView(); }
-    renderSummary();
-    await tick();
-    loop();
-    status(`장면: 부품 ${T.summary.parts} · 태그 연결 ${T.summary.tagged} · 신호 ${T.summary.mode === "fake" ? "가짜" : "파일"}`);
+    const s = await api("POST", "/api/twin/open", { path, tags: tags || null, signals: signals || null });
+    await load(s);
+    status(`장면을 열었습니다: 부품 ${T.summary.parts}개 · 태그 연결 ${T.summary.tagged}개 · 신호 ${T.summary.mode === "fake" ? "가짜 신호" : "신호 파일"}`);
     return true;
-  } catch (e) { status("장면 열기 실패: " + e.message, true); return false; }
+  } catch (e) { status("장면 열기 실패: " + e.message + ". 경로가 assembly.glb 또는 조립 결과 폴더인지 확인하세요", true); return false; }
 }
 
 function renderSummary() {
   const s = T.summary;
-  $("twinSummary").textContent = `부품 노드 ${s.parts} · 태그 연결 ${s.tagged} · 경고 ${s.warnings.length}`;
+  const counts = {}, items = {};
+  for (const w of s.warnings) {
+    counts[w.code] = (counts[w.code] || 0) + 1;
+    (items[w.code] = items[w.code] || []).push(w.node || w.tag || (w.line ? `${w.line}번째 줄` : ""));
+  }
+  const kinds = Object.keys(counts).length;
+  $("twinSummary").textContent = `부품 ${s.parts}개 · 태그 연결 ${s.tagged}개 · 신호 ${s.mode === "fake" ? "가짜 신호(시험용)" : "신호 파일"} · 확인할 점 ${kinds}가지`;
   const box = $("twinWarnings");
   box.innerHTML = "";
-  const counts = {};
-  for (const w of s.warnings) counts[w.code] = (counts[w.code] || 0) + 1;
-  for (const c in counts) box.appendChild(el("div", {}, `${WARN_TEXT[c] || c}: ${counts[c]}`));
+  if (!kinds) box.appendChild(el("div", { class: "small" }, "확인할 점이 없습니다."));
+  for (const c in counts) {
+    const [what, todo] = WARN_TEXT[c] || ["기타 확인할 점", "태그 표와 신호 파일을 확인하세요"];
+    const who = items[c].filter(Boolean).map((x) => (T.names[x] ? `${x}(${T.names[x]})` : x)).slice(0, 6).join(", ");
+    const d = el("div", { class: "warnItem" }, `${what} ${counts[c]}건${who ? ": " + who : ""}`);
+    d.appendChild(el("span", { class: "small" }, todo));
+    box.appendChild(d);
+  }
+  next(s.tagged ? "부품을 누르면 도면번호와 태그 값이 나옵니다. 색은 1초마다 신호에 따라 바뀝니다."
+    : "태그가 하나도 연결되지 않았습니다. 오른쪽 확인할 점을 따라 태그 표를 채운 뒤 [장면 열기]를 다시 누르세요. 부품 정보는 지금도 볼 수 있습니다.");
 }
 
 async function tick(t) {
@@ -63,7 +98,7 @@ async function tick(t) {
 function loop() {
   if (T.timer) clearTimeout(T.timer);
   const go = async () => {
-    if (!T.paused) { try { await tick(); } catch (e) { status("상태 읽기 실패: " + e.message, true); } }
+    if (!T.paused) { try { await tick(); } catch (e) { status("상태 읽기 실패: " + e.message + ". 작업대 서버가 켜져 있는지 확인하세요", true); } }
     T.timer = setTimeout(go, 1000);
   };
   T.timer = setTimeout(go, 1000);
@@ -74,45 +109,58 @@ function renderStates() {
   box.innerHTML = "";
   for (const id of T.keys) {
     const s = T.state.nodes[id] || { state: "none" };
-    const txt = `${id} ${s.tag || "-"} ${s.value != null ? s.value : ""} ${STATE_TEXT[s.state] || s.state}`;
-    box.appendChild(el("div", { class: "st " + s.state, onclick: () => select(id) }, txt));
+    const r = el("div", { class: "srow " + s.state + (id === T.sel ? " on" : ""), onclick: () => select(id) });
+    r.appendChild(el("span", { class: "nm" }, `${T.names[id] || id} (${id})`));
+    if (s.tag) {
+      r.appendChild(el("span", {}, `${s.label || s.tag} ${s.value != null ? s.value : "-"}`));
+      r.appendChild(el("span", { class: "small" }, STATE_TEXT[s.state] || "확인 필요"));
+    } else r.appendChild(el("span", { class: "small" }, "태그 없음"));
+    box.appendChild(r);
   }
 }
 
 async function select(id) {
   T.sel = id;
   if (T.viewer) T.viewer.setHighlight(id ? [id] : []);
-  if (id) await renderInfo(id); else $("nodeInfo").textContent = "3D에서 부품을 누르세요.";
+  if (id) { await renderInfo(id); renderStates(); } else $("nodeInfo").textContent = "3D나 아래 상태 목록에서 부품을 누르세요.";
 }
 
 async function renderInfo(id) {
   const n = await api("GET", `/api/twin/info?id=${encodeURIComponent(id)}`);
   const s = (T.state && T.state.nodes[id]) || {};
-  const rows = [["ID", n.id], ["이름", n.name], ["도면번호", n.dwg_no || "(없음)"], ["개정", n.rev || "(없음)"],
-    ["부품번호", n.item_no], ["형상 출처", n.source], ["사유 코드", (n.reasons || []).join(", ") || "-"],
-    ["태그", s.tag || "(연결 안 됨)"], ["값", s.value != null ? String(s.value) : "-"], ["상태", STATE_TEXT[s.state] || "-"]];
+  const rows = [["부품 ID", n.id], ["이름", n.name || "(없음)"], ["도면번호", n.dwg_no || "(도면에 없음)"], ["개정", n.rev || "(도면에 없음)"],
+    ["부품표 번호", n.item_no || "(없음)"], ["형상", SRC_TEXT[n.source] || "기타"],
+    ["참고", (n.reasons || []).map((r) => REASON_TEXT[r] || "기타").join(" · ") || "없음"],
+    ["태그", s.tag ? `${s.label || ""} ${s.tag}`.trim() : "연결 안 됨(태그 표에서 연결)"], ["값", s.value != null ? String(s.value) : "-"],
+    ["상태", STATE_TEXT[s.state] || "-"]];
   const box = $("nodeInfo");
   box.innerHTML = "";
-  for (const [k, v] of rows) box.appendChild(el("div", {}, `${k}: ${v}`));
+  const tb = el("table", { class: "kv" });
+  for (const [k, v] of rows) { const tr = el("tr"); tr.appendChild(el("td", {}, k)); tr.appendChild(el("td", {}, v)); tb.appendChild(tr); }
+  box.appendChild(tb);
   return n;
 }
 
-function init() {
-  if (typeof Viewer !== "undefined") {
+async function init() {
+  if (typeof Viewer !== "undefined" && !T.viewer) {
     T.viewer = new Viewer($("viewer"));
     T.viewer.onPick = (hit) => select(hit ? hit.key : null);
   }
-  $("btnTwinOpen").onclick = () => openTwin($("twinPath").value, $("twinTags").value, $("twinSignals").value);
-  $("btnTwinPause").onclick = () => { T.paused = !T.paused; $("btnTwinPause").textContent = T.paused ? "갱신 다시" : "갱신 멈춤"; };
+  $("btnTwinOpen").onclick = () => openTwin($("twinPath").value.trim(), $("twinTags").value.trim(), $("twinSignals").value.trim());
+  $("btnTwinPause").onclick = () => { T.paused = !T.paused; $("btnTwinPause").textContent = T.paused ? "갱신 다시 시작" : "갱신 멈춤"; };
   $("btnTwinReset").onclick = () => { if (T.viewer) T.viewer.resetView(); };
   for (const b of document.querySelectorAll(".vbtn")) b.onclick = () => { if (T.viewer) T.viewer.setView(b.dataset.view); };
-  const q = new URLSearchParams((typeof location !== "undefined" && location.search) || "");
-  if (q.get("path")) { $("twinPath").value = q.get("path"); $("twinTags").value = q.get("tags") || ""; openTwin(q.get("path"), q.get("tags")); }
-  else api("GET", "/api/twin/summary").then(async (s) => {           // 명령줄에서 이미 연 장면
-    T.summary = s; T.scene = await api("GET", "/api/twin/scene"); T.keys = T.scene.instances.map((i) => i.key);
-    if (T.viewer) { T.viewer.setModel(T.scene); T.viewer.resetView(); }
-    renderSummary(); await tick(); loop();
-  }).catch(() => {});
+  const loc = (typeof location !== "undefined" && location) || {};
+  const q = new URLSearchParams(loc.search || "");
+  if (q.get("path")) {
+    $("twinPath").value = q.get("path"); $("twinTags").value = q.get("tags") || "";
+    return openTwin(q.get("path"), q.get("tags"));
+  }
+  try {
+    const s = await api("GET", "/api/twin/summary");            // 명령줄에서 이미 연 장면
+    if (s.opened) { await load(s); return true; }
+  } catch (e) { status("시작 실패: " + e.message, true); }
+  return false;
 }
 
 if (typeof window !== "undefined" && !window.__EQTWIN_TEST__) window.addEventListener("load", init);
