@@ -18,14 +18,21 @@ ROLE_KO = {"outline": "보이는 선", "hidden": "숨은선"}
 # ---- 모델 투영 ------------------------------------------------------------------------------------------
 def model_views(shape, views: List[str]) -> Dict[str, dict]:
     """솔리드(외곽 최소점 = 원점) → 뷰별 {merged: {outline, hidden}, extent}."""
-    from ..cad.hlr import item_bbox
+    from ..cad.hlr import item_bbox, project_clean, shift
     from ..testset.gen import read_truth, view_items
     out = {}
     for n in views:
-        it = view_items(shape, n)
+        it, (x0, y0) = view_items(shape, n, with_offset=True)
         rt = read_truth(it["visible"], it["hidden"])
         bb = item_bbox(it["visible"] + it["hidden"]) if (it["visible"] or it["hidden"]) else [0, 0, 0, 0]
-        out[n] = {"merged": {r: rt["merged"].get(r, []) for r in ROLES}, "extent": [bb[2] - bb[0], bb[3] - bb[1]]}
+        # 접선 모서리(둥근 면이 이어지는 곳): 도면 CAD가 그리기도 하고 안 그리기도 한다 → 도면 선을 덮는 데만 쓴다
+        try:
+            tv = shift(project_clean(shape, n, tangent=True)["visible"], -x0, -y0)
+            tan = read_truth(tv, [])["merged"].get("outline", [])
+        except Exception:   # noqa: BLE001 - 보조 정보, 없으면 빈 채로
+            tan = []
+        out[n] = {"merged": {r: rt["merged"].get(r, []) for r in ROLES}, "tangent": tan,
+                  "extent": [bb[2] - bb[0], bb[3] - bb[1]]}
     return out
 
 
@@ -177,6 +184,8 @@ def verify(part: dict, shape, max_notes: int = 12) -> dict:
     views, notes = {}, []
     ok_all = True
     scores = []
+    # 부품 전체에 숨은선이 하나도 없으면 도면이 숨은선을 생략한 것(작도 관습) → 모델 숨은선은 정밀도에서 뺀다
+    hidden_omitted = not any(part["geom"][n]["merged"].get("hidden") for n in names)
     for n in names:
         dm = part["geom"][n]["merged"]
         cm = mv[n]["merged"]
@@ -184,11 +193,16 @@ def verify(part: dict, shape, max_notes: int = 12) -> dict:
         vrow = {"extent_drawing": [round(x, 3) for x in ext[n]], "extent_model": [round(x, 3) for x in mv[n]["extent"]]}
         for r in ROLES:
             d, c = dm.get(r, []), cm.get(r, [])
-            cd, td, miss = coverage(d, c, tol)
+            cd, td, miss = coverage(d, c + (mv[n].get("tangent", []) if r == "outline" else []), tol)
             cc, tc, extra = coverage(c, d, tol)
             rec = 1.0 if td <= 0 else cd / td
             prec = 1.0 if tc <= 0 else cc / tc
+            omitted = r == "hidden" and hidden_omitted and bool(c)
+            if omitted:
+                prec, extra = 1.0, []
             vrow[r] = {"recall": round(rec, 4), "precision": round(prec, 4), "missing": len(miss), "extra": len(extra)}
+            if omitted:
+                vrow[r]["omitted_in_drawing"] = True
             scores.append((rec + prec) / 2)
             if rec < 0.99 or prec < 0.99:
                 ok_all = False

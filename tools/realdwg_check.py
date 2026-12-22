@@ -39,6 +39,12 @@ try:
     row["warnings"] = sorted(w)
     row["dims"] = sum(len(p["summary"].get("dimensions", [])) for p in res["parts"])
     row["callouts"] = sum(len(p["summary"].get("callouts", [])) for p in res["parts"])
+    row["dims_linked"] = sum(1 for p in res["parts"] for d in p["summary"].get("dimensions", []) if d["link"].get("ok"))
+    row["dim_entities"] = sum(1 for e in res["s0"]["entities"] if e["type"] == "dim")
+    row["methods"] = sorted({f"{s['method']}:{s['method_why']}" for s in res["s1"]["sheets"]})
+    row["roles"] = {r: sum(1 for e in res["s0"]["entities"] if e["role"] == r) for r in ("hidden", "center")}
+    row["titles"] = sum(1 for s in res["s1"]["sheets"] for r in s["regions"] if r["kind"] in ("title", "table"))
+    row["max_views"] = max((len(p["views"]) for p in res["parts"]), default=0)
 except Exception as e:  # noqa: BLE001
     tb = traceback.extract_tb(e.__traceback__)
     last = [f for f in tb if "eqtwin" in f.filename] or tb
@@ -78,7 +84,14 @@ def main(argv=None) -> int:
     crash = [r for r in rows if r.get("error")]
     codes = Counter(r.get("code") for r in rows if not r.get("error"))
     warn = Counter(w for r in rows for w in r.get("warnings", []))
+    ok = [r for r in rows if not r.get("error")]
     summ = {"files": len(rows), "crash": len(crash), "codes": dict(codes), "warnings": dict(warn),
+            "multi_view": sum(1 for r in ok if r.get("max_views", 0) >= 2),
+            "method_symbol": sum(1 for r in ok if any(m.endswith(":symbol") for m in r.get("methods", []))),
+            "with_title": sum(1 for r in ok if r.get("titles", 0) > 0),
+            "with_hidden": sum(1 for r in ok if (r.get("roles") or {}).get("hidden", 0) > 0),
+            "with_center": sum(1 for r in ok if (r.get("roles") or {}).get("center", 0) > 0),
+            "dims_linked": sum(r.get("dims_linked", 0) for r in ok), "dim_entities": sum(r.get("dim_entities", 0) for r in ok),
             "max_sec": max((r.get("sec", 0) for r in rows), default=0)}
     (out / "realdwg_check.json").write_text(json.dumps({"summary": summ, "rows": rows}, ensure_ascii=False, indent=1),
                                             encoding="utf-8")

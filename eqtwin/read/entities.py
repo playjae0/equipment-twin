@@ -12,11 +12,15 @@ import re
 from collections import Counter
 from typing import Dict, List, Optional, Tuple
 
-ROLE_BY_LINETYPE = (("hidden", ("HIDDEN", "DASHED", "DASH", "HID", "숨은", "파선")),
-                    ("center", ("CENTER", "DASHDOT", "CHAIN", "CEN", "중심", "일점")),
-                    ("phantom", ("PHANTOM", "DIVIDE", "이점")))
-ROLE_BY_LAYER = (("hidden", ("HIDDEN", "HID", "숨은", "은선", "파선")),
-                 ("center", ("CENTER", "CEN", "중심", "CL")),
+# 이름 키워드(영·한·중). 이점·일점쇄선이 DASH를 품으므로 phantom·center를 hidden보다 먼저 본다.
+ROLE_BY_LINETYPE = (("phantom", ("PHANTOM", "DIVIDE", "이점", "双点")),
+                    ("center", ("CENTER", "DASHDOT", "CHAIN", "CEN", "중심", "일점", "中心", "点画", "點劃")),
+                    ("hidden", ("HIDDEN", "DASHED", "DASH", "HID", "숨은", "파선", "虚线", "隐藏")))
+# 절단선(단면 위치 표시)은 형상이 아니므로 따로 둔다. 레이어가 "Section"만이면 단면 해칭 레이어일 수 있어 "선"까지 본다.
+ROLE_BY_LAYER = (("cutplane", ("SECTION LINE", "SECTION_LINE", "SECTIONLINE", "CUTTING", "CUT PLANE", "CUTPLANE",
+                               "절단선", "단면선", "剖切", "剖视线")),
+                 ("hidden", ("HIDDEN", "HID", "숨은", "은선", "파선", "虚线", "隐藏")),
+                 ("center", ("CENTER", "CEN", "중심", "CL", "中心")),
                  ("phantom", ("PHANTOM", "가상")),
                  ("dim", ("DIM", "치수")),
                  ("text", ("TEXT", "문자", "NOTE")),
@@ -41,13 +45,38 @@ def _kw(name: str, words) -> Optional[str]:
     return None
 
 
-def role_of(linetype: str, layer: str) -> Tuple[str, str]:
-    """(역할, 근거). 근거 예: 'linetype:HIDDEN', 'layer:숨은선', 'default'."""
+def pattern_role(elements) -> Optional[str]:
+    """선 종류 모양(DXF 49: 양수 선, 음수 틈, 0 점) → hidden·center·phantom. 실선이면 None.
+    선 길이가 한 가지(+틈) = 파선(hidden), 긴 선 + 짧은 선·점 1개 = 일점쇄선(center), 2개 = 이점쇄선(phantom)."""
+    el = [float(x) for x in (elements or [])]
+    dashes = [x for x in el if x > 0]
+    gaps = [x for x in el if x < 0]
+    dots = [x for x in el if x == 0]
+    if not gaps:
+        return None
+    if dashes and not dots and max(dashes) <= 1.5 * min(dashes):
+        return "hidden"
+    if not dashes:
+        return "hidden" if dots else None
+    long = max(dashes)
+    short = [x for x in dashes if x < 0.6 * long] + dots
+    if len(short) >= 2:
+        return "phantom"
+    if len(short) == 1:
+        return "center"
+    return "hidden"
+
+
+def role_of(linetype: str, layer: str, pattern: Optional[str] = None) -> Tuple[str, str]:
+    """(역할, 근거). 근거 예: 'linetype:HIDDEN', 'pattern:SLD-虚线', 'layer:숨은선', 'default'.
+    순서: 선 종류 이름 → 선 종류 모양(pattern) → 레이어 이름 → 기본 외형선."""
     lt = (linetype or "").upper()
     if lt not in ("", "CONTINUOUS", "BYLAYER", "BYBLOCK"):
         for role, words in ROLE_BY_LINETYPE:
             if _kw(lt, words):
                 return role, f"linetype:{linetype}"
+        if pattern:
+            return pattern, f"pattern:{linetype}"
     for role, words in ROLE_BY_LAYER:
         if _kw(layer or "", words):
             return role, f"layer:{layer}"
@@ -60,6 +89,13 @@ class Reader:
         self.out: List[dict] = []
         self.skipped: Counter = Counter()
         self.ltscale = float(doc.header.get("$LTSCALE", 1.0))
+        self.lt_pattern: Dict[str, Optional[str]] = {}
+        try:
+            for lt in doc.linetypes:
+                tags = getattr(lt.pattern_tags, "tags", None) or []
+                self.lt_pattern[lt.dxf.name.upper()] = pattern_role([v for c, v in tags if c == 49])
+        except Exception:   # noqa: BLE001 - 선 종류 표는 보조 정보
+            pass
 
     # ---- 속성 ----------------------------------------------------------------------------------
     def _layer_lt(self, layer: str) -> str:
@@ -79,7 +115,7 @@ class Reader:
         return layer, lt
 
     def _add(self, eid: str, kind: str, layer: str, lt: str, **kw) -> dict:
-        role, why = role_of(lt, layer)
+        role, why = role_of(lt, layer, self.lt_pattern.get((lt or "").upper()))
         if kind in ("text", "dim", "leader"):
             role, why = {"text": ("text", "type:TEXT"), "dim": ("dim", "type:DIMENSION"),
                          "leader": ("dim", "type:LEADER")}[kind]

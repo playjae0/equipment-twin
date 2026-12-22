@@ -150,6 +150,22 @@ class Dwg:
         dx, dy, dz = self.size
         return {"front": dy, "back": dy, "top": dz, "bottom": dz, "right": dx, "left": dx}[View(self, view).name]
 
+    def _through(self, body, view: str, start: float) -> Tuple[float, float]:
+        """관통(depth 없음)일 때 (start, 길이). 도면 깊이를 모르거나(0) 몸체가 더 두꺼워도 끝까지 뚫도록
+        몸체 대각선만큼 바깥에서 시작해 반대쪽 바깥까지. 시작 위치를 준 경우는 그대로."""
+        d = self.depth(view)
+        if start or body is None:
+            return start, d - start
+        try:
+            bb = _wp(body).val().BoundingBox()
+            m = max(bb.DiagonalLength, 1.0)
+        except Exception:   # noqa: BLE001 - 빈 몸체 등
+            return start, d - start
+        w = {"code": "through_depth_from_body", "view": view}
+        if d <= 0 and w not in self.warnings:
+            self.warnings.append(w)
+        return -m, max(d, 0.0) + 2 * m
+
     def extrude_profile(self, view: str, profile, depth: Optional[float] = None, start: float = 0.0) -> cq.Workplane:
         """뷰의 윤곽(L 번호)을 가까운 면에서 start만큼 들어간 곳부터 안쪽으로 depth만큼(없으면 끝까지) 돌출."""
         d = self.depth(view) - start if depth is None else depth
@@ -157,7 +173,10 @@ class Dwg:
 
     def cut_profile(self, body, view: str, profile, depth: Optional[float] = None, start: float = 0.0) -> cq.Workplane:
         """body에서 뷰의 윤곽을 안쪽으로 파냄. depth 없으면 관통."""
-        d = self.depth(view) - start if depth is None else depth
+        if depth is None:
+            start, d = self._through(body, view, start)
+        else:
+            d = depth
         return self.view(view).cut(body, profile, d, start)
 
     def revolve_profile(self, view: str, profile, axis_a: Tuple[float, float], axis_b: Tuple[float, float],
@@ -177,7 +196,10 @@ class Dwg:
             if d is None:
                 raise DwgError("hole_at: 좌표로 줄 때는 지름 d가 필요")
             dia = float(d)
-        dep = self.depth(view) - start if depth is None else depth
+        if depth is None:
+            start, dep = self._through(body, view, start)
+        else:
+            dep = depth
         vw = self.view(view)
         cyl = cq.Solid.makeCylinder(dia / 2.0, dep, cq.Vector(*vw.to3d(u, v, start)),
                                     cq.Vector(*_neg(VIEWS[view][0], 1.0)))
@@ -204,29 +226,47 @@ class Dwg:
 
 
 def wire_from_segments(segs: List[dict]) -> "cq.Wire":
-    edges = []
+    """선·호 조각 → 닫힌 Wire. 도면 끝점이 아주 조금(크기의 0.1% 이하) 어긋나면 앞 조각 끝점에 맞춘다
+    (OCC는 1e-7 넘게 떨어진 끝점을 잇지 않는다)."""
+    if len(segs) == 1 and segs[0]["type"] == "circle":
+        (cx, cy), r = segs[0]["c"], segs[0]["r"]
+        return cq.Wire.assembleEdges([cq.Edge.makeCircle(r, cq.Vector(cx, cy, 0))])
+    pts = []   # (시작, 중간 또는 None, 끝)
     for s in segs:
         t = s["type"]
         if t == "line":
             u0, v0, u1, v1 = s["p"]
-            edges.append(cq.Edge.makeLine(cq.Vector(u0, v0, 0), cq.Vector(u1, v1, 0)))
+            pts.append([(u0, v0), None, (u1, v1)])
         elif t == "arc":
             (cx, cy), r = s["c"], s["r"]
             a0, a1 = s["a0"], s["a1"]
-            if not s.get("ccw", True):
-                a0, a1 = a1, a0
-            span = (a1 - a0) % 360.0 or 360.0
-            am = a0 + span / 2
+            if s.get("ccw", True):
+                am = a0 + ((a1 - a0) % 360.0 or 360.0) / 2
+            else:
+                am = a0 - ((a0 - a1) % 360.0 or 360.0) / 2
 
-            def pt(a):
-                return cq.Vector(cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a)), 0)
-            e = cq.Edge.makeThreePointArc(pt(a0), pt(am), pt(a0 + span))
-            edges.append(e if s.get("ccw", True) else cq.Edge(e.wrapped.Reversed()))
+            def pt(a, cx=cx, cy=cy, r=r):
+                return (cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a)))
+            pts.append([pt(a0), pt(am), pt(a1)])
         elif t == "circle":
-            (cx, cy), r = s["c"], s["r"]
-            edges.append(cq.Edge.makeCircle(r, cq.Vector(cx, cy, 0)))
+            raise DwgError("윤곽 조각 종류 circle(다른 조각과 함께)")
         else:
             raise DwgError(f"윤곽 조각 종류 {t}")
+    xs = [q[0] for p3 in pts for q in (p3[0], p3[2])]
+    ys = [q[1] for p3 in pts for q in (p3[0], p3[2])]
+    snap = 1e-3 * max(1.0, math.hypot(max(xs) - min(xs), max(ys) - min(ys)))
+    n = len(pts)
+    for k in range(n):
+        a, b = pts[k][2], pts[(k + 1) % n][0]
+        if 0 < math.dist(a, b) <= snap:
+            pts[(k + 1) % n][0] = a
+    edges = []
+    for p0, pm, p1 in pts:
+        v0, v1 = cq.Vector(p0[0], p0[1], 0), cq.Vector(p1[0], p1[1], 0)
+        if pm is None:
+            edges.append(cq.Edge.makeLine(v0, v1))
+        else:
+            edges.append(cq.Edge.makeThreePointArc(v0, cq.Vector(pm[0], pm[1], 0), v1))
     try:
         return cq.Wire.assembleEdges(edges)
     except Exception as e:   # noqa: BLE001 - OCC 오류 종류가 여러 가지

@@ -82,7 +82,7 @@ class UF:
 
 
 # ---- 투영법 기호 ----------------------------------------------------------------------------------------
-def find_projection_symbols(ents: List[dict], tol: float) -> List[dict]:
+def find_projection_symbols(ents: List[dict], tol: float, diag: Optional[float] = None) -> List[dict]:
     """동심원 두 개 + 사다리꼴(원뿔대 옆모습). 두 원이 다 보이는 것은 좁은 끝 쪽에서 본 뷰이므로,
     원이 좁은 끝과 같은 쪽에 있으면 3각법, 반대쪽이면 1각법."""
     circ = [e for e in ents if e["type"] == "circle" and e["role"] not in ("dim", "text")]
@@ -136,7 +136,47 @@ def find_projection_symbols(ents: List[dict], tol: float) -> List[dict]:
                     key = (round(cx / max(tol, 1e-9)), round(cy / max(tol, 1e-9)))
                     if key not in found or r2 > found[key]["r"][1]:
                         found[key] = cand
+            key = (round(cx / max(tol, 1e-9)), round(cy / max(tol, 1e-9)))
+            # 느슨한 판정은 기호답게 작은 동심원(지름 비 0.4~0.7, 도면 대각선의 2% 이하)만
+            loose_ok = 0.4 <= r1 / r2 <= 0.7 and (diag is None or r2 <= 0.02 * diag)
+            if key not in found and loose_ok:
+                loose = _loose_trapezoid(lines, cx, cy, r1, r2, tol)
+                if loose:
+                    found[key] = loose | {"r": [r1, r2], "ids": sorted(set([a["id"], b["id"]] + loose["ids"]))}
     return sorted(found.values(), key=lambda c: (c["c"][1], c["c"][0]))
+
+
+def _loose_trapezoid(lines: List[dict], cx: float, cy: float, r1: float, r2: float, tol: float) -> Optional[dict]:
+    """세로 변이 없거나 크기가 원과 조금 다른 기호(CAD 프로그램 양식): 원 중심 높이를 축으로 위아래가
+    거울인 비스듬한 선 두 개. 반높이가 작은 쪽이 좁은 끝."""
+    t = max(tol * 5, 0.06 * r2)
+    sl = []
+    for l in lines:
+        x0, y0, x1, y1 = l["p"]
+        if abs(x1 - x0) <= tol or abs(y1 - y0) <= tol:
+            continue
+        if (x0 - cx) * (x1 - cx) <= 0 or not (1.2 * r2 <= min(abs(x0 - cx), abs(x1 - cx)) <= 9 * r2):
+            continue
+        a, b = sorted(((x0, y0 - cy), (x1, y1 - cy)))
+        sl.append((a, b, l["id"]))
+    for i, (a, b, ia) in enumerate(sl):
+        for (c, d, ib) in sl[i + 1:]:
+            if abs(a[0] - c[0]) > t or abs(b[0] - d[0]) > t:
+                continue
+            if abs(a[1] + c[1]) > t or abs(b[1] + d[1]) > t:
+                continue
+            ha, hb = abs(a[1]), abs(b[1])
+            if min(ha, hb) < 0.3 * r2 or max(ha, hb) > 2.5 * r2 or abs(ha - hb) < 0.15 * r2:
+                continue
+            xs, xg = (a[0], b[0]) if ha < hb else (b[0], a[0])
+            trap_cx = (xs + xg) / 2
+            circles_side = 1 if cx > trap_cx else -1
+            narrow_side = 1 if xs > xg else -1
+            span = (min(cx - r2, xs, xg) - r2, cy - r2 * 1.6, max(cx + r2, xs, xg) + r2, cy + r2 * 1.6)
+            ids = [ia, ib] + [l["id"] for l in lines if box_in(G.seg_bbox(l), span, tol)]
+            return {"method": "third" if circles_side == narrow_side else "first", "c": [cx, cy],
+                    "ids": ids, "box": list(span), "loose": True}
+    return None
 
 
 def find_projection_symbol(ents: List[dict], tol: float) -> Optional[dict]:
@@ -251,6 +291,15 @@ def find_borders(ents: List[dict], tol: float, ext: Box) -> List[dict]:
     rest = [e for e in geo if e["id"] not in side_ids and not any(box_in(G.seg_bbox(e), r["box"], tol) for r in ok)]
     if not ok or rest:
         return [{"box": tuple(ext), "ids": [], "whole": True}]
+    for r in ok:
+        # 안쪽 테두리(거의 같은 크기의 직사각형 겹)를 도곽에 넣고, 가장 안쪽 테두리 안을 내용 영역으로
+        area = (r["box"][2] - r["box"][0]) * (r["box"][3] - r["box"][1])
+        inner = [o for o in rects if o is not r and box_in(o["box"], r["box"], tol) and
+                 (o["box"][2] - o["box"][0]) * (o["box"][3] - o["box"][1]) >= 0.7 * area]
+        if inner:
+            inn = min(inner, key=lambda o: (o["box"][2] - o["box"][0]) * (o["box"][3] - o["box"][1]))
+            r["inner"] = tuple(inn["box"])
+            r["frame_ids"] = sorted({i for o in inner for i in o["ids"]})
     ok.sort(key=lambda r: (r["box"][0], -r["box"][3]))
     return ok
 
@@ -324,6 +373,21 @@ def _axis_frac(es: List[dict]) -> float:
     return ax / tot if tot else 1.0
 
 
+def _iso_frac(es: List[dict]) -> float:
+    """등각도 축 방향(30°·150°) 선 길이 비율."""
+    ls = [e for e in es if e["type"] == "line"]
+    tot = sum(G.seg_length(e) for e in ls)
+    if not tot:
+        return 0.0
+    iso = 0.0
+    for e in ls:
+        x0, y0, x1, y1 = e["p"]
+        a = math.degrees(math.atan2(y1 - y0, x1 - x0)) % 180.0
+        if min(abs(a - 30.0), abs(a - 150.0)) <= 2.0:
+            iso += G.seg_length(e)
+    return iso / tot
+
+
 def classify(region: dict, texts: List[dict], hatches: List[dict], tol: float) -> str:
     box = region["box"]
     ins = [t for t in texts if box_in(ent_bbox(t), box, tol)]
@@ -340,7 +404,8 @@ def classify(region: dict, texts: List[dict], hatches: List[dict], tol: float) -
         return "section"
     if "DETAIL" in lab or "상세" in lab:
         return "detail"
-    if "ISO" in lab or "등각" in lab or _axis_frac(region["ents"]) < 0.5:
+    # 등각도: 이름표, 또는 비스듬한 선의 대부분이 등각 축(30°·150°) 방향. 곡선·사선이 많은 일반 뷰는 view로 둔다
+    if "ISO" in lab or "등각" in lab or "轴测" in lab or (_axis_frac(region["ents"]) < 0.5 and _iso_frac(region["ents"]) >= 0.3):
         return "iso"
     return "view"
 
@@ -397,7 +462,11 @@ def name_views(idx: List[int], views: List[dict], g, method: str) -> Dict[int, s
     def key(i):
         b = views[i]["box"]
         down = b[1] if method == "third" else -b[1]
-        return (-deg(i), down, b[0])
+        area = (b[2] - b[0]) * (b[3] - b[1])
+        big = max(((views[j]["box"][2] - views[j]["box"][0]) * (views[j]["box"][3] - views[j]["box"][1]) for j in idx),
+                  default=1.0)
+        # 이웃 수가 같으면 작은 표시(화살표·기호)보다 큰 뷰를 정면도로
+        return (-deg(i), 0 if area >= 0.1 * big else 1, down, b[0])
     front = min(idx, key=key)
     names = {front: "front"}
     table = NAME_THIRD if method == "third" else NAME_FIRST
@@ -481,7 +550,7 @@ def read_sheets(s0: dict) -> dict:
     diag = math.hypot(ext[2] - ext[0], ext[3] - ext[1])
     tol = G.tol_for(diag)
     touch = 0.002 * diag
-    symbols = find_projection_symbols(ents, max(tol, 1e-3))
+    symbols = find_projection_symbols(ents, max(tol, 1e-3), diag)
     balloons = find_balloons(ents, max(tol, 1e-3), diag)
     used = {i for sy in symbols for i in sy["ids"]}
     for b in balloons:
@@ -491,18 +560,19 @@ def read_sheets(s0: dict) -> dict:
     texts = [e for e in pool if e["type"] == "text"]
     dims = [e for e in pool if e["type"] == "dim"]
     hatches = [e for e in pool if e["type"] == "hatch"]
-    side_ids = {i for b in borders for i in b["ids"]}
+    side_ids = {i for b in borders for i in list(b["ids"]) + list(b.get("frame_ids", []))}
     geo = [e for e in pool if e["type"] in ("line", "arc", "circle") and e["role"] in GEOM_ROLES and
            e["id"] not in side_ids]
     method_text = _method_from_text(texts)
     sheets = []
     for si, b in enumerate(borders):
         bbx = b["box"]
-        g_in = [e for e in geo if box_in(G.seg_bbox(e), bbx, tol)]
+        cb = b.get("inner", bbx)   # 안쪽 테두리가 있으면 그 안만 내용(구역 눈금·번호는 뺌)
+        g_in = [e for e in geo if box_in(G.seg_bbox(e), cb, tol)]
         if b.get("whole"):   # 도곽 없는 도면: 형상 범위 밖 문자·치수도 이 시트의 것
             t_in, d_in, h_in = texts, dims, hatches
         else:
-            t_in = [t for t in texts if box_in(ent_bbox(t), bbx, touch)]
+            t_in = [t for t in texts if box_in(ent_bbox(t), cb, touch)]
             d_in = [d for d in dims if all(box_in((p[0], p[1], p[0], p[1]), bbx, tol) for p in dim_points(d))]
             h_in = [h for h in hatches if box_in(ent_bbox(h), bbx, tol)]
         bl_in = [x for x in balloons if box_in((x["c"][0], x["c"][1], x["c"][0], x["c"][1]), bbx, tol)]
@@ -544,6 +614,11 @@ def _one_sheet(sid, bbx, whole, geo, texts, dims, hatches, balloons, symbol, met
             best["label"] = ((best.get("label") or "") + " " + t["text"]).strip()
     for r in regions:
         r["kind"] = classify(r, texts, hatches, tol)
+    vb = [(r["box"][2] - r["box"][0]) * (r["box"][3] - r["box"][1]) for r in regions if r["kind"] == "view"]
+    for r in regions:   # 아주 작은 조각(단면 화살표·표시)은 뷰가 아님
+        a = (r["box"][2] - r["box"][0]) * (r["box"][3] - r["box"][1])
+        if r["kind"] == "view" and vb and a < 0.01 * max(vb) and len(r["ents"]) < 6:
+            r["kind"] = "mark"
     method, method_why = _method(symbol, method_text)
     views = [r for r in regions if r["kind"] == "view"]
     g = align_graph(views, touch)
@@ -585,6 +660,14 @@ def _one_sheet(sid, bbx, whole, geo, texts, dims, hatches, balloons, symbol, met
         pv = {}
         for name, v in p["views"].items():
             pv[name] = _view_data(v, tscale, tol)
+        # 치수가 없는 뷰는 같은 부품에서 치수로 잰 축척을 물려받는다(표제란·기본값보다 먼저)
+        ks = sorted(x["scale"] for x in pv.values() if x["scale_why"] == "dims" and x["kind"] == "view")
+        if ks:
+            k = ks[len(ks) // 2]
+            for name, x in pv.items():
+                if x["scale_why"] in ("title", "default") and x["kind"] == "view" and abs(x["scale"] - k) > 1e-9:
+                    w, h = x["extent"][0] * x["scale"], x["extent"][1] * x["scale"]
+                    x.update(scale=k, scale_why="neighbor", extent=[w / k, h / k])
         out_parts.append({"id": p["id"], "views": pv, "box": list(box_union([v["box"] for v in p["views"].values()]))})
     tables = [r for r in regions if r["kind"] in ("title", "table")]
     others = []
