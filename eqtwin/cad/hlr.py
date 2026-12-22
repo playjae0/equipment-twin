@@ -82,6 +82,11 @@ def project(shape, view: str, tangent: bool = False, deflection: float = 0.05) -
     if hasattr(shape, "val"):
         shape = shape.val().wrapped
     toward, xdir = VIEWS[view]
+    try:   # 접하는 면 사이 모서리(원을 호 둘로 만든 원통의 이음 등)를 매끈한 모서리로 표시해 접선 모서리처럼 뺀다
+        from OCP.BRepLib import BRepLib
+        BRepLib.EncodeRegularity_s(shape, 1e-6)
+    except Exception:   # noqa: BLE001 - 표시 실패 시 그대로 투영
+        pass
     algo = HLRBRep_Algo()
     algo.Add(shape)
     algo.Projector(HLRAlgo_Projector(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(*toward), gp_Dir(*xdir))))

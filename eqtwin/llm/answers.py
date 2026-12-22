@@ -3,10 +3,26 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 _FENCE = re.compile(r"```(?:json)?\s*\n(.*?)```", re.S)
-_CODE = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.S)
+
+
+def fenced_blocks(text: str) -> List[Tuple[str, str]]:
+    """``` 울타리 블록을 차례로 (언어, 본문). 줄 맨 앞의 ```로 열고 닫는다(블록 여러 개가 이어져도 섞이지 않음)."""
+    out, lang, buf = [], None, []
+    for line in (text or "").splitlines():
+        st = line.strip()
+        if lang is None:
+            if st.startswith("```"):
+                lang = st[3:].strip().lower()
+                buf = []
+        elif st.startswith("```"):
+            out.append((lang, "\n".join(buf) + "\n"))
+            lang = None
+        else:
+            buf.append(line)
+    return out
 
 
 def _last_object(text: str) -> Optional[str]:
@@ -39,7 +55,7 @@ def extract_json(text: str) -> Tuple[Optional[Any], Optional[str]]:
 
 def extract_code(text: str) -> Tuple[Optional[str], Optional[str]]:
     """```python 블록 중 def build가 있는 마지막 블록. 블록이 없고 글 전체에 def build가 있으면 글 전체."""
-    blocks = [b for b in _CODE.findall(text or "") if "def build" in b]
+    blocks = [b for lang, b in fenced_blocks(text) if lang in ("", "python", "py") and "def build" in b]
     if blocks:
         return blocks[-1], None
     if "def build" in (text or "") and "```" not in text:

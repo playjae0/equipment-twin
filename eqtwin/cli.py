@@ -97,6 +97,64 @@ def cmd_read(args) -> int:
     return 0 if res["parts"] else 1
 
 
+def _model_client(cfg: dict, kind: str):
+    from .inhouse import _client
+    if kind in ("none", ""):
+        return None
+    if kind == "script":
+        return "script"
+    return _client(cfg, kind)
+
+
+def cmd_model(args) -> int:
+    """DXF 한 장: 읽기 → 부품마다 S2 코드 → 실행 → S5 대조 → 수정 → model.py·verify.json·model.step·model.glb."""
+    from .llm.calls import CallLog, Caller
+    from .llm.clients import ExchangePending
+    from .model.pipeline import run_part
+    from .read import run as RR
+    _quiet_ezdxf()
+    cfg = load_config(args.config)
+    kind = args.llm or cfg["llm"].get("client", "none")
+    client = _model_client(cfg, kind)
+    if client == "script":
+        print("[FAIL] script는 model-bench(시험 세트)에서만 쓴다")
+        return 1
+    out = Path(args.out)
+    res = RR.read_file(Path(args.dxf))
+    RR.write(res, out / "read")
+    print(f"읽기 {res['code']}: 부품 {len(res['parts'])}개")
+    rc = 0
+    for p in res["parts"]:
+        key = f"{p['sheet']}.{p['part']}"
+        if args.part and key != args.part:
+            continue
+        log = CallLog(out / key, getattr(client, "name", "llm"), echo=print)
+        try:
+            r = run_part(p, Caller(client, log) if client else None, out / key, log=print)
+        except ExchangePending as e:
+            print(f"{key}: 답 대기 → {e.request_path} 에 답을 쓰고 같은 명령을 다시 실행")
+            rc = 2
+            continue
+        t = log.totals()["total"]
+        print(f"{key}: {r['code']} 호출 {r['calls']} 입력 {t['in_tokens']} 출력 {t['out_tokens']} 토큰({t['tokens']})")
+    return rc
+
+
+def cmd_model_bench(args) -> int:
+    """시험 세트에서 S2~S6 → model_bench.json(S5 통과·부피 IoU·특징 재현·호출·토큰)."""
+    from .model.bench import run_bench
+    _quiet_ezdxf()
+    cfg = load_config(args.config)
+    client = _model_client(cfg, args.llm or cfg["llm"].get("client", "none"))
+    only = args.only.split(",") if args.only else None
+    rep = run_bench(Path(args.testset), client, Path(args.out), only)
+    for g, s in rep["summary"].items():
+        print(f"[{g}] 부품 {s['parts']} S5 통과 {s['s5_pass']} IoU≥0.95 {s['iou_ge_095']} 둘 다 {s['pass_and_iou']} "
+              f"IoU 중앙 {s['iou_median']} 특징 {s['features']} 부품당 호출 {s['calls_per_part']} "
+              f"토큰 {s['tokens_in']}/{s['tokens_out']} 코드 {s['codes']}")
+    return 2 if any(r["code"] == "PENDING" for r in rep["rows"]) else 0
+
+
 def cmd_cad_run(args) -> int:
     """CadQuery 코드 파일(def build(dwg))을 제한 실행기로 돌려 STEP·glb를 만든다."""
     from .cad import export as E
@@ -215,6 +273,18 @@ def build_parser() -> argparse.ArgumentParser:
     cr.add_argument("--out", required=True)
     cr.add_argument("--timeout", type=float, default=60.0)
     cr.set_defaults(fn=cmd_cad_run)
+    md = sub.add_parser("model", help="DXF 한 장 → 부품마다 LLM CadQuery 코드·투영 대조·수정 → STEP·glb")
+    md.add_argument("dxf")
+    md.add_argument("--out", required=True)
+    md.add_argument("--llm", help=LLM_HELP)
+    md.add_argument("--part", help="부품 하나만 (예: S001.P1)")
+    md.set_defaults(fn=cmd_model)
+    mb = sub.add_parser("model-bench", help="시험 세트에서 S2~S6 채점(S5 통과·부피 IoU·특징 재현·호출·토큰)")
+    mb.add_argument("testset")
+    mb.add_argument("--out", required=True)
+    mb.add_argument("--llm", help=LLM_HELP)
+    mb.add_argument("--only", help="장 이름 쉼표 목록")
+    mb.set_defaults(fn=cmd_model_bench)
     lp = sub.add_parser("llm-probe", help="사내 LLM 점검: 연결·JSON·그림·CadQuery 코드 → probe.json")
     lp.add_argument("--llm", help=LLM_HELP)
     lp.add_argument("--items", help="쉼표로: connect,json,image,cadquery (기본 전부)")
