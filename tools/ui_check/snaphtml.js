@@ -31,7 +31,7 @@ const DYN = ["drawList", "regionList", "stageList", "partList", "partDetail", "d
   "status", "regionMsg", "nodeInfo", "stateList", "twinWarnings", "twinSummary", "folderSel", "regionKind",
   "nextStep", "assyInfo", "twinLink", "btnTwinPause", "sheetWrap", "tabSheet", "tabDetail",
   "tree", "selHead", "sizeHelp", "scaleNote", "saveInfo", "viewNote", "lnkTwin", "sceneSel", "onTopSel", "aNode", "aCorner",
-  "bNode", "bCorner", "scScope", "pGrade"];
+  "bNode", "bCorner", "scScope", "pGrade", "layoutInfo", "ulSel", "ulFace", "ulNote", "ulPreview"];
 function snapHtml(doc, htmlPath, base, extra) {
   let html = fs.readFileSync(htmlPath, "utf8");
   // CSS는 파일 내용을 그대로 넣는다(렌더할 때 서버가 꺼져 있다)
@@ -45,6 +45,7 @@ function snapHtml(doc, htmlPath, base, extra) {
     html = html.replace(re, (m, open, tag, a1, a2, inner, close) => {
       let attrs = e.className ? `${a1.replace(/\sclass="[^"]*"/, "")} id="${id}"${a2.replace(/\sclass="[^"]*"/, "")}${cls}` : `${a1} id="${id}"${a2}`;
       if (e.attrs.href) attrs = attrs.replace(/\shref="[^"]*"/, "") + ` href="${esc(e.attrs.href)}"`;
+      if (e.attrs.src) attrs = attrs.replace(/\ssrc="[^"]*"/, "") + ` src="${esc(e.attrs.src.startsWith("/") ? base + e.attrs.src : e.attrs.src)}"`;
       const body = e.tagName === "SELECT" ? ser(e, base).replace(/^<select[^>]*>|<\/select>$/g, "")
         : e._text || e.children.length ? esc(e._text) + e.children.map((c) => ser(c, base)).join("") : inner;
       return `<${tag}${attrs}>${body}${close}`;
@@ -55,7 +56,8 @@ function snapHtml(doc, htmlPath, base, extra) {
     html = html.replace(new RegExp(`(<input[^>]*id="${id}")([^>]*)>`), (m, a1, a2) => `${a1}${a2.replace(/\svalue="[^"]*"/, "")} value="${esc(e.value)}">`);
   }
   // 화면 코드가 바꾼 단추의 누를 수 있음(disabled) 상태를 옮긴다
-  for (const id of ["btnAssembly", "btnRun", "btnDup", "btnDel", "btnArray", "btnOnTop", "btnApply", "btnLoad", "btnFromAssy"]) {
+  for (const id of ["btnAssembly", "btnRun", "btnDup", "btnDel", "btnArray", "btnOnTop", "btnApply", "btnLoad", "btnFromAssy", "btnScale", "btnPickA", "btnPickB",
+    "btnUlDel", "btnUlApply"]) {
     const e = doc.byId[id]; if (!e) continue;
     const off = e.disabled === true || (e.attrs && "disabled" in e.attrs);
     html = html.replace(new RegExp(`<button([^>]*)id="${id}"([^>]*)>`), (m, a1, a2) =>

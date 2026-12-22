@@ -227,7 +227,15 @@ class Twin:
         return {"id": nid, "found": True, "name": n["name"], "path": n["path"],
                 "dwg_no": ex.get("dwg_no", ""), "rev": ex.get("rev", ""), "item_no": ex.get("item_no", ""),
                 "source": ex.get("source", ""), "grade": ex.get("grade", ""), "reasons": ex.get("reasons", []),
-                "tag": (self.table.get(nid) or {}).get("tag", "")}
+                "tag": (self.table.get(nid) or {}).get("tag", ""), **self._limits(nid)}
+
+    def _limits(self, nid: str) -> dict:
+        """상태 기준: 태그 표의 warn·alarm, 비었으면 기본값(어느 쪽인지도)."""
+        r = self.table.get(nid)
+        if not r:
+            return {}
+        return {"warn": r["warn"] if r["warn"] is not None else self.dw, "alarm": r["alarm"] if r["alarm"] is not None else self.da,
+                "limits_default": r["warn"] is None and r["alarm"] is None}
 
     def state(self, t: float) -> dict:
         out = {}

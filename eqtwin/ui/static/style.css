@@ -154,3 +154,7 @@ body.editor main { grid-template-columns: minmax(240px, 22%) minmax(0, 1fr) minm
   border: 1px solid var(--line); border-radius: 3px; }
 header#top a.button { text-decoration: none; }
 #saveInfo a { display: inline-block; margin: 1px 0; }
+#sceneName { width: 13em; }
+/* 긴 칸은 맨 아래 줄이 상태 줄에 가리지 않게 여백 */
+#paneList, #paneInfo, #paneTree, #paneProps { padding-bottom: 2.5em; }
+.ulPreview { max-width: 100%; max-height: 220px; border: 1px solid var(--line); cursor: crosshair; display: block; }

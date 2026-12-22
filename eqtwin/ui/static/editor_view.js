@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
-import { geometry, place } from "./editor_geom.js";
+import { geometry, place, underlayGeometry } from "./editor_geom.js";
 
 const C = window.EditorCore, ED = window.Editor;
 const canvas = document.getElementById("edCanvas");
@@ -23,6 +23,7 @@ scene3.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 2.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
 sun.position.set(1, -2, 3);
 scene3.add(sun);
+const texCache = {};
 let grid3 = null, root3 = null, groups = {}, cur = null, sel = null, dragging = false;
 
 function themeColors() {
@@ -48,11 +49,17 @@ function build(s, selId) {
     }
     for (const c of C.children(s, id)) walk(c.id, g);
   };
-  walk(C.rootId(s), root3);
+  for (const r of C.roots(s)) walk(r.id, root3);
+  for (const u of s.underlays || []) {   // 밑그림: 그림 판(고르기·찍기 대상 아님)
+    const tex = texCache[ED.underlayUrl(u)] || (texCache[ED.underlayUrl(u)] = new THREE.TextureLoader().load(ED.underlayUrl(u)));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: u.opacity, side: THREE.DoubleSide, depthWrite: false });
+    root3.add(new THREE.Mesh(underlayGeometry(u), mat));
+  }
   scene3.add(root3);
   sel = selId;
   if (selId && groups[selId] && selId !== C.rootId(s)) tc.attach(groups[selId]);
-  const wb = C.worldBox(s, C.rootId(s));
+  const wb = sceneBox(s);
   const size = wb ? Math.max(wb[3] - wb[0], wb[4] - wb[1], 1000) : 1000;
   const g = Number(document.getElementById("grid").value) || 10;
   if (grid3) scene3.remove(grid3);
@@ -65,9 +72,18 @@ function build(s, selId) {
   tc.setTranslationSnap(g || null);
   tc.setRotationSnap(15 * D2R);
 }
+function sceneBox(s) {   // 설비 전부 + 밑그림
+  const bs = C.roots(s).map((r) => C.worldBox(s, r.id)).filter(Boolean);
+  for (const u of s.underlays || []) {
+    const ps = [[0, u.px[1]], [u.px[0], 0]].map((p) => C.underlayPoint(u, p));
+    bs.push([0, 1, 2].map((i) => Math.min(ps[0][i], ps[1][i])).concat([0, 1, 2].map((i) => Math.max(ps[0][i], ps[1][i]))));
+  }
+  if (!bs.length) return null;
+  return [0, 1, 2].map((i) => Math.min(...bs.map((b) => b[i]))).concat([3, 4, 5].map((i) => Math.max(...bs.map((b) => b[i]))));
+}
 function fit() {
   if (!cur) return;
-  const wb = C.worldBox(cur, C.rootId(cur)) || [-500, -500, 0, 500, 500, 500];
+  const wb = sceneBox(cur) || [-500, -500, 0, 500, 500, 500];
   const c = new THREE.Vector3((wb[0] + wb[3]) / 2, (wb[1] + wb[4]) / 2, (wb[2] + wb[5]) / 2);
   const r = Math.max(Math.hypot(wb[3] - wb[0], wb[4] - wb[1], wb[5] - wb[2]) / 2, 200);
   orbit.target.copy(c);

@@ -48,6 +48,8 @@
       <label for="onTopSel">위에 올릴 대상</label><select id="onTopSel"></select>
       <span></span><button id="btnOnTop" title="고른 항목을 대상 부품의 윗면 가운데에 올립니다">위에 올리기</button>
     </div>
+    <div class="paneHead">설비 배치 <button id="btnAddEq" title="같은 공간에 설비를 한 대 더합니다">설비 추가</button></div>
+    <div id="layoutInfo" class="pad small"></div>
   </section>
   <section id="paneView">
     <div class="paneHead">3D
@@ -85,6 +87,21 @@
       <span></span><button id="btnScale" class="primary" title="두 점 사이가 실제 길이가 되게 크기를 맞춥니다">배율 맞추기</button>
     </div>
     <div id="scaleNote" class="pad small"></div>
+    <div class="paneHead">밑그림 <span class="small">(스캔·PPT를 그림 파일로 깔고 크기 맞춤)</span></div>
+    <div class="pad formGrid">
+      <label for="ulSel">밑그림</label><select id="ulSel"></select>
+      <span></span><span><button id="btnUlAdd" title="PNG·JPG 그림을 올려 밑그림으로 깝니다(PPT는 슬라이드를 그림으로 저장해 올림)">그림 올리기</button> <button id="btnUlDel" title="고른 밑그림을 장면에서 뺍니다">밑그림 빼기</button></span>
+      <label for="ulFace">까는 면</label><select id="ulFace"></select>
+      <label for="ulPos">위치 x,y,z mm</label><input id="ulPos" placeholder="그림 왼쪽 아래 모서리 자리">
+      <label for="ulOpacity">불투명도 0~1</label><input id="ulOpacity" placeholder="예: 0.5">
+      <label for="ulA">그림 점 A px</label><input id="ulA" placeholder="예: 120,340 (아래 그림을 눌러도 됨)">
+      <label for="ulB">그림 점 B px</label><input id="ulB" placeholder="예: 520,340">
+      <label for="ulLen">A~B 실제 길이 mm</label><input id="ulLen" placeholder="예: 2000">
+      <span></span><button id="btnUlApply" class="primary" title="면·위치·불투명도를 넣고, 두 점과 길이가 있으면 그림 크기를 맞춥니다">밑그림 값 넣기</button>
+    </div>
+    <input type="file" id="ulFile" class="hidden" accept=".png,.jpg,.jpeg,.gif,.bmp">
+    <div id="ulNote" class="pad small"></div>
+    <div class="pad"><img id="ulPreview" class="ulPreview hidden" alt="밑그림 미리 보기(눌러서 점 A·B를 고름)"></div>
     <div class="paneHead">저장 결과</div>
     <div id="saveInfo" class="pad small">아직 저장하지 않았습니다.</div>
   </section>

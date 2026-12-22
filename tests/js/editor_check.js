@@ -40,6 +40,43 @@ if (mode === "scale") {
     rows.push({ scope: scope ? "node" : "scene", k: r.k, length: L, got, err: Math.abs(got - L) / L });
   }
   console.log(JSON.stringify({ rows }));
+} else if (mode === "layout") {
+  // 설비 2대(각 부품 1~3개, 설비 회전 0·90), 둘째 설비를 겹치게/떨어지게 번갈아 놓는다
+  const out = [];
+  for (let i = 0; i < 10; i++) {
+    const s = C.newScene(`배치 ${i}`);
+    const eqs = [C.rootId(s), C.addEquipment(s)];
+    for (const e of eqs) {
+      const u = C.addUnit(s, null, e);
+      for (let k = 0; k < 1 + Math.floor(rnd() * 3); k++)
+        C.byId(s, C.addPart(s, u, pick(["box", "cylinder"]), { shape: pick([{ w: 300 + rnd() * 500, d: 200 + rnd() * 400, h: 100 + rnd() * 600 }, { d: 100 + rnd() * 300, h: 100 + rnd() * 400 }]) })).rot = [0, 0, pick([0, 90])];
+    }
+    C.byId(s, eqs[1]).rot = [0, 0, pick([0, 90])];
+    const a = C.worldBox(s, eqs[0]);
+    C.byId(s, eqs[1]).pos = [0, 0, 0];
+    const b0 = C.worldBox(s, eqs[1]);
+    const gap = i % 2 ? Math.round(50 + rnd() * 900) : -Math.round(30 + rnd() * 100);   // 홀수: 떨어짐, 짝수: 겹침
+    C.byId(s, eqs[1]).pos = [a[3] - b0[0] + gap, (a[1] - b0[1]) + Math.round(rnd() * 50), 0];
+    out.push({ scene: s, layout: C.layout(s) });
+  }
+  console.log(JSON.stringify({ layouts: out }));
+} else if (mode === "underlay") {
+  // 그림 10장: 알려진 두 점(픽셀)과 실제 길이 → 크기 맞춤 뒤 장면 좌표 두 점 거리
+  const rows = [];
+  for (let i = 0; i < 10; i++) {
+    const s = C.newScene("밑그림");
+    const px = [400 + Math.floor(rnd() * 3000), 300 + Math.floor(rnd() * 2000)];
+    const u = s.underlays[C.addUnderlay(s, "_uploads/x.png", px, pick(["floor", "front", "side"]))];
+    u.pos = [Math.round(rnd() * 1000), Math.round(rnd() * 1000), 0];
+    const pa = [Math.floor(rnd() * px[0]), Math.floor(rnd() * px[1])];
+    let pb = [Math.floor(rnd() * px[0]), Math.floor(rnd() * px[1])];
+    if (pa[0] === pb[0] && pa[1] === pb[1]) pb = [pb[0] + 10, pb[1]];
+    const L = 200 + rnd() * 8000;
+    C.underlayScale(u, pa, pb, L);
+    const got = C.dist(C.underlayPoint(u, pa), C.underlayPoint(u, pb));
+    rows.push({ face: u.face, length: L, got, err: Math.abs(got - L) / L });
+  }
+  console.log(JSON.stringify({ rows }));
 } else {
   const out = [];
   for (let i = 0; i < 10; i++) {
