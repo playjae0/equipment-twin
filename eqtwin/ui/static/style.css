@@ -38,8 +38,8 @@ header#top .lbl { color: var(--bar-muted); font-size: 12px; white-space: nowrap;
 .next { padding: 6px 10px; background: var(--next); color: var(--next-fg); border-bottom: 1px solid var(--next-line); font-weight: bold; }
 #summary, #twinSummary { padding: 3px 10px; background: var(--pane); color: var(--muted); border-bottom: 1px solid var(--line);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-main { flex: 1; display: grid; grid-template-columns: minmax(230px, 22%) 1fr minmax(320px, 30%); min-height: 0; overflow: hidden; }
-body.twin main { grid-template-columns: 1fr minmax(300px, 28%); }
+main { flex: 1; display: grid; grid-template-columns: minmax(230px, 22%) minmax(0, 1fr) minmax(320px, 30%); min-height: 0; overflow: hidden; }
+body.twin main { grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); }
 section { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; min-width: 0; overflow: hidden; }
 #paneList { overflow: auto; }
 .paneHead { padding: 4px 8px; background: var(--pane); border-bottom: 1px solid var(--line); border-top: 1px solid var(--line);
@@ -74,7 +74,7 @@ section { display: flex; flex-direction: column; border-right: 1px solid var(--l
 button, .button { font: inherit; font-size: 12px; line-height: 1.5; padding: 2px 10px; cursor: pointer; color: var(--btn-fg); background: var(--btn);
   border: 1px solid var(--btn-line); border-radius: 3px; white-space: nowrap; text-decoration: none; display: inline-block; }
 button.primary, .button.primary { background: var(--pri); color: var(--pri-fg); border-color: var(--pri); font-weight: bold; }
-button.vbtn.on { background: var(--pri); color: var(--pri-fg); }
+button.vbtn.on, .button.vbtn.on { background: var(--pri); color: var(--pri-fg); }
 input, select, textarea { font: inherit; font-size: 12px; color: var(--fg); background: var(--input); border: 1px solid var(--btn-line); border-radius: 3px; padding: 2px 4px; }
 header#top input { min-width: 0; }
 #folderPath { width: 220px; }
@@ -85,7 +85,7 @@ header#top input { min-width: 0; }
 .btns { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
 .badge.pass { background: #dafbe1; color: #0a4a1f; } .badge.best { background: #fff1c2; color: #4d3800; } .badge.fail { background: #ffe1df; color: #6b130e; }
 .formRow { display: block; padding: 6px 10px; background: var(--pane); border-bottom: 1px solid var(--line); }
-.formRow label { display: inline-block; width: 28%; vertical-align: bottom; margin-right: 10px; font-size: 12px; color: var(--fg); }
+.formRow label { display: inline-block; width: 25%; vertical-align: bottom; margin-right: 10px; font-size: 12px; color: var(--fg); }
 .formRow input { display: block; width: 100%; margin-top: 2px; box-sizing: border-box; }
 .formRow .btns { display: inline-flex; vertical-align: bottom; margin: 0; flex-wrap: nowrap; }
 .hidden { display: none !important; }
@@ -93,7 +93,7 @@ header#top input { min-width: 0; }
 .msg { min-height: 1.2em; font-size: 12px; padding: 2px 8px; }
 .msg.err { color: var(--fail); } .msg.ok { color: var(--ok); }
 #pane3d canvas, #pane3d #viewer { flex: 0 0 auto; height: 34vh; width: 100%; min-height: 160px; background: var(--canvas); display: block; }
-#downloads { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+#downloads { display: flex; flex-direction: column; gap: 3px; padding: 4px 8px; }
 #downloads .dl { white-space: nowrap; }
 footer#status { padding: 4px 10px; background: var(--bar); color: var(--bar-fg); font-size: 12px; min-height: 1.8em; }
 footer#status.err { background: var(--err-bar); color: #ffffff; }
@@ -105,8 +105,10 @@ footer#status.err { background: var(--err-bar); color: #ffffff; }
 .detailHead { font-weight: bold; margin-top: 4px; }
 .legend { font-size: 12px; color: var(--muted); margin: 2px 0 4px; }
 figure.ov { margin: 4px 0; }
-#partDetail img.overlay { max-width: 100%; border: 1px solid var(--line); background: #ffffff; display: block; }
-#partDetail textarea { width: 100%; font-family: Consolas, monospace; font-size: 12px; white-space: pre; }
+/* 겹쳐 보기 그림은 화면 높이 안에 다 보이게 줄인다 */
+#partDetail img.overlay { max-width: 100%; max-height: calc(100vh - 320px); width: auto; height: auto; border: 1px solid var(--line); background: #ffffff; display: block; }
+/* 코드 칸은 남은 높이를 채운다(pre[data-ta]: 캡처 도구가 textarea를 바꿔 그린 것) */
+#partDetail textarea, #partDetail pre[data-ta] { width: 100%; height: calc(100vh - 300px); min-height: 14em; font-family: Consolas, monospace; font-size: 12px; white-space: pre; }
 details.regions { border-top: 1px solid var(--line); }
 details:not([open]) > :not(summary) { display: none; }
 details.regions > summary { padding: 4px 8px; cursor: pointer; background: var(--pane); font-weight: bold; }

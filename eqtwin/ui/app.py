@@ -283,9 +283,9 @@ class Session:
                 return {"note": f"엔티티 {st['total']['entities']} · 레이어 {len(st['layers'])} · "
                                 f"치수 {st['types'].get('DIMENSION', 0)}"}
             self._stage(j, "도면 열기", s0)
-            self._stage(j, "도면 읽기(부품·뷰 나누기)", lambda: self._read(stem, d))
             ans = self.dxf(stem).parent / f"{stem}.answer.json"
             client = self.llm_client()
+            self._stage(j, "도면 읽기(부품·뷰 나누기)", lambda: self._read(stem, d, has_model=client is not None or ans.exists()))
             res = self.reads[stem]
             if is_assembly(res):
                 j["assembly_sheet"] = True
@@ -300,9 +300,11 @@ class Session:
             elif ans.exists():
                 self._stage(j, "시험 세트 정답 모델", lambda: self._answer_model(ans, d))
             else:
-                self._stage(j, "부품 모델 만들기(LLM)", lambda: {"note": "LLM이 설정되지 않아 건너뛰었습니다. 부품 모델 칸의 "
-                                                         "[코드 넣기]로 코드를 직접 넣거나, config/inhouse.yaml에 LLM을 적으세요",
-                                                         "status": "warn"})
+                for p in res["parts"]:
+                    key = f"{p['sheet']}.{p['part']}"
+                    self._stage(j, f"{part_label(key, res)} 모델 만들기(LLM)", lambda key=key: {
+                        "note": f"LLM이 설정되지 않아 건너뛰었습니다. 부품 모델 칸 {part_label(key, res)}의 "
+                                "[코드 넣기]로 코드를 직접 넣거나, config/inhouse.yaml에 LLM을 적으세요", "status": "warn"})
             j["status"] = "ok"
         except Exception as e:     # 단계 기록에 이미 남김
             j["status"] = "fail"
@@ -403,6 +405,8 @@ class Session:
                 "status": "ok" if r["code"] == "MODEL_PASS" else "warn" if r["code"] == "MODEL_BEST" else "fail",
                 "note": (f"{CODE_TEXT.get(r['code'])} · 선 일치 {pct(v.get('score'))} · 치수 맞음 {v.get('dims_ok', 0)}/{v.get('dims_checked', 0)}"
                          if r["code"] != "MODEL_FAIL" else "코드 실행 실패")})
+            if j.get("sec") is not None:
+                j["sec"] = round(j["sec"] + (last["run"].get("seconds") or 0), 2)
             self.jobs[stem] = j
             (d / "run.json").write_text(json.dumps(self.job(stem), ensure_ascii=False, indent=1), encoding="utf-8")
         err = last["run"].get("error") or {}
@@ -490,7 +494,7 @@ class Session:
         (out / "ui_assembly.json").write_text(json.dumps({k: v for k, v in j.items() if k != "t0"}, ensure_ascii=False,
                                                          indent=1), encoding="utf-8")
 
-    def _read(self, stem: str, d: Path) -> dict:
+    def _read(self, stem: str, d: Path, has_model: bool = True) -> dict:
         """도면 읽기: drawing·summary·dwg.json, 자동 영역(regions_auto.json), 뷰별 형상선 크롭.
         사용자가 잡은 영역(regions.json)이 없을 때만 자동 영역을 regions.json으로 쓴다."""
         from ..read import crop as RC
@@ -513,7 +517,9 @@ class Session:
                 t = WARN_READ_TEXT.get(w, "도면 읽기에서 확인할 점")
                 cnt[t] = cnt.get(t, 0) + 1
             wtxt = " · 확인할 점: " + ", ".join(f"{k}{'' if v == 1 else f' {v}곳'}" for k, v in cnt.items()) + \
-                " → [겹쳐 보기]로 모델이 도면과 맞는지 확인하세요"
+                (" → 부품 배치는 왼쪽 [조립 실행]에서 확인하세요" if is_assembly(res)
+                 else " → [겹쳐 보기]로 모델이 도면과 맞는지 확인하세요" if has_model
+                 else " → [코드 넣기]로 모델을 만든 뒤 [겹쳐 보기]로 도면과 맞는지 확인하세요")
         return {"note": f"도곽 {len(res['s1']['sheets'])} · 부품 {len(res['parts'])} · 뷰 {n_v} · 투영 {meth}{wtxt}",
                 "status": "warn" if ws else "ok"}
 
