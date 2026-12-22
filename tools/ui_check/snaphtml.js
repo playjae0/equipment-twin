@@ -45,7 +45,7 @@ function snapHtml(doc, htmlPath, base, extra) {
     html = html.replace(new RegExp(`(<input[^>]*id="${id}")`), `$1 value="${esc(e.value)}"`);
   }
   // 화면 코드가 바꾼 단추의 누를 수 있음(disabled) 상태를 옮긴다
-  for (const id of ["btnAssembly"]) {
+  for (const id of ["btnAssembly", "btnRun"]) {
     const e = doc.byId[id]; if (!e) continue;
     const off = e.disabled === true || (e.attrs && "disabled" in e.attrs);
     html = html.replace(new RegExp(`<button([^>]*)id="${id}"([^>]*)>`), (m, a1, a2) =>
