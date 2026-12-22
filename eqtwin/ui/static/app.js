@@ -383,8 +383,12 @@ function showOverlay(p) {
     const f = el("figure", { class: "ov" });
     f.appendChild(el("img", { class: "overlay", alt: (VIEW_TEXT[view] || "뷰") + " 겹쳐 보기",
       src: `/api/overlay.svg?${q({ stem: S.stem, part: p.part, view })}&t=${Date.now()}` }));
-    f.appendChild(el("figcaption", { class: "small" }, VIEW_TEXT[view] || "뷰"));
+    const cap = el("figcaption", { class: "ovCap" }, VIEW_TEXT[view] || "뷰");
+    f.appendChild(cap);
     grid.appendChild(f);
+    api("GET", `/api/overlay.json?${q({ stem: S.stem, part: p.part, view })}`).then((c) => {
+      if (c && c.missing != null) cap.textContent = `${VIEW_TEXT[view] || "뷰"} · 빨강(도면에만) ${c.missing} · 주황(모델에만) ${c.extra}`;
+    }).catch(() => {});
   }
 }
 async function showCode(p) {
@@ -419,7 +423,7 @@ async function rerunCode(part, code) {
     await refreshModel();
     await renderDownloads();
     const v = r.verify || {};
-    const msg = `${label}: ${CODE_TEXT[r.code] || r.code} · 선 일치 ${pct(v.score)} · 치수 맞음 ${v.dims_ok ?? 0}/${v.dims_checked ?? 0} (시도 ${r.attempt}번째)`;
+    const msg = `${label}: ${CODE_TEXT[r.code] || r.code} · 선 일치 ${pct(v.score)} · 치수 맞음 ${v.dims_ok ?? 0}/${v.dims_checked ?? 0}`;
     if (m) { m.textContent = "다시 돌린 결과 → " + msg + (r.code === "MODEL_PASS" ? "" : ". [겹쳐 보기]에서 빨강·주황 선을 보고 더 고치세요");
       m.className = "msg " + (r.code === "MODEL_PASS" ? "ok" : "warn"); }
     const lg = Array.from($("partDetail").children || []).find((c) => c.className === "legend");
@@ -429,9 +433,10 @@ async function rerunCode(part, code) {
     if (bar && np && !Array.from(bar.children || []).some((c) => c.id === "btnToOverlay"))
       bar.appendChild(el("button", { id: "btnToOverlay", onclick: () => showOverlay(np) }, "겹쳐 보기"));
     S.lastRerun = { label, code: r.code };
+    const todo = r.code === "MODEL_PASS" ? " → 3D를 확인하고 왼쪽 내려받기에서 받으세요" : " → [겹쳐 보기]에서 빨강·주황 선을 보고 코드를 더 고치세요";
     S.state = await api("GET", "/api/state"); renderState();
     await refreshRun();
-    return msg;
+    return msg + todo;
   });
 }
 
@@ -448,7 +453,7 @@ async function runAssembly() {
     }
     if (S.assembly.status !== "ok") throw new Error(S.assembly.note || "조립하지 못함");
     const n = S.assembly.numbers || {};
-    return `조립 끝: 부품표 ${n.items}행 중 ${n.linked}행 연결 · 배치 ${n.instances}/${n.qty_total}개`;
+    return assyHead(S.assembly) + (assyCheck(S.assembly) ? " → 왼쪽 조립 칸의 ! 행에 적힌 할 일을 보세요" : "");
   });
   return ok;
 }
@@ -456,6 +461,13 @@ async function refreshAssembly() {
   try { S.assembly = await api("GET", "/api/assembly/state"); } catch (e) { S.assembly = { status: "none" }; }
   renderAssembly();
   return S.assembly;
+}
+const assyGood = (it) => it.placed && !(it.warnings || []).length &&
+  (it.sources || []).every((s) => s === "purchased_step" || (GOOD_SRC.has(s) && it.model_state === "pass"));
+const assyCheck = (a) => (a.items || []).filter((it) => !assyGood(it)).length;
+function assyHead(a) {
+  const n = a.numbers || {};
+  return `조립 끝: 부품표 ${n.items}행(부품도 연결 ${n.linked}행) · 배치 ${n.instances}/${n.qty_total}개 · 확인할 행 ${assyCheck(a)}개`;
 }
 function renderAssembly() {
   const a = S.assembly || { status: "none" };
@@ -469,15 +481,11 @@ function renderAssembly() {
   else {
     const n = a.numbers || {};
     const items = a.items || [];
-    const good = (it) => it.placed && !(it.warnings || []).length &&
-      (it.sources || []).every((s) => s === "purchased_step" || (GOOD_SRC.has(s) && it.model_state === "pass"));
-    const nGood = items.filter(good).length;
-    const head = el("div", { class: "st " + (nGood === items.length ? "ok" : "warn") },
-      `조립 끝: 부품표 ${n.items}행 · 배치 ${n.instances}/${n.qty_total}개 · 확인할 행 ${items.length - nGood}개`);
+    const head = el("div", { class: "st " + (assyCheck(a) ? "warn" : "ok") }, assyHead(a));
     box.appendChild(head);
     for (const it of items) {
       const src = (it.sources || []).map((s) => SRC_TEXT[s] || "기타").join("·") || "배치 못 함";
-      const r = el("div", { class: "st " + (good(it) ? "ok" : it.placed ? "warn" : "fail") },
+      const r = el("div", { class: "st " + (assyGood(it) ? "ok" : it.placed ? "warn" : "fail") },
         `${it.no}. ${it.name || "(품명 없음)"} · ${src}${it.model_state ? " · " + (STATE_BADGE[it.model_state] || "") : ""}`);
       if ((it.sources || []).some((s) => GOOD_SRC.has(s)) && it.model_state !== "pass")
         r.appendChild(el("div", { class: "small" }, (it.drawing ? `왼쪽 도면 목록에서 ${it.drawing}을 골라 ` : "그 부품도를 골라 ") +
@@ -489,7 +497,8 @@ function renderAssembly() {
     if (a.twin_url) { link.setAttribute("href", a.twin_url); link.className = "button primary"; link.textContent = "트윈 화면 열기"; }
     for (const f of a.files || []) {
       const w = el("div", { class: "dl" });
-      w.appendChild(el("a", { href: `/api/assembly/file?${q({ name: f.name })}`, download: "" }, f.label));
+      w.appendChild(el("a", { href: `/api/assembly/file?${q({ name: f.name })}`, download: "" },
+        f.label + (/glb|STEP/.test(f.label) && assyCheck(a) ? ` · 확인할 행 ${assyCheck(a)}개 포함` : "")));
       w.appendChild(el("span", { class: "small" }, ` ${f.kb}KB`));
       box.appendChild(w);
     }

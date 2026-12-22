@@ -74,7 +74,7 @@ function renderSummary() {
   const ms = s.model_states || {};
   for (const id in ms) if (ms[id] !== "pass") { counts.model_best = (counts.model_best || 0) + 1; (items.model_best = items.model_best || []).push(id); }
   const kinds = Object.keys(counts).length;
-  $("twinSummary").textContent = `부품 ${s.parts}개 · 태그 연결 ${s.tagged}개 · 신호 ${s.mode === "fake" ? "가짜 신호(시험용)" : "신호 파일"} · 확인할 점 ${kinds}가지`;
+  $("twinSummary").textContent = `부품 ${s.parts}개 · 태그 연결 ${s.tagged}개 · 신호 ${s.mode === "fake" ? "가짜 신호(시험용, 실제 값은 위 [신호] 칸에 신호 CSV 경로를 넣고 [장면 열기])" : "신호 파일"} · 확인할 점 ${kinds}가지`;
   const box = $("twinWarnings");
   box.innerHTML = "";
   if (!kinds) box.appendChild(el("div", { class: "small" }, "확인할 점이 없습니다."));
