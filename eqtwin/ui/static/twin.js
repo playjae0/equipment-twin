@@ -4,7 +4,7 @@
 const $ = (id) => document.getElementById(id);
 const T = { summary: null, scene: null, state: null, viewer: null, timer: null, paused: false, sel: null, keys: [], names: {} };
 const STATE_TEXT = { normal: "정상", warn: "주의", alarm: "경보", no_value: "값 없음", none: "태그 없음" };
-const SRC_TEXT = { models: "부품 모델", llm: "LLM 모델", solid: "부품 모델", box: "외곽 상자", purchased_step: "구매품 STEP",
+const SRC_TEXT = { models: "도면에서 만든 모델", llm: "도면에서 만든 모델", solid: "도면에서 만든 모델", box: "외곽 상자", purchased_step: "구매품 STEP",
   purchased_box: "구매품 상자", photo_box: "사진 근사(상자)", photo_cylinder: "사진 근사(원통)" };
 const REASON_TEXT = { OUT_FREEFORM: "자유 곡선은 꺾은선으로 근사", OUT_MISSING_INFO: "도면에 없는 값(깊이 등)은 추정",
   OUT_ASSEMBLY_EXACT: "조립도에서 상자로 둠", OUT_PURCHASED: "구매품", OUT_THREAD_WELD: "나사·용접·거칠기는 표시만 있고 형상에 없음" };
@@ -12,7 +12,7 @@ const REASON_TEXT = { OUT_FREEFORM: "자유 곡선은 꺾은선으로 근사", O
 const WARN_TEXT = {
   node_no_tag: ["태그가 연결되지 않은 부품", "태그 표에서 그 부품 ID 줄의 태그 칸(tag)을 채우면 상태 색이 붙습니다"],
   tag_no_node: ["장면에 없는 부품 ID를 가리키는 태그", "태그 표의 부품 ID 칸(node_id)이 장면의 부품 ID(예: U1.P2)와 같은지 확인하세요"],
-  no_tag_table: ["태그 표를 주지 않음", "작업대 조립이 만든 tags.csv의 태그 칸(tag)을 채워 [태그 표]에 넣으면 상태 색이 붙습니다"],
+  no_tag_table: ["태그 표를 주지 않음", "작업대 [조립 실행]이 만든 tags.csv의 태그 칸(tag)을 채워 위 태그 표 칸에 경로를 넣고 [장면 열기]를 누르면 상태 색이 붙습니다"],
   tag_table_missing: ["태그 표 파일을 찾지 못함", "태그 표 경로를 확인하세요"],
   bad_row: ["부품 ID나 태그가 비어 있는 태그 표 줄", "그 줄의 부품 ID 칸(node_id)과 태그 칸(tag)을 채우거나 줄을 지우세요"],
   duplicate_node: ["같은 부품이 태그 표에 두 번 나옴", "한 부품에 한 줄만 남기세요"],
@@ -82,7 +82,7 @@ function renderSummary() {
     box.appendChild(d);
   }
   next(s.tagged ? "부품을 누르면 도면번호와 태그 값이 나옵니다. 색은 1초마다 신호에 따라 바뀝니다."
-    : "태그가 하나도 연결되지 않았습니다. 오른쪽 확인할 점을 따라 태그 표를 채운 뒤 [장면 열기]를 다시 누르세요. 부품 정보는 지금도 볼 수 있습니다.");
+    : "태그가 하나도 연결되지 않았습니다. 위 태그 표 칸에 넣은 CSV의 태그 칸(tag)을 채운 뒤 [장면 열기]를 다시 누르세요. 부품을 누르면 도면번호는 지금도 볼 수 있습니다.");
 }
 
 async function tick(t) {
@@ -147,7 +147,7 @@ async function init() {
     T.viewer.onPick = (hit) => select(hit ? hit.key : null);
   }
   $("btnTwinOpen").onclick = () => openTwin($("twinPath").value.trim(), $("twinTags").value.trim(), $("twinSignals").value.trim());
-  $("btnTwinPause").onclick = () => { T.paused = !T.paused; $("btnTwinPause").textContent = T.paused ? "갱신 다시 시작" : "갱신 멈춤"; };
+  $("btnTwinPause").onclick = () => { T.paused = !T.paused; $("btnTwinPause").textContent = T.paused ? "상태 갱신 다시 시작" : "상태 갱신 멈춤"; };
   $("btnTwinReset").onclick = () => { if (T.viewer) T.viewer.resetView(); };
   for (const b of document.querySelectorAll(".vbtn")) b.onclick = () => { if (T.viewer) T.viewer.setView(b.dataset.view); };
   const loc = (typeof location !== "undefined" && location) || {};

@@ -79,6 +79,11 @@ def main(argv) -> int:
     metrics = {}
     for f in sorted(folder.glob("*.html")):
         src = f.read_text(encoding="utf-8")
+        # WeasyPrint는 textarea를 한 줄로만 그린다: 브라우저처럼 여러 줄이 보이게 pre로 바꿔 그린다
+        src = re.sub(r"<textarea([^>]*)>(.*?)</textarea>",
+                     lambda m: f'<pre{m.group(1)} style="border:1px solid var(--btn-line, #888);padding:4px;margin:0;'
+                               f'min-height:22em;max-height:30em;overflow:hidden;background:var(--input, #fff);font-size:12px">'
+                               f'{m.group(2)}</pre>', src, flags=re.S)
         for th in themes:
             html = src if th == "light" else src.replace("<html", '<html data-theme="dark"', 1)
             for w in widths:

@@ -25,13 +25,17 @@ from .files import (UiError, default_drawings_root, folders_note, list_folders, 
 STATIC = Path(__file__).resolve().parent / "static"
 DOWNLOADABLE = {"model.step", "model.glb", "s0.json", "run.json", "regions.json", "regions_auto.json", "calls.jsonl",
                 "drawing.json", "summary.json", "dwg.json"}
-FILE_LABELS = {"model.step": "3D 모델(STEP)", "model.glb": "3D 모델(glb)", "s0.json": "도면 개체 요약", "run.json": "실행 기록",
-               "regions.json": "영역", "regions_auto.json": "자동 영역"}
+FILE_LABELS = {"model.step": "3D 모델 STEP(CAD에서 열기)", "model.glb": "3D 모델 glb(화면·뷰어용)",
+               "run.json": "실행 기록(JSON)", "s0.json": "도면 개체 수 요약(JSON)", "regions.json": "뷰·부품 영역(JSON)"}
 METHOD_TEXT = {"third": "3각법", "first": "1각법"}
-CODE_TEXT = {"MODEL_PASS": "통과", "MODEL_BEST": "기준 미달(가장 나은 후보)", "MODEL_FAIL": "실패", "LLM_UNSET": "LLM 없음"}
-WARN_READ_TEXT = {"extent_mismatch": "외곽 크기와 치수가 다름", "dim_override": "그림과 다른 값으로 덮어쓴 치수",
-                  "count_mismatch": "개수 표기와 그림이 다름", "dim_target_missing": "치수가 가리키는 선을 못 찾음",
-                  "depth_unknown": "깊이 치수가 없어 추정", "method_default": "투영법 표시가 없어 3각법으로 봄"}
+CODE_TEXT = {"MODEL_PASS": "통과", "MODEL_BEST": "기준 미달", "MODEL_FAIL": "실패", "LLM_UNSET": "LLM 없음"}
+# 읽기 확인할 점: 무슨 일 → 할 일(겹쳐 보기·도면에서 확인)
+WARN_READ_TEXT = {"extent_mismatch": "외곽 크기와 치수가 다름(도면 치수를 따름)", "dim_override": "그림과 다른 값으로 덮어쓴 치수가 있음(치수 값을 따름)",
+                  "count_mismatch": "개수 표기(예: 4-구멍)와 그림 수가 다름", "dim_target_missing": "치수가 가리키는 선을 찾지 못함",
+                  "depth_unknown": "깊이(두께) 치수가 없어 추정함", "method_default": "투영법 표시가 없어 3각법으로 봄",
+                  "dims_as_text": "치수가 글자로만 적혀 있음", "scale_conflict": "축척 표기와 치수가 어긋남",
+                  "projection_disagree": "투영법 표시와 뷰 배치가 어긋남", "multi_body": "한 부품에 떨어진 덩어리가 여럿",
+                  "no_border": "도곽(테두리)이 없음", "no_title": "표제란이 없음", "no_dims": "치수가 없음"}
 REGION_KINDS = ("view", "part", "iso", "section", "detail", "table", "title", "other")
 
 
@@ -166,8 +170,24 @@ class Session:
             w = self.work() / safe_name(p.stem, "sheet")
             out.append({"stem": p.stem, "file": p.name, "kb": round(p.stat().st_size / 1024, 1),
                         "regions": (w / "regions.json").exists(), "model": (w / "model.step").exists(),
+                        "model_state": self._model_state(w),
                         "answer": (p.parent / f"{p.stem}.answer.json").exists()})
         return out
+
+    @staticmethod
+    def _model_state(w: Path) -> Optional[str]:
+        """부품 결과를 모아 도면 하나의 상태: pass(모두 통과)·best(기준 미달 있음)·fail(실패만)·None(없음)."""
+        codes = []
+        for f in w.glob("parts/*/result.json"):
+            try:
+                codes.append(json.loads(f.read_text(encoding="utf-8")).get("code"))
+            except (OSError, ValueError):
+                continue
+        if not codes:
+            return None
+        if all(c == "MODEL_PASS" for c in codes):
+            return "pass"
+        return "best" if any(c in ("MODEL_PASS", "MODEL_BEST") for c in codes) else "fail"
 
     def dxf(self, stem: str) -> Path:
         if self.dxf_dir is None:
@@ -269,8 +289,8 @@ class Session:
             res = self.reads[stem]
             if is_assembly(res):
                 j["assembly_sheet"] = True
-                self._stage(j, "조립도 확인", lambda: {"note": "조립도입니다(부품표·풍선 있음). 단품 모델은 만들지 않습니다. "
-                                                         "왼쪽 [조립 실행]으로 부품을 배치하세요", "status": "info"})
+                self._stage(j, "조립도 확인", lambda: {"note": "조립도입니다(부품표·풍선 있음). 단품 모델은 만들지 않고, "
+                                                         "부품 배치는 왼쪽 설비 조립 칸에서 합니다", "status": "info"})
             elif client is not None:
                 for p in res["parts"]:
                     key = f"{p['sheet']}.{p['part']}"
@@ -280,8 +300,8 @@ class Session:
             elif ans.exists():
                 self._stage(j, "시험 세트 정답 모델", lambda: self._answer_model(ans, d))
             else:
-                self._stage(j, "부품 모델 만들기", lambda: {"note": "LLM이 설정되지 않아 건너뛰었습니다. 부품 모델 칸의 "
-                                                         "[코드 고치기]로 코드를 직접 넣거나, config/inhouse.yaml에 LLM을 적으세요",
+                self._stage(j, "부품 모델 만들기(LLM)", lambda: {"note": "LLM이 설정되지 않아 건너뛰었습니다. 부품 모델 칸의 "
+                                                         "[코드 넣기]로 코드를 직접 넣거나, config/inhouse.yaml에 LLM을 적으세요",
                                                          "status": "warn"})
             j["status"] = "ok"
         except Exception as e:     # 단계 기록에 이미 남김
@@ -375,6 +395,16 @@ class Session:
         if r["code"] != "MODEL_FAIL":
             self._compose(d)
         last = r["attempts"][-1]
+        v = last.get("verify") or {}
+        j = self.jobs.get(stem) or self.job(stem)
+        if j and j.get("status") not in (None, "none", "running"):
+            j.setdefault("stages", []).append({
+                "name": f"{part_label(key, self.reads.get(stem))} 고친 코드로 다시 돌리기", "sec": round(last["run"].get("seconds") or 0, 2),
+                "status": "ok" if r["code"] == "MODEL_PASS" else "warn" if r["code"] == "MODEL_BEST" else "fail",
+                "note": (f"{CODE_TEXT.get(r['code'])} · 선 일치 {pct(v.get('score'))} · 치수 맞음 {v.get('dims_ok', 0)}/{v.get('dims_checked', 0)}"
+                         if r["code"] != "MODEL_FAIL" else "코드 실행 실패")})
+            self.jobs[stem] = j
+            (d / "run.json").write_text(json.dumps(self.job(stem), ensure_ascii=False, indent=1), encoding="utf-8")
         err = last["run"].get("error") or {}
         return {"part": key, "code": r["code"], "code_text": CODE_TEXT.get(r["code"], r["code"]), "attempt": last["n"],
                 "verify": last.get("verify"),
@@ -480,9 +510,10 @@ class Session:
         if ws:
             cnt: Dict[str, int] = {}
             for w in ws:
-                t = WARN_READ_TEXT.get(w, "기타 확인 필요")
+                t = WARN_READ_TEXT.get(w, "도면 읽기에서 확인할 점")
                 cnt[t] = cnt.get(t, 0) + 1
-            wtxt = " · 확인할 점 " + ", ".join(f"{k} {v}" for k, v in cnt.items())
+            wtxt = " · 확인할 점: " + ", ".join(f"{k}{'' if v == 1 else f' {v}곳'}" for k, v in cnt.items()) + \
+                " → [겹쳐 보기]로 모델이 도면과 맞는지 확인하세요"
         return {"note": f"도곽 {len(res['s1']['sheets'])} · 부품 {len(res['parts'])} · 뷰 {n_v} · 투영 {meth}{wtxt}",
                 "status": "warn" if ws else "ok"}
 
