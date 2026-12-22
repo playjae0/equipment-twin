@@ -307,7 +307,8 @@ function renderRun() {
   });
   const warnN = (j.stages || []).filter((s) => s.status === "warn" || s.status === "fail").length;
   $("runHead").textContent = (RUN_TEXT[j.status] || j.status) + (j.sec != null ? ` · ${j.sec}초` : "") +
-    (j.status === "ok" && warnN ? ` · 확인할 단계 ${warnN}개` : "");
+    (j.status === "ok" && warnN ? ` · 확인할 단계 ${warnN}개` : "") +
+    ((j.stages || []).length ? ` · 단계 ${(j.stages || []).length}개(아래로 내려 보기, 맨 아래가 최근)` : "");
   renderDownloads();
   renderNext();
 }
@@ -453,7 +454,7 @@ async function runAssembly() {
     }
     if (S.assembly.status !== "ok") throw new Error(S.assembly.note || "조립하지 못함");
     const n = S.assembly.numbers || {};
-    return assyHead(S.assembly) + (assyCheck(S.assembly) ? " → 왼쪽 조립 칸의 ! 행에 적힌 할 일을 보세요" : "");
+    return assyHead(S.assembly) + (assyCheck(S.assembly) ? " → 왼쪽 설비 조립 칸의 ! 행에 적힌 할 일을 보세요" : "");
   });
   return ok;
 }
@@ -507,16 +508,19 @@ function renderAssembly() {
 }
 
 // ---- 다음 할 일 -------------------------------------------------------------------------
+function isAssemblyStem(stem) { return ((S.state && S.state.drawings) || []).some((d) => d.stem === stem && d.assembly); }
 function nextText() {
   const st = S.state || {};
   if (!st.opened) return S.folderNote && /없/.test(S.folderNote) ? "도면 파일(DWG·DXF)을 이 창에 끌어다 놓거나 [도면 파일 올리기]를 누르세요."
     : "도면 파일을 끌어다 놓거나 [도면 파일 올리기]를 누르세요. 이미 있는 폴더는 목록에서 고른 뒤 [폴더 열기]를 누르세요.";
   const a = S.assembly || {};
   if (a.status === "running") return "조립 중입니다. 끝나면 [트윈 화면 열기]가 나타납니다.";
-  if (a.status === "ok" && a.twin_url) return "조립이 끝났습니다. 왼쪽 [트윈 화면 열기]로 장면을 엽니다. 상태 색은 태그 표 틀(tags.csv)의 태그 칸을 채운 뒤 붙고, ! 표시 행은 왼쪽 조립 칸의 할 일을 보세요.";
+  if (a.status === "ok" && a.twin_url) return "조립이 끝났습니다. 왼쪽 [트윈 화면 열기]로 장면을 엽니다. 상태 색은 태그 표 틀(tags.csv)의 태그 칸을 채운 뒤 붙고, ! 표시 행은 왼쪽 설비 조립 칸의 할 일을 보세요.";
   const j = S.job || {};
   if (!S.stem) return "왼쪽 도면 목록에서 도면을 고르세요.";
   if (j.status === "running") return "실행 중입니다. 오른쪽 단계 칸에 단계가 끝날 때마다 표시됩니다.";
+  if ((!j.status || j.status === "none") && isAssemblyStem(S.stem))
+    return "이 도면은 조립도로 보입니다. 조립도는 부품 모델을 만들지 않습니다. 왼쪽 설비 조립 칸의 [조립 실행]으로 부품도들을 배치하세요.";
   if (!j.status || j.status === "none") return "가운데 [실행]을 누르면 도면을 읽고 부품 모델을 만듭니다.";
   if (j.status === "fail") return "실행이 실패했습니다. 아래 상태 줄의 이유를 보고 도면 파일을 확인하세요.";
   if (j.assembly_sheet) return "이 도면은 조립도입니다. 왼쪽 [조립 실행]을 누르면 부품도를 찾아 배치합니다.";
@@ -524,7 +528,7 @@ function nextText() {
   if (ps.length && ps.every((p) => !p.code)) return "LLM이 없어 모델을 만들지 않았습니다. 부품 모델 칸의 [코드 고치기]로 코드를 직접 넣어 돌릴 수 있습니다.";
   if (S.lastRerun && ps.some((p) => p.code && p.code !== "MODEL_PASS"))
     return `다시 돌렸습니다(${S.lastRerun.label}: ${CODE_TEXT[S.lastRerun.code] || "결과"}). 아직 기준 미달이면 [겹쳐 보기]에서 빨강·주황 선을 보고 코드를 더 고치세요. 이대로 쓰려면 왼쪽 내려받기에서 받으면 됩니다(조립도가 있는 설비 폴더면 [조립 실행]으로 이어 갑니다).`;
-  if (ps.some((p) => p.code && p.code !== "MODEL_PASS")) return "기준에 못 미친 부품이 있습니다. 부품 모델 칸의 [겹쳐 보기]로 빨강(도면에만)·주황(모델에만) 선을 보고 [코드 고치기]로 고치세요.";
+  if (ps.some((p) => p.code && p.code !== "MODEL_PASS")) return "기준 미달 부품이 있습니다. 부품 모델 칸의 [겹쳐 보기]로 빨강(도면에만)·주황(모델에만) 선을 보고 [코드 고치기]로 고치세요.";
   return "모든 부품이 통과했습니다. 3D를 확인하고 내려받으세요. 조립도가 있는 설비라면 왼쪽 [조립 실행]을 누르세요.";
 }
 function renderNext() { const n = $("nextStep"); if (n) n.textContent = "다음 할 일: " + nextText(); }

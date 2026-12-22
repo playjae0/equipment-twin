@@ -233,6 +233,42 @@ def cmd_twin(args) -> int:
     return 0
 
 
+def cmd_scene(args) -> int:
+    """장면 파일(scene-1.0): 도면·조립 결과 → 장면, 장면 → STEP·glb·삼면도 DXF, 장면 검사."""
+    import json as _json
+
+    from .scene import build as SB
+    from .scene import inlet as SI
+    from .scene import schema as SC
+    _quiet_ezdxf()
+    src = Path(args.src)
+    out = Path(args.out) if args.out else None
+    if args.action == "check":
+        r = SC.check(_json.loads(src.read_text(encoding="utf-8")))
+        print(f"오류 {len(r['errors'])} · 경고 {len(r['warnings'])}")
+        for w, c in r["errors"]:
+            print(f"  [FAIL] {w}: {c}")
+        for w, c in r["warnings"]:
+            print(f"  [WARN] {w}: {c}")
+        return 1 if r["errors"] else 0
+    if args.action == "from-dxf":
+        scene = SI.from_dxf(src)
+    elif args.action == "from-assembly":
+        d = src if src.is_dir() else src.parent
+        rep = _json.loads((d / "assembly.json").read_text(encoding="utf-8"))
+        scene = SI.from_assembly(rep, d, Path(args.models) if args.models else None, d.name)
+    else:
+        scene = SC.load(src)
+    out = out or (src.parent / (src.stem + "_scene"))
+    rep = SB.export_all(SC.normalize(scene), out, base=src.parent)
+    for k, ok in rep["files"].items():
+        print(f"[{'OK' if ok else 'WARN'}] {out / k}")
+    for w in rep["warnings"]:
+        print(f"  [WARN] {w['file']}: {w['error']}")
+    print(f"노드 {len(scene['nodes'])} · 부품 {len(SC.parts(scene))}")
+    return 0
+
+
 def cmd_photo(args) -> int:
     """사진 한 장 + 알려진 치수 → 부위별 상자·원통 근사(photo.glb·photo_parts.json). 해보기 기능."""
     from .twin.photo import run_photo
@@ -422,6 +458,12 @@ def build_parser() -> argparse.ArgumentParser:
     tw.add_argument("--port", type=int, default=8000)
     tw.add_argument("--no-browser", action="store_true")
     tw.set_defaults(fn=cmd_twin)
+    sc = sub.add_parser("scene", help="장면 파일(scene-1.0): 도면·조립 결과 → 장면 → STEP·glb·삼면도 DXF, 장면 검사")
+    sc.add_argument("action", choices=["from-dxf", "from-assembly", "export", "check"])
+    sc.add_argument("src", help="DXF 한 장 / 조립 결과 폴더 / scene.json")
+    sc.add_argument("--out", help="산출 폴더(기본: 원본 옆 <이름>_scene)")
+    sc.add_argument("--models", help="from-assembly: 부품 모델 폴더(작업대 결과)")
+    sc.set_defaults(fn=cmd_scene)
     ph = sub.add_parser("photo", help="사진 한 장 + 알려진 치수 → 부위별 상자·원통 근사 glb(해보기)")
     ph.add_argument("image")
     ph.add_argument("--out", required=True)

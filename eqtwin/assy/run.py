@@ -396,7 +396,7 @@ def assemble(folder: Path, out: Path, models: Optional[Path] = None, purchased: 
         sh = res["s1"]["sheets"][0]
         ti = title_info(sh)
         uid = f"U{ui}"
-        unit = {"id": uid, "title": ti["title"], "dwg_no": ti["dwg_no"], "rev": ti["rev"], "items": [],
+        unit = {"id": uid, "sheet": a["path"].stem, "title": ti["title"], "dwg_no": ti["dwg_no"], "rev": ti["rev"], "items": [],
                 "warnings": []}
         for k in ("dwg_no", "rev"):
             if not ti[k]:
