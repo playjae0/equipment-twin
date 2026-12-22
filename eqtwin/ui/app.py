@@ -45,6 +45,12 @@ class RunReq(BaseModel):
     stem: str
 
 
+class TwinReq(BaseModel):
+    path: str
+    tags: Optional[str] = None
+    signals: Optional[str] = None
+
+
 class CodeReq(BaseModel):
     stem: str
     part: str
@@ -64,6 +70,30 @@ class Session:
         self.lock = threading.Lock()
         self.reads: Dict[str, dict] = {}
         self.client_factory = None     # 시험에서 LLM 자리를 꽂는다. 없으면 설정의 llm.client
+        self.twin = None               # 트윈 장면(R30)
+        self.twin_t0 = time.time()
+
+    def twin_open(self, path: str, tags: Optional[str] = None, signals: Optional[str] = None) -> dict:
+        from ..twin.scene import Twin
+        p = Path(path).expanduser()
+        if not p.exists():
+            raise UiError(f"경로 없음: {p}")
+        try:
+            self.twin = Twin(p, Path(tags) if tags else None, Path(signals) if signals else None)
+        except (OSError, ValueError, KeyError) as e:
+            raise UiError(f"장면을 열지 못함: {type(e).__name__}: {e}")
+        self.twin_t0 = time.time()
+        return self.twin_summary()
+
+    def twin_summary(self) -> dict:
+        tw = self._tw()
+        return {"nodes": [{k: n[k] for k in ("id", "name", "parent", "has_mesh")} for n in tw.scene["nodes"]],
+                "parts": len(tw.part_ids), "tagged": len(tw.table), "mode": tw.mode, "warnings": tw.warnings}
+
+    def _tw(self):
+        if self.twin is None:
+            raise UiError("열린 트윈 장면이 없음")
+        return self.twin
 
     def llm_client(self):
         if self.client_factory is not None:
@@ -458,6 +488,30 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
     @app.post("/api/code")
     def rerun(req: CodeReq):
         return S.rerun(req.stem, req.part, req.code)
+
+    @app.get("/twin")
+    def twin_page():
+        return FileResponse(STATIC / "twin.html")
+
+    @app.post("/api/twin/open")
+    def twin_open(req: TwinReq):
+        return S.twin_open(req.path, req.tags, req.signals)
+
+    @app.get("/api/twin/summary")
+    def twin_summary():
+        return S.twin_summary()
+
+    @app.get("/api/twin/scene")
+    def twin_scene():
+        return S._tw().scene["payload"]
+
+    @app.get("/api/twin/state")
+    def twin_state(t: Optional[float] = None):
+        return S._tw().state(t if t is not None else time.time() - S.twin_t0)
+
+    @app.get("/api/twin/info")
+    def twin_info(id: str):
+        return S._tw().info(id)
 
     @app.get("/api/file")
     def file(stem: str, name: str):

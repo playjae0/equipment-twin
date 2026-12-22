@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>eqtwin 트윈 장면</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header id="top">
+  <span class="brand">eqtwin 트윈 장면</span>
+  <input id="twinPath" size="40" placeholder="assembly.glb 또는 조립 결과 폴더">
+  <input id="twinTags" size="28" placeholder="태그 CSV (선택)">
+  <input id="twinSignals" size="22" placeholder="신호 CSV (선택, 없으면 가짜 신호)">
+  <button id="btnTwinOpen" title="장면을 엽니다. 태그·신호가 없어도 열립니다">장면 열기</button>
+  <button id="btnTwinPause" title="상태 갱신을 멈추거나 다시 시작합니다">갱신 멈춤</button>
+</header>
+<div id="twinSummary">장면을 여세요.</div>
+<main>
+  <section id="paneTwin">
+    <div class="paneHead">3D
+      <button data-view="iso" class="vbtn">등각</button><button data-view="front" class="vbtn">정면</button>
+      <button data-view="top" class="vbtn">평면</button><button id="btnTwinReset">처음 시점</button>
+      <span class="small">정상 초록 · 주의 노랑 · 경보 빨강 · 값 없음 회색 · 태그 없음 원래 색</span></div>
+    <canvas id="viewer"></canvas>
+  </section>
+  <section id="paneInfo">
+    <div class="paneHead">고른 노드</div>
+    <div id="nodeInfo" class="small">3D에서 부품을 누르세요.</div>
+    <div class="paneHead">상태</div>
+    <div id="stateList"></div>
+    <div class="paneHead">경고</div>
+    <div id="twinWarnings" class="small"></div>
+  </section>
+</main>
+<footer id="status"></footer>
+<script src="/static/viewer.js"></script>
+<script src="/static/twin.js"></script>
+</body>
+</html>
