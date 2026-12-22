@@ -2,34 +2,47 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>eqtwin 트윈 장면</title>
+<meta name="color-scheme" content="light dark">
+<title>eqtwin 트윈 화면</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body class="twin">
 <header id="top">
-  <span class="brand">eqtwin 트윈 장면</span>
-  <input id="twinPath" size="40" placeholder="assembly.glb 또는 조립 결과 폴더">
-  <input id="twinTags" size="28" placeholder="태그 CSV (선택)">
-  <input id="twinSignals" size="22" placeholder="신호 CSV (선택, 없으면 가짜 신호)">
-  <button id="btnTwinOpen" title="장면을 엽니다. 태그·신호가 없어도 열립니다">장면 열기</button>
+  <span class="brand">eqtwin 트윈 화면</span>
+  <nav class="nav"><a href="/">작업대</a><a href="/twin" class="on">트윈 화면</a></nav>
+  <span class="grp">
+    <label for="twinPath" class="lbl">장면 파일</label>
+    <input id="twinPath" size="34" placeholder="assembly.glb 경로 또는 조립 결과 폴더">
+  </span>
+  <span class="grp">
+    <label for="twinTags" class="lbl">태그 표</label>
+    <input id="twinTags" size="22" placeholder="태그 CSV 경로 (없어도 됨)">
+  </span>
+  <span class="grp">
+    <label for="twinSignals" class="lbl">신호</label>
+    <input id="twinSignals" size="18" placeholder="신호 CSV (없으면 가짜 신호)">
+  </span>
+  <button id="btnTwinOpen" class="primary" title="장면을 엽니다. 태그·신호가 없어도 열립니다">장면 열기</button>
   <button id="btnTwinPause" title="상태 갱신을 멈추거나 다시 시작합니다">갱신 멈춤</button>
 </header>
-<div id="twinSummary">장면을 여세요.</div>
+<div id="nextStep" class="next">다음 할 일: 작업대에서 [조립 실행] 뒤 [트윈 화면 열기]를 누르거나, 장면 파일(assembly.glb) 경로를 넣고 [장면 열기]를 누르세요.</div>
+<div id="twinSummary">열린 장면 없음</div>
 <main>
   <section id="paneTwin">
     <div class="paneHead">3D
       <button data-view="iso" class="vbtn">등각</button><button data-view="front" class="vbtn">정면</button>
       <button data-view="top" class="vbtn">평면</button><button id="btnTwinReset">처음 시점</button>
-      <span class="small">정상 초록 · 주의 노랑 · 경보 빨강 · 값 없음 회색 · 태그 없음 원래 색</span></div>
+      <span class="legendRow"><span class="dot normal"></span>정상 <span class="dot warn"></span>주의 <span class="dot alarm"></span>경보
+        <span class="dot no_value"></span>값 없음 <span class="dot none"></span>태그 없음(원래 색)</span></div>
     <canvas id="viewer"></canvas>
   </section>
   <section id="paneInfo">
-    <div class="paneHead">고른 노드</div>
-    <div id="nodeInfo" class="small">3D에서 부품을 누르세요.</div>
-    <div class="paneHead">상태</div>
+    <div class="paneHead">고른 부품</div>
+    <div id="nodeInfo" class="pad small">3D나 아래 상태 목록에서 부품을 누르세요.</div>
+    <div class="paneHead">부품별 상태 <span class="small">(1초마다 갱신)</span></div>
     <div id="stateList"></div>
-    <div class="paneHead">경고</div>
-    <div id="twinWarnings" class="small"></div>
+    <div class="paneHead">확인할 점</div>
+    <div id="twinWarnings" class="pad"></div>
   </section>
 </main>
 <footer id="status"></footer>

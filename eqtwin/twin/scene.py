@@ -125,8 +125,13 @@ def read_tags(path: Optional[Path], node_ids: List[str]) -> Tuple[Dict[str, dict
         for k, r in enumerate(rows, 2):
             r = {str(a or "").strip().lower(): str(b or "").strip() for a, b in r.items()}
             nid, tag = r.get("node_id", ""), r.get("tag", "")
-            if not nid or not tag:
-                warns.append({"code": "bad_row", "line": k})
+            if nid and not tag:          # 틀의 빈 태그 칸 = 아직 연결 안 함(아래 node_no_tag로만 알림)
+                if any(r.get(c) for c in ("label", "warn", "alarm")):
+                    warns.append({"code": "bad_row", "line": k})     # 기준값·이름은 있는데 태그가 빔
+                continue
+            if not nid:
+                if tag or any(r.values()):
+                    warns.append({"code": "bad_row", "line": k})
                 continue
             if nid not in ids:
                 warns.append({"code": "tag_no_node", "line": k, "tag": tag})

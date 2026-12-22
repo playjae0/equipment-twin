@@ -128,11 +128,12 @@ def test_twin_page_select_and_colors(mock, tmp_path):
         th.join(timeout=10)
     assert "fatal" not in out, out.get("fatal")
     assert out["open"] is True and out["instances"] == 4
-    assert "태그 없는 노드: 1" in out["warn_text"] and "장면에 없는 노드의 태그: 1" in out["warn_text"]
+    assert "태그가 연결되지 않은 부품 1건: U1.P4(STOPPER)" in out["warn_text"]
+    assert "장면에 없는 부품 ID를 가리키는 태그 1건: OLD_SENSOR" in out["warn_text"]
     assert out["colors_changed"] and out["colored"] == ["U1.P1", "U1.P2", "U1.P3"]
     assert "EQ-A02-002" in out["info"] and "BRG_VIB" in out["info"] and "BEARING HOUSING" in out["info"]
     assert out["hl"] == ["U1.P2"] and out["state_rows"] == 4
-    assert out["open_no_tags"] is True and "태그 표 없음: 1" in out["warn_no_tags"]
+    assert out["open_no_tags"] is True and "태그 표를 주지 않음 1건" in out["warn_no_tags"]
     assert out["open_bad"] is False and "장면 열기 실패" in out["bad_status"]
 
 
