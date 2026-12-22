@@ -25,6 +25,8 @@ from .files import (UiError, default_drawings_root, folders_note, list_folders, 
 STATIC = Path(__file__).resolve().parent / "static"
 DOWNLOADABLE = {"model.step", "model.glb", "s0.json", "run.json", "regions.json", "regions_auto.json", "calls.jsonl",
                 "drawing.json", "summary.json", "dwg.json"}
+ASSEMBLY_FILES = {"assembly.glb": "조립 3D 장면 glb(트윈용)", "U1.step": "조립 3D 모델 STEP", "tags.csv": "태그 표 틀(CSV)",
+                  "assembly.json": "조립 기록(JSON)"}
 FILE_LABELS = {"model.step": "3D 모델 STEP(CAD에서 열기)", "model.glb": "3D 모델 glb(화면·뷰어용)",
                "run.json": "실행 기록(JSON)", "s0.json": "도면 개체 수 요약(JSON)", "regions.json": "뷰·부품 영역(JSON)"}
 METHOD_TEXT = {"third": "3각법", "first": "1각법"}
@@ -457,6 +459,7 @@ class Session:
         try:
             client = self.llm_client()
             model_fn = None
+            codes: Dict[str, str] = {}
             if client is not None:
                 from ..cad import export as E
                 from ..llm.calls import CallLog, Caller
@@ -464,6 +467,7 @@ class Session:
 
                 def model_fn(part, d):
                     r = run_part(part, Caller(client, CallLog(d, getattr(client, "name", "llm"))), d)
+                    codes[d.name] = r["code"]
                     return E.load(d / "model.step") if (d / "model.step").exists() and r["code"] != "MODEL_FAIL" else None
             rep = AR.assemble(self.dxf_dir, out, models=self.work(), model_fn=model_fn,
                               log=lambda m: j.__setitem__("note", str(m).strip()[:200]))
@@ -476,7 +480,14 @@ class Session:
             for u in rep.get("units", []):
                 for it in u.get("items", []):
                     srcs = sorted({i.get("source", "") for i in it.get("instances", [])})
-                    items.append({"no": it.get("no"), "name": it.get("name"), "dwg_no": it.get("dwg_no"),
+                    stem = it.get("drawing")
+                    ms = None
+                    if stem and "llm" in srcs:
+                        c = codes.get(stem)
+                        ms = {"MODEL_PASS": "pass", "MODEL_BEST": "best", "MODEL_FAIL": "fail"}.get(c)
+                    elif stem and "models" in srcs:
+                        ms = self._model_state(self.work() / safe_name(stem, "sheet"))
+                    items.append({"model_state": ms, "no": it.get("no"), "name": it.get("name"), "dwg_no": it.get("dwg_no"),
                                   "qty": it.get("qty"), "placed": len(it.get("instances", [])), "sources": srcs,
                                   "reasons": it.get("reasons", []), "warnings": [w.get("code") for w in it.get("warnings", [])]})
             j.update(status="ok" if glb.exists() else "fail", numbers=n, items=items,
@@ -484,6 +495,8 @@ class Session:
                      [w.get("code") for u in rep.get("units", []) for w in u.get("warnings", [])],
                      glb=str(glb) if glb.exists() else None, tags=str(tags) if tags.exists() else None,
                      note="조립 끝" if glb.exists() else "조립도(부품표와 풍선이 있는 도면)를 찾지 못했습니다")
+            j["files"] = [{"name": nm, "label": lb, "kb": round((out / nm).stat().st_size / 1024, 1)}
+                          for nm, lb in ASSEMBLY_FILES.items() if (out / nm).exists()]
             if glb.exists():
                 from urllib.parse import quote
                 j["twin_url"] = f"/twin?path={quote(str(glb))}&tags={quote(str(tags))}"
@@ -669,6 +682,15 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
     @app.get("/api/assembly/state")
     def assembly_state():
         return S.assembly_state()
+
+    @app.get("/api/assembly/file")
+    def assembly_file(name: str):
+        if name not in ASSEMBLY_FILES:
+            raise HTTPException(400, "내려받을 수 없는 파일 이름")
+        p = S.assembly_dir() / name
+        if not p.exists():
+            raise HTTPException(404, "아직 조립 결과가 없음")
+        return FileResponse(p, filename=name)
 
     @app.get("/twin")
     def twin_page():

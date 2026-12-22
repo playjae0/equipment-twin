@@ -44,6 +44,13 @@ function snapHtml(doc, htmlPath, base, extra) {
     const e = doc.byId[id]; if (!e || !e.value) continue;
     html = html.replace(new RegExp(`(<input[^>]*id="${id}")`), `$1 value="${esc(e.value)}"`);
   }
+  // 화면 코드가 바꾼 단추의 누를 수 있음(disabled) 상태를 옮긴다
+  for (const id of ["btnAssembly"]) {
+    const e = doc.byId[id]; if (!e) continue;
+    const off = e.disabled === true || (e.attrs && "disabled" in e.attrs);
+    html = html.replace(new RegExp(`<button([^>]*)id="${id}"([^>]*)>`), (m, a1, a2) =>
+      `<button${a1.replace(/\sdisabled(="[^"]*")?/, "")}id="${id}"${a2.replace(/\sdisabled(="[^"]*")?/, "")}${off ? " disabled" : ""}>`);
+  }
   if (extra && extra.sheetPng) html = html.replace(/<svg id="sheet"[^>]*><\/svg>/,
     `<img id="sheetImg" src="${extra.sheetPng}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain">`);
   html = html.replace(/<canvas id="viewer"([^>]*)><\/canvas>/, `<div id="viewer"$1 style="display:flex;align-items:center;justify-content:center;border:1px solid #99a;color:var(--muted, #333)">3D 캔버스(이 캡처에서는 그리지 않음)</div>`);
