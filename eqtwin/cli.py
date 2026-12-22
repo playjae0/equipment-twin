@@ -190,6 +190,80 @@ def cmd_assembly(args) -> int:
     return 0
 
 
+def cmd_twin(args) -> int:
+    """트윈 장면: assembly.glb(또는 조립 결과 폴더) + 태그 CSV + 신호 → 화면(/twin). --mock이면 mock 설비 1대를 만든다."""
+    from .twin.scene import Twin, write_tag_template
+    _quiet_ezdxf()
+    cfg = load_config(args.config)
+    path, tags = args.path, args.tags
+    if args.mock:
+        from .twin.mock import make_mock
+        m = make_mock(Path(args.mock))
+        path, tags = str(m["glb"]), tags or str(m["tags"])
+        print(f"mock 설비: {m['glb']} · 태그 표 {m['tags']} · 도면 {m['drawings']}")
+    if not path:
+        print("[FAIL] glb 또는 조립 결과 폴더를 주거나 --mock <폴더>")
+        return 1
+    try:
+        tw = Twin(Path(path), Path(tags) if tags else None, Path(args.signals) if args.signals else None)
+    except (OSError, ValueError, KeyError) as e:
+        print(f"[FAIL] 장면을 열지 못함: {type(e).__name__}: {e}")
+        return 1
+    if args.write_tags:
+        print(f"태그 표 틀: {write_tag_template(tw.scene['nodes'], Path(args.write_tags))}")
+    from collections import Counter
+    print(f"부품 노드 {len(tw.part_ids)} · 태그 연결 {len(tw.table)} · 신호 {tw.mode} · 경고 "
+          f"{dict(Counter(w['code'] for w in tw.warnings))}")
+    if args.no_serve:
+        st = tw.state(0.0)
+        print(f"상태(t=0): {st['counts']}")
+        return 0
+    from .ui.app import create_app
+    import threading
+    import webbrowser
+
+    import uvicorn
+    app = create_app(cfg)
+    app.state.session.twin_open(path, tags, args.signals)
+    url = f"http://{args.host}:{args.port}/twin"
+    print(f"트윈 장면: {url}  (끝내려면 Ctrl+C)")
+    if not args.no_browser:
+        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
+def cmd_photo(args) -> int:
+    """사진 한 장 + 알려진 치수 → 부위별 상자·원통 근사(photo.glb·photo_parts.json). 해보기 기능."""
+    from .twin.photo import run_photo
+    cfg = load_config(args.config)
+    if not (args.width_mm or args.height_mm):
+        print("[FAIL] --width-mm 또는 --height-mm 하나가 필요")
+        return 1
+    known = {"width_mm": args.width_mm} if args.width_mm else {"height_mm": args.height_mm}
+    client = None
+    if not args.parts:
+        kind = args.llm or cfg["llm"].get("client", "none")
+        client = _model_client(cfg, kind)
+        if client in (None, "script"):
+            print("[FAIL] LLM 설정이 없음: --parts <parts.json>으로 부위를 직접 주거나 --llm으로 고른다")
+            return 1
+    from .llm.clients import ExchangePending
+    try:
+        rep = run_photo(Path(args.image), Path(args.out), known, client, Path(args.parts) if args.parts else None)
+    except ExchangePending as e:
+        print(f"답 대기 → {e.request_path} 에 답을 쓰고 같은 명령을 다시 실행")
+        return 2
+    except ValueError as e:
+        print(f"[FAIL] {e}")
+        return 1
+    for r in rep["parts"]:
+        print(f"  {r['name']}: {r['kind']} W×D×H {r['size'][0]}×{r['size'][1]}×{r['size'][2]} mm")
+    print(f"부위 {len(rep['parts'])} · 축척 {rep['scale_mm_per_px']} mm/px · 경고 {[w['code'] for w in rep['warnings']]}")
+    print(f"결과: {Path(args.out) / 'photo.glb'} (단위 m), photo_parts.json. 깊이는 추정값")
+    return 0
+
+
 def cmd_model_bench(args) -> int:
     """시험 세트에서 S2~S6 → model_bench.json(S5 통과·부피 IoU·특징 재현·호출·토큰)."""
     from .model.bench import run_bench
@@ -337,6 +411,25 @@ def build_parser() -> argparse.ArgumentParser:
     asb.add_argument("--purchased", help="구매품 STEP 폴더(<도면번호 또는 품명>.step)")
     asb.add_argument("--llm", help=LLM_HELP)
     asb.set_defaults(fn=cmd_assembly)
+    tw = sub.add_parser("twin", help="트윈 장면: 노드 glb + 태그 CSV + 신호 → 화면(노드 선택·상태 색)")
+    tw.add_argument("path", nargs="?", help="assembly.glb 또는 조립 결과 폴더")
+    tw.add_argument("--tags", help="태그 연결표 CSV (node_id,tag,label,warn,alarm)")
+    tw.add_argument("--signals", help="신호 스냅숏 CSV (tag,value). 없으면 가짜 신호")
+    tw.add_argument("--mock", help="mock 설비 1대를 이 폴더에 만들고 연다")
+    tw.add_argument("--write-tags", help="부품 노드마다 한 줄인 태그 표 틀을 쓴다")
+    tw.add_argument("--no-serve", action="store_true", help="화면 없이 점검만")
+    tw.add_argument("--host", default="127.0.0.1")
+    tw.add_argument("--port", type=int, default=8000)
+    tw.add_argument("--no-browser", action="store_true")
+    tw.set_defaults(fn=cmd_twin)
+    ph = sub.add_parser("photo", help="사진 한 장 + 알려진 치수 → 부위별 상자·원통 근사 glb(해보기)")
+    ph.add_argument("image")
+    ph.add_argument("--out", required=True)
+    ph.add_argument("--width-mm", type=float, help="설비 전체 폭(mm)")
+    ph.add_argument("--height-mm", type=float, help="설비 전체 높이(mm)")
+    ph.add_argument("--parts", help="LLM 대신 부위 JSON(overall·parts 형식)")
+    ph.add_argument("--llm", help=LLM_HELP)
+    ph.set_defaults(fn=cmd_photo)
     mb = sub.add_parser("model-bench", help="시험 세트에서 S2~S6 채점(S5 통과·부피 IoU·특징 재현·호출·토큰)")
     mb.add_argument("testset")
     mb.add_argument("--out", required=True)

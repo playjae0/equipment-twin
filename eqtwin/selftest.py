@@ -66,11 +66,11 @@ def _manifest(root: Path = ROOT) -> Check:
 def _ui() -> Check:
     try:
         from .ui.app import STATIC, create_app  # noqa: F401
-        need = ["index.html", "app.js", "viewer.js", "style.css"]
+        need = ["index.html", "app.js", "viewer.js", "style.css", "twin.html", "twin.js"]
         miss = [n for n in need if not (STATIC / n).exists()]
         if miss:
             return "FAIL", "작업대 화면 파일", "없음 " + ", ".join(miss)
-        return "OK", "작업대 화면 파일", "index.html·app.js·viewer.js·style.css"
+        return "OK", "작업대 화면 파일", "index.html·app.js·viewer.js·style.css·twin.html·twin.js"
     except Exception as e:  # noqa: BLE001
         return "FAIL", "작업대 화면 파일", f"{type(e).__name__}: {e}"
 
@@ -163,6 +163,21 @@ def _assembly() -> List[Check]:
              f"부품표 연결 {'OK' if ev['link_ok'] else 'FAIL'}, 위치 오차 최대 {ev['err_rel_max']}, 노드 {len(j['nodes'])}")]
 
 
+def _twin() -> List[Check]:
+    """mock 설비 → 노드 장면·태그 표(없는 노드·없는 태그는 경고)·가짜 신호 상태."""
+    from .twin import scene as TS
+    from .twin.mock import make_mock
+    with tempfile.TemporaryDirectory(prefix="eqtwin_twin_") as td:
+        m = make_mock(Path(td))
+        tw = TS.Twin(m["glb"], m["tags"])
+        s0, s1 = tw.state(0.0), tw.state(37.0)
+    codes = sorted(w["code"] for w in tw.warnings)
+    tagged = [k for k, v in s0["nodes"].items() if v["tag"]]
+    ok = codes == ["node_no_tag", "tag_no_node"] and len(tagged) == 3 and s0["nodes"] != s1["nodes"]
+    return [("OK" if ok else "FAIL", "트윈 장면(mock 설비)",
+             f"태그 연결 노드 {len(tagged)}, 경고 {codes}, 상태 {s1['counts']}")]
+
+
 def _probe() -> List[Check]:
     from .llm import ScriptClient
     from .llm.probe import check_exportable, oracle, run_probe
@@ -195,7 +210,7 @@ def run(config: str | None = None, e2e: bool = True, report: str | None = None,
         checks.append(_llm(cfg))
         if e2e:
             for name, fn in (("CadQuery", _cad), ("제한 실행기", _sandbox), ("시험 도면", _testset), ("조립 통로", _assembly),
-                             ("llm-probe 통로", _probe)):
+                             ("트윈 장면", _twin), ("llm-probe 통로", _probe)):
                 try:
                     checks += fn()
                 except Exception as e:  # noqa: BLE001

@@ -34,7 +34,7 @@ FORBIDDEN = [
 
 
 def test_version():
-    assert __version__ == "0.29.0"
+    assert __version__ == "0.30.0"
 
 
 @pytest.mark.parametrize("code", FORBIDDEN)
@@ -127,7 +127,7 @@ def test_cli_commands(testset, tmp_path, capsys):
 def test_cli_parser_has_only_kept_commands():
     from eqtwin.cli import build_parser
     sub = [a for a in build_parser()._actions if a.dest == "cmd"][0]
-    assert set(sub.choices) == {"selftest", "dwg", "testset", "read", "model", "model-bench", "assembly", "cad-run", "llm-probe", "inhouse", "export-check",
+    assert set(sub.choices) == {"selftest", "dwg", "testset", "read", "model", "model-bench", "assembly", "twin", "photo", "cad-run", "llm-probe", "inhouse", "export-check",
                                    "ui"}
 
 

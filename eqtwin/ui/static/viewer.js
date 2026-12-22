@@ -185,6 +185,7 @@ class Viewer {
     this.inst = [];            // {key, unit, m(열 우선)}
     this.ground = null;
     this.highlight = new Set();
+    this.colors = {};          // 인스턴스 key → [r,g,b] (트윈 상태 색). 없으면 유닛 색
     this.yaw = VIEWS.iso[0]; this.pitch = VIEWS.iso[1]; this.dist = 1000; this.target = [0, 0, 0]; this.span = 1000;
     this.lo = [0, 0, 0]; this.hi = [1, 1, 1];
     this.onPick = null;
@@ -264,6 +265,9 @@ class Viewer {
 
   setHighlight(units) { this.highlight = new Set(units || []); this.draw(); }
 
+  // 트윈 상태 색: {key: [r,g,b] 0~1}. 빈 객체면 원래 색
+  setColors(map) { this.colors = map || {}; this.draw(); }
+
   resize() {
     const c = this.canvas, r = window.devicePixelRatio || 1;
     const w = Math.max(1, Math.floor(c.clientWidth * r)), h = Math.max(1, Math.floor(c.clientHeight * r));
@@ -337,7 +341,10 @@ class Viewer {
       let col;
       if (pickMode) { const id = i + 1; col = [(id & 255) / 255, ((id >> 8) & 255) / 255, ((id >> 16) & 255) / 255]; }
       else if (isHl(it)) col = HL_COLOR;
-      else col = anyHl ? mix(me.color, DIM_TO, 0.55) : me.color;
+      else {
+        const base = this.colors[it.key] || me.color;
+        col = anyHl ? mix(base, DIM_TO, 0.55) : base;
+      }
       gl.uniform3fv(L.uColor, new Float32Array(col));
       gl.drawArrays(gl.TRIANGLES, 0, me.n);
     });

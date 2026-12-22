@@ -6,9 +6,9 @@
 
 | 항목 | 내용 |
 |---|---|
-| 판 | 0.29.0 (R29: 조립도 배치·설비→유닛→부품 노드 glb(m)·구매품 자리·사유 코드·고친 코드 다시 돌리기·사내 7단계 실행. R28: LLM CadQuery 코드 → 투영 대조 → 수정, 단품). 계획서 `docs/plan/09_CAD코드_형상_계획서_v4.md`, 회차 기록 `STATUS.md` |
-| 동작하는 것 | DWG→DXF 변환, DXF 열기·도면 그림·엔티티 집계, CadQuery 제한 실행기(AST 허용 목록·별도 프로세스·시간 상한), HLR 뷰 투영(보이는 선·숨은선), STEP·glb 출력, 정답 시험 세트(정답 모델 15종 → DXF 27장, 작도 습관 변형 12장), 도면 읽기(도곽·부품·뷰·투영법·치수 연결·원↔선 짝·풍선↔부품표·일관성 경고·요약 JSON·크롭, 시험 세트 읽기 채점 18항목), 사내 LLM 점검(연결·JSON·그림·CadQuery 코드), 사내 실행 명령 하나(`inhouse`, 7단계: 판 확인·probe·읽기·부품 모델·조립·합성 세트 정확도·반출), 반출 검사, LLM 모델링(`model`, 고친 코드 다시 돌리기 `--code`), 조립 배치(`assembly`: 부품표 연결·실솔리드 배치·상자·구매품 자리·사유 코드·설비→유닛→부품 노드 glb, m), 작업대(올리기·폴더 열기·영역 상자·단계 즉시 표시·부품 모델 겹쳐 보기·코드 고치기·3D 뷰어·내려받기) |
-| 다음 회차 | R30 트윈 장면(mock 설비 1대: 노드 선택·상태 색칠·태그 연결표·사진 근사) |
+| 판 | 0.30.0 (R30: 트윈 장면·태그 연결표·가짜 신호 상태 색·mock 설비·사진 → 상자·원통 근사. R29: 조립도 배치·노드 glb(m)·사내 7단계). 계획서 `docs/plan/09_CAD코드_형상_계획서_v4.md`, 회차 기록 `STATUS.md` |
+| 동작하는 것 | DWG→DXF 변환, DXF 열기·도면 그림·엔티티 집계, CadQuery 제한 실행기(AST 허용 목록·별도 프로세스·시간 상한), HLR 뷰 투영(보이는 선·숨은선), STEP·glb 출력, 정답 시험 세트(정답 모델 15종 → DXF 27장, 작도 습관 변형 12장), 도면 읽기(도곽·부품·뷰·투영법·치수 연결·원↔선 짝·풍선↔부품표·일관성 경고·요약 JSON·크롭, 시험 세트 읽기 채점 18항목), 사내 LLM 점검(연결·JSON·그림·CadQuery 코드), 사내 실행 명령 하나(`inhouse`, 7단계: 판 확인·probe·읽기·부품 모델·조립·합성 세트 정확도·반출), 반출 검사, LLM 모델링(`model`, 고친 코드 다시 돌리기 `--code`), 조립 배치(`assembly`: 부품표 연결·실솔리드 배치·상자·구매품 자리·사유 코드·설비→유닛→부품 노드 glb, m), 작업대(올리기·폴더 열기·영역 상자·단계 즉시 표시·부품 모델 겹쳐 보기·코드 고치기·3D 뷰어·내려받기), 트윈 화면(`twin`: 노드 선택·태그 연결표·신호 상태 색·경고), 사진 근사(`photo`, 해보기) |
+| 다음 회차 | 계획서 v4 회차(R26~R30) 끝. 다음은 사내 시험 숫자를 보고 정함 |
 | 사내 실행 | `docs/handoff/06_사내_안내서.md` 9장 |
 | 정리 | 옛 판단 자리·에이전트·워크플로우 형상 방식은 삭제. 목록은 `docs/handoff/08_정리_남김삭제_목록.md` |
 
@@ -25,6 +25,7 @@ python run.py testset --out runs/testset
 python run.py inhouse runs/testset --llm script --limit 3 --model skip --bench skip --out runs/inhouse
 python run.py assembly <설비 폴더> --out runs/assy --models <부품 모델 폴더>
 python run.py ui runs/testset                       # http://127.0.0.1:8000
+python run.py twin --mock runs/twin_mock            # http://127.0.0.1:8000/twin
 python run.py cad-run model.py --out out/run        # CadQuery 코드(def build(dwg)) → STEP·glb
 python -m pytest -q
 ```
