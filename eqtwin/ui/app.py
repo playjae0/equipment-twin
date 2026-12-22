@@ -45,6 +45,12 @@ class RunReq(BaseModel):
     stem: str
 
 
+class CodeReq(BaseModel):
+    stem: str
+    part: str
+    code: str
+
+
 class Session:
     """열린 설비 폴더 하나와 그 실행 상태."""
 
@@ -56,6 +62,17 @@ class Session:
         self.convert: Optional[dict] = None
         self.jobs: Dict[str, dict] = {}
         self.lock = threading.Lock()
+        self.reads: Dict[str, dict] = {}
+        self.client_factory = None     # 시험에서 LLM 자리를 꽂는다. 없으면 설정의 llm.client
+
+    def llm_client(self):
+        if self.client_factory is not None:
+            return self.client_factory()
+        kind = (self.cfg.get("llm") or {}).get("client", "none")
+        if kind in ("none", "", "script"):
+            return None
+        from ..inhouse import _client
+        return _client(self.cfg, kind)
 
     # ---- 폴더 ----------------------------------------------------------------------------------
     def work(self) -> Path:
@@ -158,13 +175,13 @@ class Session:
         threading.Thread(target=self._run, args=(stem, j), daemon=True).start()
         return self.job(stem)
 
-    def _stage(self, j: dict, name: str, fn) -> Any:
+    def _stage(self, j: dict, name: str, fn, live: bool = False) -> Any:
         st = {"name": name, "status": "running", "t0": time.time(), "sec": None, "note": ""}
         j["stages"].append(st)
         try:
-            out = fn()
+            out = fn(lambda msg: st.__setitem__("note", str(msg).strip()[:200])) if live else fn()
             st["status"] = "ok"
-            st["note"] = out.get("note", "") if isinstance(out, dict) else ""
+            st["note"] = out.get("note", st["note"]) if isinstance(out, dict) else st["note"]
             return out
         except Exception as e:
             st["status"] = "fail"
@@ -185,7 +202,14 @@ class Session:
             self._stage(j, "S0 도면 읽기", s0)
             self._stage(j, "S1 시트 나누기·선계산", lambda: self._read(stem, d))
             ans = self.dxf(stem).parent / f"{stem}.answer.json"
-            if ans.exists():
+            client = self.llm_client()
+            if client is not None:
+                for p in self.reads[stem]["parts"]:
+                    key = f"{p['sheet']}.{p['part']}"
+                    self._stage(j, f"S2~S6 {key} LLM 모델링", lambda note, p=p, key=key: self._model_part(
+                        stem, d, p, key, client, note), live=True)
+                self._compose(d)
+            elif ans.exists():
                 self._stage(j, "시험 세트 정답 모델", lambda: self._answer_model(ans, d))
             j["status"] = "ok"
         except Exception as e:     # 단계 기록에 이미 남김
@@ -194,12 +218,100 @@ class Session:
         j["sec"] = round(time.time() - j["started"], 2)
         (d / "run.json").write_text(json.dumps(self.job(stem), ensure_ascii=False, indent=1), encoding="utf-8")
 
+    def _model_part(self, stem: str, d: Path, p: dict, key: str, client, note) -> dict:
+        """부품 하나 S2~S6. 시도마다 단계 설명을 바로 바꿔 화면에 보인다."""
+        from ..llm.calls import CallLog, Caller
+        from ..model.pipeline import run_part
+        res = self.reads[stem]
+        sh = next((x for x in res["s1"]["sheets"] if x["id"] == p["sheet"]), None)
+        pd = d / "parts" / key
+        r = run_part(p, Caller(client, CallLog(pd, getattr(client, "name", "llm"))), pd, log=note, sheet=sh)
+        v = (next((a for a in r["attempts"] if a["n"] == r["best"]), {}) or {}).get("verify") or {}
+        return {"note": f"{r['code']} · 점수 {v.get('score')} · 치수 {v.get('dims_ok')}/{v.get('dims_checked')} · "
+                        f"호출 {sum(r['calls'].values())}"}
+
+    def _compose(self, d: Path) -> None:
+        """부품 모델들을 옆으로 늘어놓아 화면 3D용 model.step 하나로(조립 배치는 assembly 명령)."""
+        import cadquery as cq
+
+        from ..cad import export as E
+        shapes, x = [], 0.0
+        for f in sorted((d / "parts").glob("*/model.step")):
+            s = E.to_origin(E.load(f))
+            shapes.append(s.translate(cq.Vector(x, 0, 0)))
+            x += s.BoundingBox().xlen + 30.0
+        gl = d / "model.glb"
+        if gl.exists():
+            gl.unlink()
+        if shapes:
+            E.write_step(cq.Compound.makeCompound(shapes), d / "model.step")
+
+    def part_read(self, stem: str, key: str) -> dict:
+        if stem not in self.reads:
+            from ..read import run as RR
+            self.reads[stem] = RR.read_file(self.dxf(stem))
+        p = next((pp for pp in self.reads[stem]["parts"] if f"{pp['sheet']}.{pp['part']}" == key), None)
+        if p is None:
+            raise UiError(f"부품 없음: {key}")
+        return p
+
+    def parts(self, stem: str) -> List[dict]:
+        """부품마다 모델 결과(코드·점수·치수·사유 코드). 실행 전이면 읽기 결과의 부품만."""
+        d = self.stem_dir(stem)
+        out = []
+        keys = []
+        if stem in self.reads:
+            keys = [f"{p['sheet']}.{p['part']}" for p in self.reads[stem]["parts"]]
+        keys += sorted(x.name for x in (d / "parts").glob("*") if x.is_dir() and x.name not in keys)
+        for k in keys:
+            rp = d / "parts" / k / "result.json"
+            row = {"part": k, "code": None}
+            if rp.exists():
+                r = json.loads(rp.read_text(encoding="utf-8"))
+                a = next((x for x in r.get("attempts", []) if x["n"] == r.get("best")), {}) or {}
+                row.update(code=r.get("code"), best=r.get("best"), attempts=len(r.get("attempts", [])),
+                           verify=a.get("verify"), reasons=[x["code"] for x in r.get("reasons", [])],
+                           views=list(json.loads((d / "parts" / k / "verify.json").read_text(encoding="utf-8"))
+                                      .get("views", {})) if (d / "parts" / k / "verify.json").exists() else [])
+            out.append(row)
+        return out
+
+    def overlay(self, stem: str, key: str, view: str) -> str:
+        from ..cad import export as E
+        from ..model.overlay import overlay_svg
+        p = self.part_read(stem, key)
+        f = self.stem_dir(stem) / "parts" / key / "model.step"
+        if not f.exists():
+            raise UiError("모델 없음: 먼저 실행하거나 코드를 돌리세요")
+        if view not in p["geom"]:
+            raise UiError(f"뷰 없음: {view}")
+        return overlay_svg(p, E.to_origin(E.load(f)), view)
+
+    def code(self, stem: str, key: str) -> str:
+        f = self.stem_dir(stem) / "parts" / key / "model.py"
+        return f.read_text(encoding="utf-8") if f.exists() else ""
+
+    def rerun(self, stem: str, key: str, code: str) -> dict:
+        """사람이 고친 코드로 S4 실행 → S5 대조(LLM 없이). 부품 결과와 화면 3D를 바꾼다."""
+        from ..model.pipeline import run_code_part
+        p = self.part_read(stem, key)
+        d = self.stem_dir(stem)
+        sh = next((x for x in self.reads[stem]["s1"]["sheets"] if x["id"] == p["sheet"]), None)
+        r = run_code_part(p, code, d / "parts" / key, timeout_s=float((self.cfg.get("cad") or {}).get("timeout_s", 60)),
+                          sheet=sh)
+        if r["code"] != "MODEL_FAIL":
+            self._compose(d)
+        last = r["attempts"][-1]
+        return {"part": key, "code": r["code"], "attempt": last["n"], "verify": last.get("verify"),
+                "error": (last["run"].get("error") or {}).get("type") if not last["run"]["ok"] else None}
+
     def _read(self, stem: str, d: Path) -> dict:
         """도면 읽기: drawing·summary·dwg.json, 자동 영역(regions_auto.json), 뷰별 형상선 크롭.
         사용자가 잡은 영역(regions.json)이 없을 때만 자동 영역을 regions.json으로 쓴다."""
         from ..read import crop as RC
         from ..read import run as RR
         res = RR.read_file(self.dxf(stem))
+        self.reads[stem] = res
         RR.write(res, d)
         auto = RR.regions(res)
         (d / "regions_auto.json").write_text(json.dumps(auto, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -330,6 +442,22 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
     @app.get("/api/model")
     def model(stem: str):
         return S.model(stem)
+
+    @app.get("/api/parts")
+    def parts(stem: str):
+        return S.parts(stem)
+
+    @app.get("/api/overlay.svg")
+    def overlay(stem: str, part: str, view: str = "front"):
+        return Response(S.overlay(stem, part, view), media_type="image/svg+xml")
+
+    @app.get("/api/code")
+    def code(stem: str, part: str):
+        return {"part": part, "code": S.code(stem, part)}
+
+    @app.post("/api/code")
+    def rerun(req: CodeReq):
+        return S.rerun(req.stem, req.part, req.code)
 
     @app.get("/api/file")
     def file(stem: str, name: str):

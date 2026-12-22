@@ -110,19 +110,35 @@ def cmd_model(args) -> int:
     """DXF 한 장: 읽기 → 부품마다 S2 코드 → 실행 → S5 대조 → 수정 → model.py·verify.json·model.step·model.glb."""
     from .llm.calls import CallLog, Caller
     from .llm.clients import ExchangePending
-    from .model.pipeline import run_part
+    from .model.pipeline import run_code_part, run_part
     from .read import run as RR
     _quiet_ezdxf()
     cfg = load_config(args.config)
+    out = Path(args.out)
+    res = RR.read_file(Path(args.dxf))
+    RR.write(res, out / "read")
+    print(f"읽기 {res['code']}: 부품 {len(res['parts'])}개")
+    if args.code:
+        # 사람이 고친 코드로 다시 돌리기: LLM 없이 S4 실행 → S5 대조
+        keys = [f"{p['sheet']}.{p['part']}" for p in res["parts"]]
+        key = args.part or (keys[0] if len(keys) == 1 else None)
+        if key not in keys:
+            print(f"[FAIL] --code에는 --part가 필요 (부품: {', '.join(keys) or '없음'})")
+            return 1
+        p = next(pp for pp in res["parts"] if f"{pp['sheet']}.{pp['part']}" == key)
+        r = run_code_part(p, Path(args.code).read_text(encoding="utf-8"), out / key,
+                          timeout_s=float((cfg.get("cad") or {}).get("timeout_s", 60)))
+        last = r["attempts"][-1]
+        v = last.get("verify") or {}
+        print(f"{key}: {r['code']} (고친 코드, 시도 {last['n']}) 점수 {v.get('score')} 치수 {v.get('dims_ok')}/"
+              f"{v.get('dims_checked')}" + (f" 실행 오류 {(last['run'].get('error') or {}).get('type')}"
+                                            if not last["run"]["ok"] else ""))
+        return 0 if r["code"] != "MODEL_FAIL" else 1
     kind = args.llm or cfg["llm"].get("client", "none")
     client = _model_client(cfg, kind)
     if client == "script":
         print("[FAIL] script는 model-bench(시험 세트)에서만 쓴다")
         return 1
-    out = Path(args.out)
-    res = RR.read_file(Path(args.dxf))
-    RR.write(res, out / "read")
-    print(f"읽기 {res['code']}: 부품 {len(res['parts'])}개")
     rc = 0
     for p in res["parts"]:
         key = f"{p['sheet']}.{p['part']}"
@@ -130,7 +146,8 @@ def cmd_model(args) -> int:
             continue
         log = CallLog(out / key, getattr(client, "name", "llm"), echo=print)
         try:
-            r = run_part(p, Caller(client, log) if client else None, out / key, log=print)
+            sh = next((x for x in res["s1"]["sheets"] if x["id"] == p["sheet"]), None)
+            r = run_part(p, Caller(client, log) if client else None, out / key, log=print, sheet=sh)
         except ExchangePending as e:
             print(f"{key}: 답 대기 → {e.request_path} 에 답을 쓰고 같은 명령을 다시 실행")
             rc = 2
@@ -138,6 +155,39 @@ def cmd_model(args) -> int:
         t = log.totals()["total"]
         print(f"{key}: {r['code']} 호출 {r['calls']} 입력 {t['in_tokens']} 출력 {t['out_tokens']} 토큰({t['tokens']})")
     return rc
+
+
+def cmd_assembly(args) -> int:
+    """설비 폴더(조립도 + 부품도) → 부품 배치 → assembly.glb(설비→유닛→부품 노드, m)·assembly.json·U1.step."""
+    from .assy import run as AR
+    _quiet_ezdxf()
+    cfg = load_config(args.config)
+    folder = Path(args.folder)
+    if not folder.exists():
+        print(f"[FAIL] 폴더 없음: {folder}")
+        return 1
+    from .io.dwg import prepare_drawings
+    dxf_dir, rep_c = prepare_drawings(folder, Path(args.out) / "work", cfg.get("dwg") or {})
+    if rep_c is not None:
+        print(f"DWG {len(rep_c.items)}개 → DXF {rep_c.ok}개")
+    model_fn = None
+    kind = args.llm or cfg["llm"].get("client", "none")
+    client = _model_client(cfg, kind)
+    if client and client != "script":
+        from .cad import export as E
+        from .llm.calls import CallLog, Caller
+        from .model.pipeline import run_part
+
+        def model_fn(part, d):
+            r = run_part(part, Caller(client, CallLog(d, getattr(client, "name", "llm"))), d, log=print)
+            return E.load(d / "model.step") if (d / "model.step").exists() and r["code"] != "MODEL_FAIL" else None
+    rep = AR.assemble(dxf_dir, Path(args.out), models=Path(args.models) if args.models else None,
+                      purchased=Path(args.purchased) if args.purchased else None, model_fn=model_fn, log=print)
+    n = AR.numbers(rep)
+    print(f"유닛 {n['units']} 부품표 행 {n['items']} 연결 {n['linked']} 배치 {n['instances']}/{n['qty_total']} "
+          f"출처 {n['source']} 사유 {n['reasons']} 경고 {n['warnings']}")
+    print(f"결과: {Path(args.out) / 'assembly.glb'} (단위 m), assembly.json")
+    return 0
 
 
 def cmd_model_bench(args) -> int:
@@ -202,13 +252,13 @@ def cmd_llm_probe(args) -> int:
 
 
 def cmd_inhouse(args) -> int:
-    """사내 실행 한 번: 판 확인 → llm-probe → 도면 읽기 → 반출 묶음(export/ 폴더 하나)."""
+    """사내 실행 한 번: 판 확인 → llm-probe → 도면 읽기 → 부품 모델 → 조립 → 합성 세트 정확도 → 반출 묶음."""
     from .inhouse import run_inhouse
     _quiet_ezdxf()
     cfg = load_config(args.config)
     kind = args.llm or cfg["llm"].get("client", "none")
     code, _ = run_inhouse(Path(args.root), cfg, kind, Path(args.out) if args.out else None, probe=args.probe,
-                          limit=args.limit, log=lambda s: print(s, flush=True))
+                          limit=args.limit, log=lambda s: print(s, flush=True), model=args.model, bench=args.bench)
     return code
 
 
@@ -278,7 +328,15 @@ def build_parser() -> argparse.ArgumentParser:
     md.add_argument("--out", required=True)
     md.add_argument("--llm", help=LLM_HELP)
     md.add_argument("--part", help="부품 하나만 (예: S001.P1)")
+    md.add_argument("--code", help="사람이 고친 코드 파일로 다시 돌리기(LLM 없이 실행·대조)")
     md.set_defaults(fn=cmd_model)
+    asb = sub.add_parser("assembly", help="설비 폴더(조립도 + 부품도) → 부품 배치 → 노드 glb(m)·assembly.json")
+    asb.add_argument("folder")
+    asb.add_argument("--out", required=True)
+    asb.add_argument("--models", help="부품 모델 폴더(<도면 이름>/model.step, model 명령 결과)")
+    asb.add_argument("--purchased", help="구매품 STEP 폴더(<도면번호 또는 품명>.step)")
+    asb.add_argument("--llm", help=LLM_HELP)
+    asb.set_defaults(fn=cmd_assembly)
     mb = sub.add_parser("model-bench", help="시험 세트에서 S2~S6 채점(S5 통과·부피 IoU·특징 재현·호출·토큰)")
     mb.add_argument("testset")
     mb.add_argument("--out", required=True)
@@ -291,11 +349,14 @@ def build_parser() -> argparse.ArgumentParser:
     lp.add_argument("--retries", type=int, default=1, help="형식이 틀리면 다시 묻는 횟수")
     lp.add_argument("--out", help="결과 폴더 (기본 <run_dir>/probe)")
     lp.set_defaults(fn=cmd_llm_probe)
-    ih = sub.add_parser("inhouse", help="사내 실행 한 번: 판 확인 → llm-probe → 도면 읽기 → 반출 묶음(export/)")
+    ih = sub.add_parser("inhouse", help="사내 실행 한 번: 판 확인 → llm-probe → 도면 읽기 → 부품 모델 → 조립 → 합성 세트 정확도 → 반출")
     ih.add_argument("root", help="도면 폴더 (DWG·DXF)")
     ih.add_argument("--llm", help=LLM_HELP)
     ih.add_argument("--probe", default="run", choices=["run", "skip"])
-    ih.add_argument("--limit", type=int, default=None, help="읽을 도면 수 상한")
+    ih.add_argument("--limit", type=int, default=None, help="읽을 도면 수 상한(부품 모델도 이 도면들만)")
+    ih.add_argument("--model", default="run", choices=["run", "skip"], help="실도면 부품 모델 S2~S6")
+    ih.add_argument("--bench", default="base",
+                    help="합성 정답 세트 정확도: base = 단품 15장, all = 27장, skip, 또는 장 이름 쉼표 목록")
     ih.add_argument("--out", default=None, help="결과 폴더 (기본 runs/inhouse/<시각>)")
     ih.set_defaults(fn=cmd_inhouse)
     ec = sub.add_parser("export-check", help="반출 전 검사: JSON에 숫자·코드 외 글자가 없는지")

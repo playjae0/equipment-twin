@@ -117,8 +117,122 @@ def read_numbers(doc) -> dict:
             "bom_rows": sum(len(s["bom"]) for s in res["s1"]["sheets"]), "warnings": dict(warn)}
 
 
+def _model_row(alias: str, r: dict, log_) -> dict:
+    best = next((a for a in r.get("attempts", []) if a["n"] == r.get("best")), {}) or {}
+    v = best.get("verify") or {}
+    t = log_.totals()["total"]
+    return {"sheet": alias, "code": r["code"], "calls": sum(r["calls"].values()), "attempts": len(r["attempts"]),
+            "score": v.get("score"), "dims_ok": v.get("dims_ok"), "dims_checked": v.get("dims_checked"),
+            "in_tokens": t.get("in_tokens"), "out_tokens": t.get("out_tokens"), "sec": r.get("seconds"),
+            "reasons": sorted({x["code"] for x in r.get("reasons", [])}),
+            "run_warnings": dict(Counter(w.get("code") for a in r["attempts"]
+                                         for w in (a.get("run") or {}).get("warnings", []) if w.get("code")))}
+
+
+def _inhouse_model(res: dict, files: List[Path], out: Path, client, log) -> None:
+    """[4/7] 실도면 부품마다 S2~S6(사내 LLM). 결과 파일은 사내(out/model/<도면 이름>/), 반출은 숫자·코드만."""
+    from .llm.calls import CallLog, Caller
+    from .model.pipeline import run_part
+    from .read import run as RR
+    if client is None:
+        log("[4/7] 부품 모델 건너뜀(LLM 없음 또는 --model skip)")
+        res["steps"]["model"] = "skip"
+        return
+    log("[4/7] 부품 모델: 부품마다 S2~S6 한 줄(결과 코드·호출·토큰)")
+    t0 = time.time()
+    rows = []
+    for i, p in enumerate(files, 1):
+        alias = f"S{i:03d}"
+        try:
+            rd = RR.read_file(p)
+        except Exception as e:   # noqa: BLE001
+            rows.append({"sheet": alias, "code": "READ_FAIL", "error": type(e).__name__})
+            continue
+        for part in rd["parts"]:
+            key = f"{part['sheet']}.{part['part']}"
+            pdir = out / "model" / p.stem / key
+            lg = CallLog(pdir, getattr(client, "name", "llm"))
+            sh = next((x for x in rd["s1"]["sheets"] if x["id"] == part["sheet"]), None)
+            try:
+                r = run_part(part, Caller(client, lg), pdir, log=lambda s: None, sheet=sh)
+            except Exception as e:   # noqa: BLE001 - ExchangePending은 위로
+                from .llm.clients import ExchangePending
+                if isinstance(e, ExchangePending):
+                    res["steps"]["model"] = "pending"
+                    raise
+                rows.append({"sheet": alias, "code": "MODEL_ERROR", "error": type(e).__name__})
+                continue
+            row = _model_row(alias, r, lg) | {"part": part["part"]}
+            rows.append(row)
+            log(f"  {alias}.{part['part']} {row['code']} 점수 {row['score']} 치수 {row['dims_ok']}/{row['dims_checked']}"
+                f" 호출 {row['calls']} 토큰 {row['in_tokens']}/{row['out_tokens']} {row['sec']} s"
+                + (f" 사유 {','.join(row['reasons'])}" if row["reasons"] else ""))
+    res["model"] = {"parts": len(rows), "codes": dict(Counter(r["code"] for r in rows)), "rows": rows}
+    res["steps"]["model"] = "ok"
+    res["seconds"]["model"] = round(time.time() - t0, 1)
+
+
+def _inhouse_assembly(res: dict, dxf_dir: Path, out: Path, log) -> None:
+    """[5/7] 조립도(부품표·풍선이 있는 장)가 있으면 배치 → out/assembly/assembly.glb. 반출은 숫자·코드만."""
+    from .assy import run as AR
+    try:
+        asm, _parts = AR.scan(dxf_dir)
+    except Exception as e:   # noqa: BLE001
+        res["steps"]["assembly"] = "error"
+        res["assembly_error"] = type(e).__name__
+        return
+    if not asm:
+        log("[5/7] 조립 건너뜀(조립도 없음)")
+        res["steps"]["assembly"] = "none"
+        return
+    log(f"[5/7] 조립: 조립도 {len(asm)}장")
+    t0 = time.time()
+    try:
+        rep = AR.assemble(dxf_dir, out / "assembly", models=out / "model", log=lambda s: None)
+    except Exception as e:   # noqa: BLE001 - 조립 실패는 코드로
+        log(f"  조립 실패: {type(e).__name__}")
+        res["steps"]["assembly"] = "error"
+        res["assembly_error"] = type(e).__name__
+        return
+    n = AR.numbers(rep)
+    res["assembly"] = n
+    res["steps"]["assembly"] = "ok"
+    res["seconds"]["assembly"] = round(time.time() - t0, 1)
+    log(f"  부품표 행 {n['items']} 연결 {n['linked']} 배치 {n['instances']}/{n['qty_total']} 출처 {n['source']} "
+        f"사유 {n['reasons']}")
+
+
+def _inhouse_bench(res: dict, out: Path, client, bench: str, log) -> None:
+    """[6/7] 합성 정답 세트를 사내 모델로: S5 통과·부피 IoU·치수 일치·호출·토큰."""
+    from .model.bench import run_bench
+    from .testset.gen import generate, model_names
+    if client is None:
+        log("[6/7] 합성 세트 정확도 건너뜀(LLM 없음 또는 --bench skip)")
+        res["steps"]["bench"] = "skip"
+        return
+    log(f"[6/7] 합성 세트 정확도({bench}): 시험 도면 만들기 → 부품마다 S2~S6")
+    t0 = time.time()
+    ts = out / "testset"
+    if not any(ts.glob("*.dxf")):
+        generate(ts)
+    only = model_names() if bench == "base" else None if bench == "all" else [x for x in bench.split(",") if x]
+    try:
+        rep = run_bench(ts, client, out / "bench", only, log=lambda s: log("  " + s))
+    except Exception as e:   # noqa: BLE001
+        from .llm.clients import ExchangePending
+        if isinstance(e, ExchangePending):
+            raise
+        res["steps"]["bench"] = "error"
+        res["bench_error"] = type(e).__name__
+        return
+    res["bench"] = rep["summary"]
+    res["steps"]["bench"] = "pending" if any(r["code"] == "PENDING" for r in rep["rows"]) else "ok"
+    res["seconds"]["bench"] = round(time.time() - t0, 1)
+
+
 def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, probe: str = "run",
-                limit: Optional[int] = None, log: Callable[[str], None] = print) -> Tuple[int, dict]:
+                limit: Optional[int] = None, log: Callable[[str], None] = print, model: str = "run",
+                bench: str = "base", client=None) -> Tuple[int, dict]:
     """(종료 코드, inhouse.json 내용). 0 = 끝, 1 = 판 확인 FAIL·입력 없음·오류, 2 = exchange 답 대기."""
     from .io import sheet as SH
     from .io.dwg import prepare_drawings
@@ -144,7 +258,7 @@ def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, pr
         (exp / "inhouse.json").write_text(json.dumps(res, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         return code, res
 
-    log(f"[1/4] 판 확인 (eqtwin {__version__})")
+    log(f"[1/7] 판 확인 (eqtwin {__version__})")
     t0 = time.time()
     checks = version_checks(cfg, kind0)
     for st, name, msg in checks:
@@ -166,17 +280,17 @@ def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, pr
         return done(1)
 
     if probe == "skip" or kind0 in ("none", ""):
-        log("[2/4] llm-probe 건너뜀")
+        log("[2/7] llm-probe 건너뜀")
         res["steps"]["probe"] = "skip"
     else:
-        log("[2/4] llm-probe: 사례마다 한 줄(초·토큰)")
+        log("[2/7] llm-probe: 사례마다 한 줄(초·토큰)")
         t0 = time.time()
         pdir = out / "probe"
         rec = pdir / "calls.jsonl"
         pdir.mkdir(parents=True, exist_ok=True)
         try:
-            client = _client(cfg, kind, None if kind.startswith("exchange") else rec)
-            pres = run_probe(client, pdir, echo=lambda s: log("  " + s))
+            pclient = client or _client(cfg, kind, None if kind.startswith("exchange") else rec)
+            pres = run_probe(pclient, pdir, echo=lambda s: log("  " + s))
         except ExchangePending as e:
             log(f"[대기] exchange 답 필요: {e.request_path} — 답 파일을 채운 뒤 같은 명령을 다시 실행")
             res["steps"]["probe"] = "pending"
@@ -194,7 +308,7 @@ def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, pr
         res["probe"] = {k: {kk: v.get(kk) for kk in ("cases", "final_ok", "iou", "run_ok", "in_tokens", "out_tokens")
                             if kk in v} for k, v in pres["items"].items()}
 
-    log(f"[3/4] 도면 읽기: {root}")
+    log(f"[3/7] 도면 읽기: {root}")
     t0 = time.time()
     try:
         dxf_dir, rep = prepare_drawings(root, out / "work", cfg.get("dwg") or {})
@@ -231,7 +345,23 @@ def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, pr
         log(f"[FAIL] DXF 0개: {root}")
         return done(1)
 
-    log("[4/4] 반출 묶음")
+    llm_on = kind0 not in ("none", "") or client is not None
+    if llm_on and (model != "skip" or bench != "skip") and client is None:
+        try:
+            client = _client(cfg, kind, None)
+        except (LLMError, OSError, ValueError, RuntimeError) as e:
+            log(f"[FAIL] LLM 연결: {type(e).__name__}: {str(e)[:200]}")
+            res["steps"]["model"] = "error"
+            return done(1)
+    try:
+        _inhouse_model(res, files, out, client if (llm_on and model != "skip") else None, log)
+        _inhouse_assembly(res, dxf_dir, out, log)
+        _inhouse_bench(res, out, client if (llm_on and bench != "skip") else None, bench, log)
+    except ExchangePending as e:
+        log(f"[대기] exchange 답 필요: {e.request_path} — 답 파일을 채운 뒤 같은 명령을 다시 실행")
+        return done(2)
+
+    log("[7/7] 반출 묶음")
     res["steps"]["export"] = "ok"
     code, res = done(0)
     log(f"반출할 것: {exp} 폴더 하나 (" + ", ".join(sorted(p.name for p in exp.iterdir())) + ") — 숫자·코드만")

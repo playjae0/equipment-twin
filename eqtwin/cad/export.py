@@ -102,3 +102,81 @@ def write_step(shape, out) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     as_shape(shape).exportStep(str(out))
     return out
+
+
+# ---- 노드 계층 glb (설비 → 유닛 → 부품) --------------------------------------------------------------------
+GLB_UNIT_SCALE = 0.001   # 형상 mm → glTF m
+
+
+def _glb_node(n: dict, gltf: dict, blob: bytearray, tol: float) -> int:
+    """n: {name, extras?, shape?(부품 자리 좌표 mm, 외곽 최소점 = 원점 권장), translation?(mm), children?}"""
+    import struct
+    node = {"name": str(n.get("name", ""))}
+    if n.get("extras"):
+        node["extras"] = n["extras"]
+    if n.get("translation"):
+        node["translation"] = [float(c) * GLB_UNIT_SCALE for c in n["translation"]]
+    shp = n.get("shape")
+    if shp is not None:
+        v, f = mesh(shp, tol)
+        if f:
+            pts = [c * GLB_UNIT_SCALE for c in v]
+            while len(blob) % 4:
+                blob.append(0)
+            off_v = len(blob)
+            blob += struct.pack(f"<{len(pts)}f", *pts)
+            off_i = len(blob)
+            blob += struct.pack(f"<{len(f)}I", *f)
+            xs, ys, zs = pts[0::3], pts[1::3], pts[2::3]
+            bv = len(gltf["bufferViews"])
+            gltf["bufferViews"] += [{"buffer": 0, "byteOffset": off_v, "byteLength": 4 * len(pts), "target": 34962},
+                                    {"buffer": 0, "byteOffset": off_i, "byteLength": 4 * len(f), "target": 34963}]
+            ac = len(gltf["accessors"])
+            gltf["accessors"] += [{"bufferView": bv, "componentType": 5126, "count": len(pts) // 3, "type": "VEC3",
+                                   "min": [min(xs), min(ys), min(zs)], "max": [max(xs), max(ys), max(zs)]},
+                                  {"bufferView": bv + 1, "componentType": 5125, "count": len(f), "type": "SCALAR"}]
+            gltf["meshes"].append({"name": node["name"], "primitives": [{"attributes": {"POSITION": ac},
+                                                                         "indices": ac + 1, "mode": 4}]})
+            node["mesh"] = len(gltf["meshes"]) - 1
+    idx = len(gltf["nodes"])
+    gltf["nodes"].append(node)
+    kids = [_glb_node(c, gltf, blob, tol) for c in n.get("children", [])]
+    if kids:
+        gltf["nodes"][idx]["children"] = kids
+    return idx
+
+
+def write_glb_tree(root: dict, out, tol: float = 0.1) -> Path:
+    """노드 계층 그대로 glb(glTF 2.0) 한 파일. 단위 m(형상 mm × 0.001), 노드 extras에 이름·ID·도면번호 등."""
+    import json as _json
+    import struct
+    gltf = {"asset": {"version": "2.0", "generator": "eqtwin"}, "scene": 0, "scenes": [{"nodes": []}],
+            "nodes": [], "meshes": [], "accessors": [], "bufferViews": [], "buffers": []}
+    blob = bytearray()
+    gltf["scenes"][0]["nodes"] = [_glb_node(root, gltf, blob, tol)]
+    while len(blob) % 4:
+        blob.append(0)
+    gltf["buffers"] = [{"byteLength": len(blob)}]
+    for k in ("meshes", "accessors", "bufferViews"):
+        if not gltf[k]:
+            del gltf[k]
+    if not blob:
+        del gltf["buffers"]
+    js = _json.dumps(gltf, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    js += b" " * ((4 - len(js) % 4) % 4)
+    body = struct.pack("<II", len(js), 0x4E4F534A) + js
+    if blob:
+        body += struct.pack("<II", len(blob), 0x004E4942) + bytes(blob)
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body)
+    return out
+
+
+def read_glb_json(path) -> dict:
+    """glb의 JSON 부분(노드 계층·extras 확인용)."""
+    import json as _json
+    import struct
+    b = Path(path).read_bytes()
+    n, _t = struct.unpack("<II", b[12:20])
+    return _json.loads(b[20:20 + n].decode("utf-8"))
