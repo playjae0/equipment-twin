@@ -120,6 +120,7 @@ class Session:
         self.jobs: Dict[str, dict] = {}
         self.lock = threading.Lock()
         self.reads: Dict[str, dict] = {}
+        self.assy_sheets: set = set()   # 조립 실행에서 조립도로 확인된 도면
         self.client_factory = None     # 시험에서 LLM 자리를 꽂는다. 없으면 설정의 llm.client
         self.twin = None               # 트윈 장면(R30)
         self.twin_quality: Dict[str, str] = {}
@@ -136,6 +137,7 @@ class Session:
             raise UiError(f"장면을 열지 못함: {type(e).__name__}: {e}")
         self.twin_t0 = time.time()
         self.twin_quality = self._twin_quality(p if p.is_dir() else p.parent)
+        self.twin_record = ((p if p.is_dir() else p.parent) / "ui_assembly.json").exists()
         return self.twin_summary()
 
     def _twin_quality(self, folder: Path) -> Dict[str, str]:
@@ -165,7 +167,7 @@ class Session:
         tw = self._tw()
         return {"nodes": [{k: n[k] for k in ("id", "name", "parent", "has_mesh")} for n in tw.scene["nodes"]],
                 "parts": len(tw.part_ids), "tagged": len(tw.table), "mode": tw.mode, "warnings": tw.warnings,
-                "model_states": getattr(self, "twin_quality", {})}
+                "model_states": getattr(self, "twin_quality", {}), "assembly_record": getattr(self, "twin_record", False)}
 
     def _tw(self):
         if self.twin is None:
@@ -211,6 +213,7 @@ class Session:
             out.append({"stem": p.stem, "file": p.name, "kb": round(p.stat().st_size / 1024, 1),
                         "regions": (w / "regions.json").exists(), "model": (w / "model.step").exists(),
                         "model_state": self._model_state(w),
+                        "assembly": p.stem in self.assy_sheets or is_assembly(self.reads.get(p.stem)),
                         "answer": (p.parent / f"{p.stem}.answer.json").exists()})
         return out
 
@@ -521,6 +524,7 @@ class Session:
             tags = out / "tags.csv"
             if glb.exists() and not tags.exists():
                 write_tag_template(load_scene(glb)["nodes"], tags)
+            self.assy_sheets = {u["sheet"] for u in rep.get("units", []) if u.get("sheet")}
             items = []
             for u in rep.get("units", []):
                 for it in u.get("items", []):

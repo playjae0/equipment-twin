@@ -133,7 +133,7 @@ def test_twin_page_select_and_colors(mock, tmp_path):
     assert out["colors_changed"] and out["colored"] == ["U1.P1", "U1.P2", "U1.P3"]
     assert "EQ-A02-002" in out["info"] and "BRG_VIB" in out["info"] and "BEARING HOUSING" in out["info"]
     assert out["hl"] == ["U1.P2"] and out["state_rows"] == 4
-    assert out["open_no_tags"] is True and "태그 표를 주지 않음 1건" in out["warn_no_tags"]
+    assert out["open_no_tags"] is True and "태그 표를 주지 않음" in out["warn_no_tags"] and "태그 표를 주지 않음 1건" not in out["warn_no_tags"]
     assert out["open_bad"] is False and "장면 열기 실패" in out["bad_status"]
 
 

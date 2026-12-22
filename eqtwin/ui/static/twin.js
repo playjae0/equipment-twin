@@ -7,13 +7,16 @@ const MODEL_STATE_TEXT = { pass: "모델 기준 통과", best: "모델 기준 �
 const STATE_TEXT = { normal: "정상", warn: "주의", alarm: "경보", no_value: "값 없음", none: "태그 없음" };
 const SRC_TEXT = { models: "도면에서 만든 모델", llm: "도면에서 만든 모델", solid: "도면에서 만든 모델", box: "외곽 상자", purchased_step: "구매품 STEP",
   purchased_box: "구매품 상자", photo_box: "사진 근사(상자)", photo_cylinder: "사진 근사(원통)" };
+const ONE_OFF = { no_tag_table: 1, no_assy_record: 1 };
+const MODEL_SRC = { models: 1, llm: 1, solid: 1 };
 const REASON_TEXT = { OUT_FREEFORM: "자유 곡선은 꺾은선으로 근사", OUT_MISSING_INFO: "도면에 없는 값(깊이 등)은 추정",
   OUT_ASSEMBLY_EXACT: "조립도에서 상자로 둠", OUT_PURCHASED: "구매품", OUT_THREAD_WELD: "나사·용접·거칠기는 표시만 있고 형상에 없음" };
 // 경고: [무슨 일, 할 일]
 const WARN_TEXT = {
   node_no_tag: ["태그가 연결되지 않은 부품", "태그 표에서 그 부품 ID 줄의 태그 칸을 채우면 상태 색이 붙습니다"],
   tag_no_node: ["장면에 없는 부품 ID를 가리키는 태그", "태그 표의 부품 ID 칸(node_id)이 장면의 부품 ID(예: U1.P2)와 같은지 확인하세요"],
-  model_best: ["기준에 못 미친 모델로 만든 부품", "작업대에서 그 부품도를 골라 [겹쳐 보기]·[코드 고치기]로 고친 뒤 다시 [조립 실행]하면 장면이 바뀝니다"],
+  no_assy_record: ["작업대 조립 결과(ui_assembly.json)가 없어 부품 모델의 기준 통과 여부를 모름", "장면은 그대로 써도 됩니다. 통과 여부를 보려면 작업대에서 [조립 실행]으로 만든 장면(조립 결과 폴더의 assembly.glb)을 여세요"],
+  model_best: ["모델 기준 미달인 부품", "작업대에서 그 부품도를 골라 [겹쳐 보기]·[코드 고치기]로 고친 뒤 다시 [조립 실행]하면 장면이 바뀝니다"],
   no_tag_table: ["태그 표를 주지 않음", "작업대 [조립 실행]이 만든 tags.csv의 태그 칸을 채운 뒤, 그 파일 경로를 위 [태그 표] 칸에 넣고 [장면 열기]를 누르면 상태 색이 붙습니다"],
   tag_table_missing: ["태그 표 파일을 찾지 못함", "태그 표 경로를 확인하세요"],
   bad_row: ["부품 ID나 태그가 비어 있는 태그 표 줄", "그 줄의 부품 ID 칸과 태그 칸을 채우거나 줄을 지우세요"],
@@ -73,6 +76,7 @@ function renderSummary() {
   }
   const ms = s.model_states || {};
   for (const id in ms) if (ms[id] !== "pass") { counts.model_best = (counts.model_best || 0) + 1; (items.model_best = items.model_best || []).push(id); }
+  if (s.assembly_record === false) { counts.no_assy_record = 1; items.no_assy_record = []; }
   const kinds = Object.keys(counts).length;
   $("twinSummary").textContent = `부품 ${s.parts}개 · 태그 연결 ${s.tagged}개 · 신호 ${s.mode === "fake" ? "가짜 신호(시험용, 실제 값은 위 [신호] 칸에 신호 CSV 경로를 넣고 [장면 열기])" : "신호 파일"} · 확인할 점 ${kinds}가지`;
   const box = $("twinWarnings");
@@ -81,7 +85,7 @@ function renderSummary() {
   for (const c in counts) {
     const [what, todo] = WARN_TEXT[c] || ["기타 확인할 점", "태그 표와 신호 파일을 확인하세요"];
     const who = items[c].filter(Boolean).map((x) => (T.names[x] ? `${x}(${T.names[x]})` : x)).slice(0, 6).join(", ");
-    const d = el("div", { class: "warnItem" }, `${what} ${counts[c]}건${who ? ": " + who : ""}`);
+    const d = el("div", { class: "warnItem" }, `${what}${ONE_OFF[c] ? "" : " " + counts[c] + "건"}${who ? ": " + who : ""}`);
     d.appendChild(el("span", { class: "small" }, todo));
     box.appendChild(d);
   }
@@ -128,14 +132,14 @@ function renderStates() {
 async function select(id) {
   T.sel = id;
   if (T.viewer) T.viewer.setHighlight(id ? [id] : []);
-  if (id) { await renderInfo(id); renderStates(); } else $("nodeInfo").textContent = "3D나 아래 상태 목록에서 부품을 누르세요.";
+  if (id) { await renderInfo(id); renderStates(); } else $("nodeInfo").textContent = "3D나 아래 부품별 상태에서 부품을 누르세요.";
 }
 
 async function renderInfo(id) {
   const n = await api("GET", `/api/twin/info?id=${encodeURIComponent(id)}`);
   const s = (T.state && T.state.nodes[id]) || {};
   const rows = [["부품 ID", n.id], ["이름", n.name || "(없음)"], ["도면번호", n.dwg_no || "(도면에 없음)"], ["개정번호", n.rev || "(도면에 없음)"],
-    ["부품표 번호", n.item_no || "(없음)"], ["형상", (SRC_TEXT[n.source] || "기타") + (n.model_state ? " · " + (MODEL_STATE_TEXT[n.model_state] || "") : "")],
+    ["부품표 번호", n.item_no || "(없음)"], ["형상", (SRC_TEXT[n.source] || "기타") + (n.model_state ? " · " + (MODEL_STATE_TEXT[n.model_state] || "") : (MODEL_SRC[n.source] && T.summary && T.summary.assembly_record === false ? " · 기준 통과 여부 모름(ui_assembly.json 없음, 확인할 점 칸 참고)" : ""))],
     ["참고", (n.reasons || []).map((r) => REASON_TEXT[r] || "기타").join(" · ") || "없음"],
     ["태그", s.tag ? `${s.label || ""} ${s.tag}`.trim() : "연결 안 됨(태그 표에서 연결)"], ["값", s.value != null ? String(s.value) : (s.tag ? "없음(신호가 아직 오지 않음)" : "없음(태그가 연결되지 않음)")],
     ["상태", STATE_TEXT[s.state] || "태그 없음"]];
