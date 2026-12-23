@@ -43,11 +43,10 @@ def init_of(node: dict) -> dict:
         size = [sh["w"], sh["d"], sh["h"]]
     elif sh["type"] == "cylinder":
         size = {"z": [sh["d"], sh["d"], sh["h"]], "x": [sh["h"], sh["d"], sh["d"]], "y": [sh["d"], sh["h"], sh["d"]]}[sh.get("axis", "z")]
-    else:
-        us = [p[0] for p in sh["points"]]
-        vs = [p[1] for p in sh["points"]]
-        a, b = max(us) - min(us), max(vs) - min(vs)
-        size = {"XY": [a, b, sh["h"]], "XZ": [a, sh["h"], b], "YZ": [sh["h"], a, b]}[sh.get("plane", "XY")]
+    else:   # 호(bulge)가 꼭짓점 밖으로 나가므로 꼭짓점 범위가 아니라 솔리드 외곽(P6에서 찾은 결함: 둥근 모서리 판이 작게 나감)
+        from .build import extrude_solid
+        bb = extrude_solid(sh).BoundingBox()
+        size = [bb.xlen, bb.ylen, bb.zlen]
     out = {"외곽_mm": [round(float(v), 3) for v in size], "형상": {"box": "상자", "cylinder": "원통", "extrude": "윤곽 압출",
                                                                "ref": "STEP"}[sh["type"]],
            "등급": node.get("grade"), "배율_출처": node.get("scale_source")}
