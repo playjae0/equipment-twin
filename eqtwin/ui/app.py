@@ -108,6 +108,14 @@ class RefReq(BaseModel):
     path: str
 
 
+class DraftReq(BaseModel):
+    kind: str = "image"          # image | ppt | text
+    path: str = ""
+    dims: bool = False
+    text: str = ""
+    name: str = ""
+
+
 class TwinReq(BaseModel):
     path: str
     tags: Optional[str] = None
@@ -789,6 +797,16 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
     @app.get("/api/scene/underlay")
     def scene_underlay(path: str, name: str = ""):
         return FileResponse(SCN.underlay_path(S.root, name, path))
+
+    @app.post("/api/scene/draft-input")
+    async def scene_draft_input(request: Request, file: str):
+        return SCN.upload_draft_input(S.root, file, await request.body())
+
+    @app.post("/api/scene/draft")
+    def scene_draft(req: DraftReq):
+        if req.kind not in ("image", "ppt", "text"):
+            raise UiError(f"초안 입력 종류: {req.kind}")
+        return SCN.draft(S.root, S.llm_client(), req.kind, req.path, req.dims, req.text, req.name)
 
     @app.get("/api/scene/models")
     def scene_models():

@@ -75,6 +75,18 @@
       <span></span><button id="btnApply" class="primary" title="위 칸의 값을 고른 항목에 넣습니다">값 넣기</button>
     </div>
     <div id="sizeHelp" class="pad small"></div>
+    <div class="paneHead">그림·PPT·글로 초안 만들기 <span class="small">(실험, LLM 추론)</span></div>
+    <div class="pad formGrid">
+      <label for="drKind">입력</label><select id="drKind"><option value="image">그림 파일(스캔·사진)</option><option value="ppt">PPT 파일(.pptx)</option><option value="text">설명 글</option></select>
+      <label for="drDims">그림 치수</label><select id="drDims"><option value="0">치수 없음(비율만)</option><option value="1">치수 있음(mm로 읽음)</option></select>
+      <label for="drText">설명·덧붙일 말</label><textarea id="drText" rows="2" placeholder="예: 폭 1200 베이스 위에 지름 400 탱크와 높이 700 제어반"></textarea>
+      <span></span><button id="btnDraft" title="파일을 고르거나(그림·PPT) 설명 글로 LLM이 기본 도형 초안을 만듭니다. 지금 장면은 지우지 않고 새 설비로 붙입니다">초안 만들기</button>
+      <label for="drRefAxis">기준값 방향</label><select id="drRefAxis"><option value="x">전체 폭 x</option><option value="y">전체 깊이 y</option><option value="z">전체 높이 z</option></select>
+      <label for="drRefLen">기준값 mm</label><input id="drRefLen" placeholder="예: 1200 (실제로 잰 길이 하나)">
+      <span></span><button id="btnDrRef" title="고른 설비 전체를 같은 배율로 키워 그 방향 외곽 길이를 이 값에 맞춥니다">기준값 넣기</button>
+    </div>
+    <input type="file" id="drFile" class="hidden" accept=".png,.jpg,.jpeg,.gif,.bmp,.pptx">
+    <div id="drNote" class="pad small">스캔·사진·PPT 모형·설명 글로 덩어리 초안을 만듭니다. 구멍·홈은 만들지 않습니다(정밀 형상은 CAD 경로). 치수 없는 입력은 상대 크기이므로 실제로 잰 길이 하나를 기준값으로 넣으세요.</div>
     <div class="paneHead">정밀 부품 끼워 넣기 <span class="small">(작업대 모델·구매품 STEP)</span></div>
     <div class="pad formGrid">
       <label for="refSel">STEP 파일</label><select id="refSel"></select>

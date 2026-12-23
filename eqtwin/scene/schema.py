@@ -62,13 +62,28 @@ def _check_shape(sh: Any, where: str, err: List[Tuple[str, str]]) -> None:
         if not (isinstance(pts, list) and len(pts) >= 3 and
                 all(isinstance(p, (list, tuple)) and len(p) in (2, 3) and all(_num(v) for v in p) for p in pts)):
             err.append((where, "extrude_points"))
-        elif abs(polygon_area([(p[0], p[1]) for p in pts])) <= 1e-9:
+        elif abs(profile_area(pts)) <= 1e-9:
             err.append((where, "extrude_area"))
     elif t == "ref":
         if not isinstance(sh.get("path"), str) or not sh["path"]:
             err.append((where, "ref_path"))
         if not all(_pos(sh.get(k)) for k in ("w", "d", "h")):
             err.append((where, "ref_size"))
+
+
+def profile_area(pts: List[list]) -> float:
+    """윤곽 넓이(호 조각 포함). 점의 세 번째 값 = bulge(시작 → 다음 점 호, 양수 = 반시계)."""
+    a = polygon_area([(p[0], p[1]) for p in pts])
+    n = len(pts)
+    for i in range(n):
+        b = pts[i][2] if len(pts[i]) > 2 else 0.0
+        if abs(b) > 1e-12:
+            c = math.hypot(pts[(i + 1) % n][0] - pts[i][0], pts[(i + 1) % n][1] - pts[i][1])
+            th = 4 * math.atan(abs(b))
+            if c > 0 and math.sin(th / 2) > 1e-12:
+                r = c / (2 * math.sin(th / 2))
+                a += math.copysign(r * r / 2 * (th - math.sin(th)), b)
+    return a
 
 
 def polygon_area(pts: List[Tuple[float, float]]) -> float:

@@ -349,6 +349,47 @@ function previewClick(e) {   // 미리 보기 그림을 누르면 점 A, 다음�
   ulNext = ulNext === "A" ? "B" : "A";
 }
 
+
+// ---- LLM 초안(E8, 실험) ------------------------------------------------------------------------------------
+function drKindChanged() { const k = $("drKind").value; $("drDims").disabled = k !== "image"; $("btnDraft").textContent = k === "text" ? "초안 만들기" : "파일 골라 초안 만들기"; }
+async function makeDraft(kind, path) {
+  const name = "";
+  status("초안을 만드는 중입니다(LLM 호출 1~2회, 몇십 초 걸릴 수 있음)…");
+  try {
+    const r = await api("POST", "/api/scene/draft", { kind, path: path || "", dims: $("drDims").value === "1", text: $("drText").value || "", name });
+    const m = C.mergeDraft(E.scene, r.scene, grid() || 10);
+    E.sel = m.eq;
+    const w = r.warning_text || [];
+    $("drNote").textContent = `초안: 덩어리 ${m.ids.length}개(설비 ${m.eq}, 등급 추론, LLM 호출 ${r.calls}회).` + (w.length ? " 경고: " + w.join(" / ") : "");
+    $("drNote").className = "pad small" + (w.length ? " msg warn" : "");
+    changed(`초안을 설비 ${m.eq}로 붙였습니다: 덩어리 ${m.ids.length}개.` + (r.warnings.includes("ratio_only") ? " 상대 크기이므로 실제로 잰 길이 하나를 [기준값 넣기]로 넣으세요." : ""));
+    return m;
+  } catch (e) { status("초안을 만들지 못함: " + e.message, true); return null; }
+}
+async function draftFromFile(fileName, data) {
+  try {
+    const r = await fetch(`/api/scene/draft-input?${new URLSearchParams({ file: fileName })}`, { method: "POST", body: data });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `서버 응답 ${r.status}`);
+    return await makeDraft(j.kind === "ppt" ? "ppt" : "image", j.path);
+  } catch (e) { status("초안 입력 파일을 올리지 못함: " + e.message + ". PNG·JPG 그림이나 .pptx 파일인지 확인하세요.", true); return null; }
+}
+function startDraft() {
+  if ($("drKind").value === "text") {
+    if (!($("drText").value || "").trim()) { status("설명 글을 넣으세요. 예: 폭 1200 베이스 위에 지름 400 탱크", true); return null; }
+    return makeDraft("text", "");
+  }
+  $("drFile").click(); return null;
+}
+function applyRef() {
+  const L = Number($("drRefLen").value);
+  if (!(L > 0)) { status("기준값은 0보다 큰 숫자(mm)여야 합니다. 예: 1200", true); return null; }
+  const scope = E.sel ? C.equipmentOf(E.scene, E.sel) : null;
+  const r = C.refScale(E.scene, scope, $("drRefAxis").value, L);
+  if (!r.ok) { status(r.why === "no_shape" ? "크기를 맞출 형상이 없습니다. 먼저 초안을 만들거나 블록을 쌓으세요." : "기준값을 넣지 못했습니다.", true); return null; }
+  changed(`기준값을 넣었습니다: ${scope ? "설비 " + scope : "장면 전체"}의 ${$("drRefAxis").value} 방향 외곽 = ${fmt(L)} mm (배율 ${r.k.toFixed(4)}, 배율 출처 사람 입력).`);
+  return r;
+}
 // ---- 저장·열기 ----------------------------------------------------------------------------------------------
 async function save() {
   const name = $("sceneName").value.trim();
@@ -450,6 +491,10 @@ function bind() {
   for (const id of ["aNode", "aCorner", "bNode", "bCorner", "scLen"]) { $(id).onchange = renderScaleNote; $(id).oninput = renderScaleNote; }
   $("btnAddEq").onclick = addEquipment;
   $("btnRef").onclick = insertRef;
+  $("drKind").onchange = drKindChanged; drKindChanged();
+  $("btnDraft").onclick = startDraft;
+  $("drFile").onchange = async () => { const f = $("drFile").files && $("drFile").files[0]; if (f) await draftFromFile(f.name, f); $("drFile").value = ""; };
+  $("btnDrRef").onclick = applyRef;
   $("btnUlAdd").onclick = () => $("ulFile").click();
   $("ulFile").onchange = async () => { const f = $("ulFile").files && $("ulFile").files[0]; if (f) await uploadUnderlay(f.name, f); $("ulFile").value = ""; };
   $("ulSel").onchange = renderUnderlays;
@@ -476,7 +521,7 @@ function attachView(v) {   // editor_view.js가 three.js를 읽은 뒤 부른다
   if (E.scene) { render(); v.fit(); }
 }
 function underlayUrl(u) { return ulUrl(u); }
-const ED = { E, underlayUrl, insertRef, refreshRefs, init, render, select, addUnit, addEquipment, uploadUnderlay, applyUnderlay, removeUnderlay, addPart, applyProps, duplicate, makeArray, remove, onTop, applyScale, startPick, picked,
+const ED = { E, underlayUrl, insertRef, makeDraft, draftFromFile, startDraft, applyRef, refreshRefs, init, render, select, addUnit, addEquipment, uploadUnderlay, applyUnderlay, removeUnderlay, addPart, applyProps, duplicate, makeArray, remove, onTop, applyScale, startPick, picked,
   moved, save, load, fromAssembly, newScene, attachView, refreshList };
 if (typeof module !== "undefined") module.exports = ED;
 if (typeof window !== "undefined") {
