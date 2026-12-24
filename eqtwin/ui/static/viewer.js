@@ -152,20 +152,32 @@ function fitDist(lo, hi, aspect, margin) {
 const VS = `
 attribute vec3 aPos; attribute vec3 aNrm;
 uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel;
-varying vec3 vN;
-void main() { vN = (uModel * vec4(aNrm, 0.0)).xyz; gl_Position = uProj * uView * uModel * vec4(aPos, 1.0); }`;
-const FS = `
-precision mediump float;
-uniform vec3 uColor; uniform float uFlat;
-varying vec3 vN;
+varying vec3 vN; varying vec3 vW;
 void main() {
-  if (uFlat > 0.5) { gl_FragColor = vec4(uColor, 1.0); return; }
+  vec4 w = uModel * vec4(aPos, 1.0);
+  vN = (uModel * vec4(aNrm, 0.0)).xyz; vW = w.xyz;
+  gl_Position = uProj * uView * w;
+}`;
+const FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec3 uColor; uniform float uFlat; uniform float uAlpha;
+uniform float uClipOn; uniform vec4 uClip;   // 단면: dot(위치, uClip.xyz) > uClip.w 인 쪽을 지운다
+varying vec3 vN; varying vec3 vW;
+void main() {
+  if (uClipOn > 0.5 && dot(vW, uClip.xyz) > uClip.w) discard;
+  if (uFlat > 0.5) { gl_FragColor = vec4(uColor, uAlpha); return; }
+  // 잘린 곳으로 보이는 안쪽 면은 단면 색으로 채운다(닫힌 솔리드라 잘린 면이 비어 보이지 않음)
+  if (uClipOn > 0.5 && !gl_FrontFacing) { gl_FragColor = vec4(uColor * 0.62 + vec3(0.12), uAlpha); return; }
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
   float hemi = 0.5 + 0.5 * n.z;
   float l = 0.30 + 0.16 * hemi + 0.48 * max(dot(n, normalize(vec3(0.4, -0.6, 0.8))), 0.0)
           + 0.16 * max(dot(n, normalize(vec3(-0.5, 0.4, 0.3))), 0.0);
-  gl_FragColor = vec4(min(uColor * l, vec3(1.0)), 1.0);
+  gl_FragColor = vec4(min(uColor * l, vec3(1.0)), uAlpha);
 }`;
 
 class Viewer {
@@ -180,7 +192,11 @@ class Viewer {
       uProj: gl.getUniformLocation(this.prog, "uProj"), uView: gl.getUniformLocation(this.prog, "uView"),
       uModel: gl.getUniformLocation(this.prog, "uModel"), uColor: gl.getUniformLocation(this.prog, "uColor"),
       uFlat: gl.getUniformLocation(this.prog, "uFlat"),
+      uAlpha: gl.getUniformLocation(this.prog, "uAlpha"), uClipOn: gl.getUniformLocation(this.prog, "uClipOn"),
+      uClip: gl.getUniformLocation(this.prog, "uClip"),
     };
+    this.alpha = 1;            // 불투명도(면·모서리)
+    this.section = null;       // {axis: 0|1|2, f: 범위 안 위치 0~1, s: ±1(남기는 쪽)}
     this.meshes = {};          // unit id → {pos, nrm, n, edges, ne, color}
     this.inst = [];            // {key, unit, m(열 우선)}
     this.ground = null;
@@ -265,6 +281,33 @@ class Viewer {
 
   setHighlight(units) { this.highlight = new Set(units || []); this.draw(); }
 
+  // 불투명도 0.1~1(1 = 불투명)
+  setOpacity(a) { this.alpha = Math.max(0.1, Math.min(1, Number(a) || 1)); this.draw(); }
+
+  // 단면: axis "x"|"y"|"z"(없으면 끔), frac = 외곽 범위에서 자르는 위치 0~1, flip = 남기는 쪽 바꿈
+  setSection(axis, frac, flip) {
+    const i = { x: 0, y: 1, z: 2 }[axis];
+    if (i === undefined) this.section = null;
+    else {
+      const f = Math.max(0, Math.min(1, Number(frac)));
+      this.section = { axis: i, f, s: flip ? -1 : 1 };   // 위치는 그릴 때 지금 장면 범위로 계산
+    }
+    this.draw();
+  }
+
+  // 지금 보이는 3D를 PNG data URL로(preserveDrawingBuffer라 다시 그린 뒤 바로 읽음)
+  capture() { this.draw(); return this.canvas.toDataURL("image/png"); }
+
+  _clip(on) {
+    const gl = this.gl, L = this.loc, sc = this.section;
+    gl.uniform1f(L.uClipOn, on && sc ? 1 : 0);
+    if (on && sc) {
+      const n = [0, 0, 0]; n[sc.axis] = sc.s;
+      const d = this.lo[sc.axis] + sc.f * (this.hi[sc.axis] - this.lo[sc.axis]);
+      gl.uniform4fv(L.uClip, new Float32Array([n[0], n[1], n[2], sc.s * d]));
+    }
+  }
+
   // 트윈 상태 색: {key: [r,g,b] 0~1}. 빈 객체면 원래 색
   setColors(map) { this.colors = map || {}; this.draw(); }
 
@@ -308,6 +351,8 @@ class Viewer {
     const anyHl = this.highlight.size > 0;
     const isHl = (it) => this.highlight.has(it.unit) || this.highlight.has(it.key);
     // 1) 바닥 판·격자·그림자(깊이 검사 없이 먼저: 설비보다 항상 아래)
+    gl.uniform1f(L.uAlpha, 1);
+    this._clip(false);
     if (!pickMode && this.ground) {
       gl.disable(gl.DEPTH_TEST);
       gl.uniform1f(L.uFlat, 1);
@@ -333,6 +378,10 @@ class Viewer {
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(1.0, 1.0);
     gl.uniform1f(L.uFlat, pickMode ? 1 : 0);
+    this._clip(true);
+    const see = !pickMode && this.alpha < 0.999;   // 비쳐 보기: 섞어 그리고 깊이는 쓰지 않음
+    gl.uniform1f(L.uAlpha, pickMode ? 1 : this.alpha);
+    if (see) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }
     this.inst.forEach((it, i) => {
       const me = this.meshes[it.unit];
       if (!me) return;
@@ -349,6 +398,7 @@ class Viewer {
       gl.drawArrays(gl.TRIANGLES, 0, me.n);
     });
     gl.disable(gl.POLYGON_OFFSET_FILL);
+    if (see) gl.depthMask(true);
     // 3) 꺾인 모서리 선
     if (!pickMode) {
       gl.uniform1f(L.uFlat, 1);
@@ -361,6 +411,7 @@ class Viewer {
         gl.drawArrays(gl.LINES, 0, me.ne);
       }
     }
+    if (see) gl.disable(gl.BLEND);
   }
 
   _bg() {
