@@ -189,6 +189,77 @@ def _near(p, q, tol) -> bool:
     return abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol
 
 
+# ---- 단면 절단 표시(K1) -----------------------------------------------------------------------------
+_SEC_LABEL = re.compile(r"^\s*(?:SECTION|SEC\.?|단면)?\s*([A-Z])\s*-\s*\1\s*$", re.I)
+
+
+def _pt_seg(q, s) -> float:
+    x0, y0, x1, y1 = s["p"]
+    dx, dy = x1 - x0, y1 - y0
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 <= 0 else max(0.0, min(1.0, ((q[0] - x0) * dx + (q[1] - y0) * dy) / L2))
+    return math.hypot(q[0] - x0 - t * dx, q[1] - y0 - t * dy)
+
+
+def find_cut_marks(ents: List[dict], tol: float) -> List[dict]:
+    """단면 절단 표시: 단면 이름(A-A)과 같은 글자 하나(A) 옆의 짧은 선 1~3개 사슬(다른 선과 닿지 않음).
+    형상 선으로 세면 뷰 외곽이 커지므로(K1) 형상에서 뺀다. 반환 [{letter, ids, at}]."""
+    texts = [e for e in ents if e["type"] == "text"]
+    letters = {m.group(1).upper() for t in texts for m in [_SEC_LABEL.match(t.get("text") or "")] if m}
+    if not letters:
+        return []
+    # 절단 표시는 보통 중심선 연장 위에 있으므로 중심선은 사슬에도, 닿음 판정에도 넣지 않는다
+    lines = [e for e in ents if e["type"] == "line" and e["role"] in GEOM_ROLES and e["role"] != "center"]
+    others = [e for e in ents if e["type"] in ("line", "arc", "circle") and e["role"] in GEOM_ROLES and
+              e["role"] != "center"]
+    out, used = [], set()
+    for t in texts:
+        s = (t.get("text") or "").strip()
+        if len(s) != 1 or s.upper() not in letters:
+            continue
+        h = float(t.get("h") or 2.5)
+        c = (t["at"][0] + 0.35 * h, t["at"][1] + 0.5 * h)
+        short = 6.0 * h
+        near = [l for l in lines if l["id"] not in used and _pt_seg(c, l) <= 3.0 * h and
+                math.hypot(l["p"][2] - l["p"][0], l["p"][3] - l["p"][1]) <= short]
+        if not near:
+            continue
+        chain = {near[0]["id"]: near[0]}
+        grown = True
+        while grown and len(chain) <= 3:
+            grown = False
+            ends = [(l["p"][0], l["p"][1]) for l in chain.values()] + [(l["p"][2], l["p"][3]) for l in chain.values()]
+            for l in lines:
+                if l["id"] in chain or math.hypot(l["p"][2] - l["p"][0], l["p"][3] - l["p"][1]) > short:
+                    continue
+                if any(_near(q, (l["p"][0], l["p"][1]), tol) or _near(q, (l["p"][2], l["p"][3]), tol) for q in ends):
+                    chain[l["id"]] = l
+                    grown = True
+        if len(chain) > 3:
+            continue
+        ends = [(l["p"][0], l["p"][1]) for l in chain.values()] + [(l["p"][2], l["p"][3]) for l in chain.values()]
+        box = box_union([G.seg_bbox(l) for l in chain.values()])
+        touch = False
+        for o in others:
+            if o["id"] in chain:
+                continue
+            ob = G.seg_bbox(o)
+            if not box_touch(ob, box, tol):
+                continue
+            if o["type"] == "line" and any(_pt_seg(q, o) <= tol for q in ends):
+                touch = True
+                break
+            if o["type"] in ("circle", "arc") and any(abs(math.hypot(q[0] - o["c"][0], q[1] - o["c"][1]) - o["r"]) <= tol
+                                                    for q in ends):
+                touch = True
+                break
+        if touch:
+            continue
+        used |= set(chain)
+        out.append({"letter": s.upper(), "ids": sorted(chain), "at": list(c)})
+    return out
+
+
 # ---- 풍선 -------------------------------------------------------------------------------------------
 def find_balloons(ents: List[dict], tol: float, diag: float) -> List[dict]:
     """작은 원 + 가운데 짧은 문자(숫자·영문 1~3자) + 원 둘레에서 나가는 지시선. 지시선 먼 끝이 가리키는 점."""
@@ -555,6 +626,9 @@ def read_sheets(s0: dict) -> dict:
     used = {i for sy in symbols for i in sy["ids"]}
     for b in balloons:
         used |= set(i for i in b["ids"] if i)
+    cut_marks = find_cut_marks([e for e in ents if e["id"] not in used], max(tol, 1e-3))
+    for cm in cut_marks:
+        used |= set(cm["ids"])
     pool = [e for e in ents if e["id"] not in used]
     borders = find_borders(pool, max(tol, 1e-3), ext)
     texts = [e for e in pool if e["type"] == "text"]
@@ -580,7 +654,7 @@ def read_sheets(s0: dict) -> dict:
         sheets.append(_one_sheet(f"S{si + 1:03d}", bbx, b.get("whole", False), g_in, t_in, d_in, h_in, bl_in,
                                  sym_in, method_text, tol, touch))
     return {"sheets": sheets, "tol": tol, "symbol": symbols[0] if symbols else None, "symbols": symbols,
-            "balloons": balloons, "extent": list(ext)}
+            "balloons": balloons, "cut_marks": cut_marks, "extent": list(ext)}
 
 
 def _method_from_text(texts) -> Optional[str]:
