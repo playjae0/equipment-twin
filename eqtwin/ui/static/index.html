@@ -63,13 +63,16 @@
     <div class="scroll">
       <div class="paneHead">부품 모델</div>
       <div id="partList"></div>
-      <div class="paneHead">단계 <span id="runHead" class="small"></span></div>
+      <div class="paneHead">단계 <span id="runHead" class="small"></span> <span id="llmSum" class="small llmSum hidden"
+        title="누르면 부품별 LLM 호출·토큰"></span></div>
+      <div id="llmParts" class="pad small hidden"></div>
       <div id="stageList"></div>
     </div>
   </section>
 </main>
 <footer id="status"></footer>
 <div id="dropOverlay" class="hidden"><div>여기에 놓으면 올립니다<div class="small">DWG·DXF 파일 또는 설비 폴더</div></div></div>
+<script src="/static/view3d_tools.js"></script>
 <script src="/static/viewer.js"></script>
 <script src="/static/app.js"></script>
 </body>

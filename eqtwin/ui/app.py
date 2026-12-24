@@ -431,6 +431,9 @@ class Session:
             rd = next((x for x in (self.reads.get(stem) or {}).get("parts", []) if f"{x['sheet']}.{x['part']}" == k), None)
             if rd is not None:
                 row["n_views"] = len(rd.get("views") or {})
+            usage = self.llm_usage(stem)["parts"].get(k) if (d / "parts" / k / "calls.jsonl").exists() else None
+            if usage:
+                row["llm"] = usage
             if rp.exists():
                 r = json.loads(rp.read_text(encoding="utf-8"))
                 a = next((x for x in r.get("attempts", []) if x["n"] == r.get("best")), {}) or {}
@@ -633,13 +636,37 @@ class Session:
         j = self.jobs.get(stem)
         if j is None:
             p = self.stem_dir(stem) / "run.json"
-            return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"stem": stem, "status": "none",
-                                                                                 "stages": []}
+            out = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"stem": stem, "status": "none",
+                                                                                "stages": []}
+            out["llm"] = self.llm_usage(stem)
+            return out
         out = {k: v for k, v in j.items() if k != "stages"}
         out["stages"] = [{k: v for k, v in s.items() if k != "t0"}
                          | {"sec": s["sec"] if s["sec"] is not None else round(time.time() - s["t0"], 2)}
                          for s in list(j["stages"])]
+        out["llm"] = self.llm_usage(stem)
         return out
+
+    def llm_usage(self, stem: str) -> dict:
+        """부품마다 LLM 호출 수·입력/출력 토큰과 합계(calls.jsonl을 매번 읽음, 실행 중에도 갱신).
+        tokens: measured(API usage) | estimated(API가 토큰 수를 주지 않아 글자 수로 추정) | mixed."""
+        from ..llm.calls import summarize_calls
+        d = self.stem_dir(stem)
+        parts, rows_all = {}, []
+        for f in sorted((d / "parts").glob("*/calls.jsonl")):
+            rows = []
+            for ln in f.read_text(encoding="utf-8").splitlines():
+                try:
+                    rows.append(json.loads(ln))
+                except ValueError:   # 쓰는 중인 마지막 줄
+                    continue
+            if rows:
+                t = summarize_calls(rows)["total"]
+                parts[f.parent.name] = {k: t[k] for k in ("calls", "in_tokens", "out_tokens", "tokens")}
+                rows_all += rows
+        tot = summarize_calls(rows_all)["total"] if rows_all else {"calls": 0, "in_tokens": 0, "out_tokens": 0,
+                                                                   "tokens": "none"}
+        return {"parts": parts, "total": {k: tot[k] for k in ("calls", "in_tokens", "out_tokens", "tokens")}}
 
     def model(self, stem: str) -> dict:
         from ..cad import export as E

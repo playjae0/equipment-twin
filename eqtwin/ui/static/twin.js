@@ -161,6 +161,7 @@ async function init() {
   if (typeof Viewer !== "undefined" && !T.viewer) {
     T.viewer = new Viewer($("viewer"));
     T.viewer.onPick = (hit) => select(hit ? hit.key : null);
+    if (typeof attach3dTools !== "undefined") attach3dTools($("btnTwinReset").parentNode, T.viewer, "eqtwin_twin");
   }
   $("btnTwinOpen").onclick = () => openTwin($("twinPath").value.trim(), $("twinTags").value.trim(), $("twinSignals").value.trim());
   $("btnTwinPause").onclick = () => { T.paused = !T.paused; $("btnTwinPause").textContent = T.paused ? "상태 갱신 다시 시작" : "상태 갱신 멈추기"; };
