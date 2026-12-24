@@ -20,6 +20,9 @@ GUIDES = """너는 2D 기계 도면을 읽고 CadQuery 2.8 코드로 3D 솔리�
 [6 API·함정] 헬퍼(아래)를 먼저 쓴다. 다른 import는 금지(cadquery·math만), 파일·print 출력 금지, class 금지, 밑줄 속성 금지.
   fillet·chamfer는 실패가 잦으니 dwg.safe_fillet만 쓴다. union·cut 결과는 Workplane이다. build는 솔리드 하나를 돌려준다.
 [7 값] 치수는 dwg.dim("D3"), 원은 C 번호, 윤곽은 L 번호로 참조한다. 도면에 없는 값을 쓸 때만 숫자를 직접 쓰고 그 줄에 # ASSUMED 주석을 단다.
+  외곽은 L 번호 윤곽을 그대로 쓴다. 호가 있는 윤곽(loops의 n_arcs > 0)을 숫자로 다시 그리지 않는다. 기본 몸체는 뷰마다
+  바깥 윤곽을 extrude_profile로 끝까지 돌출해 서로 intersect하는 것부터 시작하고, 구멍·홈은 그다음에 뺀다.
+  views에 "as"가 있는 단면 뷰는 그 이름(left·right)의 옆모습 자리다. 그 윤곽은 그 이름으로 들어 있다: dwg.extrude_profile("left", "L11").
   치수 문자와 형상(외곽·다른 뷰 치수)이 서로 다르면 형상을 따르고 assumed에 그 치수를 적는다.
 
 헬퍼(dwg):
@@ -51,7 +54,7 @@ def build(dwg):
 ```
 """
 
-KEEP_VIEW = ("name", "kind", "extent", "scale", "label", "aligned_with", "n_visible", "n_hidden")
+KEEP_VIEW = ("name", "kind", "as", "extent", "scale", "label", "aligned_with", "n_visible", "n_hidden")
 
 
 def hidden_lines(geom: Optional[dict], limit: int = 40) -> dict:
@@ -81,7 +84,7 @@ def brief(summary: dict, geom: Optional[dict] = None) -> dict:
         "projection": {"method": (s.get("projection") or {}).get("method"),
                        "by": ((s.get("projection") or {}).get("evidence") or {}).get("used")},
         "views": [{k: v.get(k) for k in KEEP_VIEW if k in v} for v in s.get("views", [])],
-        "loops": {k: {kk: l[kk] for kk in ("view", "kind", "area", "n_segs", "parent", "bbox") if kk in l}
+        "loops": {k: {kk: l[kk] for kk in ("view", "kind", "area", "n_segs", "n_arcs", "parent", "bbox") if kk in l}
                   for k, l in (s.get("loops") or {}).items()},
         "circles": s.get("circles", {}),
         "axes": s.get("axes", {}),
