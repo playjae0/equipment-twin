@@ -257,9 +257,15 @@ def wire_from_segments(segs: List[dict]) -> "cq.Wire":
     snap = 1e-3 * max(1.0, math.hypot(max(xs) - min(xs), max(ys) - min(ys)))
     n = len(pts)
     for k in range(n):
-        a, b = pts[k][2], pts[(k + 1) % n][0]
+        j = (k + 1) % n
+        a, b = pts[k][2], pts[j][0]
         if 0 < math.dist(a, b) <= snap:
-            pts[(k + 1) % n][0] = a
+            # 호 끝점은 원 위에 정확히 있으므로 선 끝점을 호에 맞춘다. 호를 움직이면 세 점 호의 중심이 틀어져
+            # 접한 평면을 아주 조금 넘는 면이 생기고, 그 면이 다른 솔리드와의 불리언(교차·합치기)을 비게 만든다(K2).
+            if pts[k][1] is None and pts[j][1] is not None:
+                pts[k][2] = b
+            else:
+                pts[j][0] = a
     edges = []
     for p0, pm, p1 in pts:
         v0, v1 = cq.Vector(p0[0], p0[1], 0), cq.Vector(p1[0], p1[1], 0)
