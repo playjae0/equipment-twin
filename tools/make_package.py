@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 INCLUDE_DIRS = ["eqtwin", "docs", "tests", "tools"]
-INCLUDE_FILES = ["run.py", "README.md", "STATUS.md", "requirements.txt", "requirements-lock.txt",
+INCLUDE_FILES = ["run.py", "README.md", "STATUS.md", "CLAUDE.md", "requirements.txt", "requirements-lock.txt",
                  "requirements-dev.txt", "pyproject.toml", "config/default.yaml", "config/inhouse.example.yaml"]
 EXCLUDE_PARTS = {"__pycache__", ".pytest_cache", "out"}
 EXCLUDE_SUFFIX = {".pyc", ".pyo"}
