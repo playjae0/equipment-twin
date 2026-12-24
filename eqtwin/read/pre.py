@@ -297,6 +297,31 @@ def empty_part(sheet: dict, part: dict, error: str) -> dict:
             "geom": {}}
 
 
+def section_sides(views: Dict[str, dict], method: str) -> Dict[str, str]:
+    """정면과 나란히(같은 높이 범위) 놓인 단면 뷰가 옆모습 자리를 맡으면 그 뷰 이름(left·right)을 준다.
+    옆모습 뷰가 따로 없을 때만. 1각법은 정면 오른쪽에 놓인 뷰가 left, 3각법은 right(왼쪽이면 반대).
+    윤곽 L·원 C를 이 이름으로 넘겨 S2가 단면 윤곽을 그대로 돌출하게 한다. S5 대조에는 넣지 않는다."""
+    fr = views.get("front")
+    if fr is None:
+        return {}
+    fb = fr["box"]
+    fh = fb[3] - fb[1]
+    out: Dict[str, str] = {}
+    for n, v in views.items():
+        if v.get("kind") != "section" or n in ORTHO:
+            continue
+        b = v["box"]
+        ov = min(fb[3], b[3]) - max(fb[1], b[1])
+        if fh <= 0 or ov < 0.9 * fh or abs((b[3] - b[1]) - fh) > 0.05 * fh:
+            continue
+        right_of = b[0] >= fb[2]
+        side = ("left" if right_of else "right") if method == "first" else ("right" if right_of else "left")
+        if side in views or side in out.values():
+            continue
+        out[n] = side
+    return out
+
+
 def analyse_part(sheet: dict, part: dict, tol: float, s0_meta: dict) -> dict:
     views = part["views"]
     gv = {n: view_geometry(v, tol) for n, v in views.items()}
@@ -342,8 +367,10 @@ def analyse_part(sheet: dict, part: dict, tol: float, s0_meta: dict) -> dict:
     # 번호
     L, C, A, D = {}, {}, {}, {}
     loops_out, circ_out, axes_out = {}, {}, {}
-    for n in views:
-        g = gv[n]
+    as_side = _guard(warns, "section_side_error", lambda: section_sides(views, sheet.get("method", "third")), {})
+    for n0 in views:
+        g = gv[n0]
+        n = as_side.get(n0, n0)   # 옆모습 자리를 맡은 단면은 그 뷰 이름으로
         if n not in ORTHO:
             continue
         base = len(L)
@@ -351,6 +378,7 @@ def analyse_part(sheet: dict, part: dict, tol: float, s0_meta: dict) -> dict:
             lid = f"L{base + lp['id'] + 1}"
             L[lid] = {"view": n, "segs": [_seg_out(s) for s in lp["segs"]]}
             loops_out[lid] = {"view": n, "kind": lp["kind"], "area": _r(lp["area"], 3), "n_segs": len(lp["segs"]),
+                              "n_arcs": sum(1 for sg in lp["segs"] if sg["type"] in ("arc", "circle")),
                               "parent": None if lp["parent"] is None else f"L{base + lp['parent'] + 1}",
                               "in_outer": None if lp["in_outer"] is None else f"L{base + lp['in_outer'] + 1}",
                               "bbox": [_r(x) for x in lp["bbox"]]}
@@ -390,7 +418,8 @@ def analyse_part(sheet: dict, part: dict, tol: float, s0_meta: dict) -> dict:
             roles[e["role"]][e["why"]] += 1
     vlist = []
     for n, v in views.items():
-        vlist.append({"name": n, "kind": v["kind"], "extent": [_r(x) for x in v["extent"]], "scale": _r(v["scale"], 6),
+        vlist.append({"name": n, "kind": v["kind"], **({"as": as_side[n]} if n in as_side else {}),
+                      "extent": [_r(x) for x in v["extent"]], "scale": _r(v["scale"], 6),
                       "scale_why": v["scale_why"], "label": v["label"],
                       "aligned_with": sorted({a["b"] if a["a"] == n else a["a"] for a in align if n in (a["a"], a["b"])}),
                       "n_visible": len(gv[n]["merged"].get("outline", [])),
@@ -418,7 +447,9 @@ def analyse_part(sheet: dict, part: dict, tol: float, s0_meta: dict) -> dict:
         "candidates": cands, "consistency": warns,
     }
     dwg = {"size": [None if x is None else _r(x) for x in size],
-           "views": {n: {"w": _r(v["extent"][0]), "h": _r(v["extent"][1])} for n, v in ortho.items()},
+           "views": {**{n: {"w": _r(v["extent"][0]), "h": _r(v["extent"][1])} for n, v in ortho.items()},
+                     **{side: {"w": _r(views[n]["extent"][0]), "h": _r(views[n]["extent"][1]), "from": n}
+                        for n, side in as_side.items()}},
            "profiles": L, "dims": D, "circles": C}
     return {"summary": summary, "dwg": dwg, "geom": gv}
 
