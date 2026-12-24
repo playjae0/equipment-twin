@@ -31,6 +31,14 @@ def test_assembly_position_link_solid(assyset, tmp_path_factory, name):
     assert ev["pos_ok"] and ev["err_rel_max"] <= 0.01, ev["rows"]
 
 
+def test_scan_reads_each_drawing_once(assyset):
+    """Windows는 glob 패턴의 대소문자를 구분하지 않는다. 도면 한 장은 한 번만 읽어야 한다."""
+    folder = assyset[0] / "a01_bracket_unit"
+    asm, parts = AR.scan(folder)
+    names = sorted(x["path"].name for x in asm + parts)
+    assert names == sorted(p.name for p in folder.iterdir() if p.suffix.lower() == ".dxf")
+
+
 def test_rotated_parts_found(assyset, tmp_path_factory):
     rep = _rep(assyset, "a04_turned_unit", tmp_path_factory)
     rot = {it["no"]: it["instances"][0]["rot_z"] for it in rep["units"][0]["items"]}
