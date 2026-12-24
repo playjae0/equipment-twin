@@ -34,7 +34,7 @@ FORBIDDEN = [
 
 
 def test_version():
-    assert __version__ == "0.42.1"
+    assert __version__ == "0.42.1-ih1"
 
 
 @pytest.mark.parametrize("code", FORBIDDEN)

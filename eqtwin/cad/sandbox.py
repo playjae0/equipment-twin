@@ -110,7 +110,7 @@ def run_code(code: str, dwg: dict, out_dir: Path, timeout_s: float = 60.0, pytho
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE",
                                                         "LANG", "LC_ALL")}
     try:
-        p = subprocess.run([python or sys.executable, "-I", str(RUNNER), str(out_dir)], input=payload,
+        p = subprocess.run([python or sys.executable, "-I", "-X", "utf8", str(RUNNER), str(out_dir)], input=payload,
                            capture_output=True, text=True, encoding="utf-8", timeout=timeout_s, env=env)
     except subprocess.TimeoutExpired:
         res = RunResult(False, time.time() - t0, {"kind": "timeout", "type": "Timeout", "line": None,
