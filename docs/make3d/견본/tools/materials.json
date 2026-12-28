@@ -1,0 +1,21 @@
+{
+ "alu":        {"name":"알루미늄(아노다이징)", "color":"#c9ccd0", "metal":0.85, "rough":0.42},
+ "machined":   {"name":"가공 금속",            "color":"#b9bdc2", "metal":0.95, "rough":0.28},
+ "steel":      {"name":"연마 강/스테인리스",   "color":"#d9dcdf", "metal":1.0,  "rough":0.16},
+ "darksteel":  {"name":"흑색 산화 강",         "color":"#33363a", "metal":0.75, "rough":0.45},
+ "cast":       {"name":"주물(회색 도장)",      "color":"#7d848b", "metal":0.35, "rough":0.55},
+ "paint_blue": {"name":"청색 도장",            "color":"#1f5fae", "metal":0.1,  "rough":0.38},
+ "paint_gray": {"name":"회색 도장",            "color":"#aab0b5", "metal":0.1,  "rough":0.5},
+ "plastic_white":{"name":"백색 수지",          "color":"#eceeec", "metal":0.0,  "rough":0.55},
+ "plastic_gray":{"name":"회색 수지",           "color":"#9aa1a6", "metal":0.0,  "rough":0.6},
+ "plastic_black":{"name":"흑색 수지",          "color":"#1d1f22", "metal":0.0,  "rough":0.5},
+ "rubber":     {"name":"고무",                 "color":"#151617", "metal":0.0,  "rough":0.85},
+ "urethane":   {"name":"우레탄",               "color":"#d98b2b", "metal":0.0,  "rough":0.5},
+ "clear":      {"name":"투명 PC",              "color":"#cfe3ea", "metal":0.0,  "rough":0.05, "alpha":0.2},
+ "brass":      {"name":"황동",                 "color":"#c9a34e", "metal":0.95, "rough":0.3},
+ "copper":     {"name":"구리",                 "color":"#c77b50", "metal":0.95, "rough":0.3},
+ "red":        {"name":"적색 수지",            "color":"#c62f2b", "metal":0.0,  "rough":0.3},
+ "amber":      {"name":"황색 수지",            "color":"#eba31c", "metal":0.0,  "rough":0.3},
+ "green":      {"name":"녹색 수지",            "color":"#2f9e55", "metal":0.0,  "rough":0.3},
+ "tray":       {"name":"자재 받침(정전기 방지)","color":"#2b3a52", "metal":0.0,  "rough":0.6}
+}
