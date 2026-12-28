@@ -125,3 +125,5 @@ td select{min-width:78px}
 #tk .x{color:light-dark(#b32d22,#ff8a80)}#tk .y{color:light-dark(#1f7040,#6fd198)}#tk .z{color:light-dark(#1d4fa8,#8db4ff)}
 .pin.g3{background:#d9480f;border-color:#d9480f;color:#fff;font-weight:700}
 .g3 div{display:flex;gap:6px;align-items:center;margin:2px 0 6px}.g3 label{display:flex;align-items:center;gap:3px;flex:1}.g3 input{width:100%;height:24px;padding:0 4px}
+.dims label{display:flex;align-items:center;gap:8px;padding:2px 0}.dims label span{flex:1}.dims input{width:86px;height:26px;padding:0 6px;text-align:right}.dims small{width:24px;color:var(--mute)}.dims input.ch{border-color:var(--acc);background:var(--sel)}
+.know>div{display:flex;gap:8px;align-items:flex-start;padding:3px 0}.know>div span{flex:1}.know small{display:block;color:var(--mute)}.know .on{font-weight:600}.know .lk{padding:0;white-space:nowrap}

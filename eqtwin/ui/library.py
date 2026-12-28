@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from ..config import ROOT
 from ..llm import LLMError, make_client
 from ..llm.calls import est_image_tokens, est_text_tokens, image_size, summarize_calls, usage_tokens
-from ..make import facts, fix, loop
+from ..make import dims, facts, fix, loop, knowledge
 from ..make.plan import problems
 from ..make.prompt import materials
 from .files import UiError, safe_name
@@ -263,6 +263,10 @@ class Library:
                 out["parts"] = [{k: p.get(k) for k in keep} | {"color": mats[p["mat"]]["color"],
                                                                "op": mats[p["mat"]].get("alpha", 1)} for p in made["parts"]]
                 out["bbox"] = made["bbox"]
+                out["dims"] = dims.find((d / "code" / "unit.py").read_text(encoding="utf-8"))
+                fn = {p["id"]: p.get("fn") for p in made["parts"]}
+                for r in out["dims"]:               # 숫자마다 바뀌는 부품
+                    r["parts"] = [i for i, f in fn.items() if f in r["fns"]]
                 found = _read(d / "plan_match.json", {"rows": []})
                 out["miss"] = [r["name"] or r["id"] for r in found["rows"] if r["state"] == "missing"]
                 out["off"] = [{"name": r["name"], "want": r["want"], "got": r["got"]} for r in found["rows"]
@@ -363,7 +367,7 @@ class Library:
         ends = [x[1] for x in log[1:]] + [end]
         return {k: j[k] for k in ("busy", "text", "error", "note", "calls", "kind")} | {
             "log": [[x[0], round(e - x[1]), x[2], x[3]] for x, e in zip(log, ends)],
-            "tok": [sum(x[2] for x in log), sum(x[3] for x in log)], "ids": j["ids"], "did": j["did"], "hold": j["hold"],
+            "tok": [sum(x[2] for x in log), sum(x[3] for x in log)], "ids": j["ids"], "did": j["did"], "hold": j["hold"], "know": j["know"], "learn": j["learn"],
             "seconds": round((time.time() if j["busy"] else j["end"]) - j["start"]), "rev": _read(d / "unit.json")["rev"]}
 
     def working(self) -> dict:
@@ -389,7 +393,7 @@ class Library:
             raise UiError(f"사내 모델에 연결할 수 없습니다: {e}") from e
 
     def start(self, i: str, kind: str, text: str = "", ids: Optional[List[str]] = None, pts: Optional[list] = None,
-              marks: Optional[list] = None) -> dict:
+              marks: Optional[list] = None, values: Optional[dict] = None) -> dict:
         """kind: plan(부품 목록만) | build(목록이 있으면 3D까지, 없으면 목록에서 멈춤) | fix(말 한마디. 물음이면 답하고, 고치라는 말이면 그 부품만 고침)."""
         with self.lock:
             d = self._dir("units", i)
@@ -397,7 +401,7 @@ class Library:
                 return self.state(i)
             if any(j["busy"] for j in self.jobs.values()):
                 raise UiError("다른 설비를 만드는 중입니다. 끝난 뒤에 다시 눌러 주세요")
-            if not _read(d / "unit.json")["files"]:
+            if kind not in ("dims", "name", "fix") and not _read(d / "unit.json")["files"]:
                 raise UiError("먼저 자료를 넣어 주세요")
             if kind == "fix":
                 have = {p["id"] for p in _read(d / "parts.json", {"parts": []})["parts"]}
@@ -405,11 +409,13 @@ class Library:
                     raise UiError("먼저 3D를 만들어 주세요")
                 if not text.strip() or not set(ids or []) <= have:
                     raise UiError("고칠 내용을 써 주세요")
-            client = self._client()
-            if client is None:
+            if kind in ("dims", "name") and not (d / "code" / "unit.py").exists():
+                raise UiError("먼저 3D를 만들어 주세요")
+            client = None if kind == "dims" else self._client()     # 숫자만 바꾸는 일은 모델을 부르지 않는다
+            if client is None and kind != "dims":
                 raise UiError("사내 모델 설정이 없습니다. eqtwin.cmd로 켰는지 확인해 주세요")
             job = {"kind": kind, "busy": True, "stop": False, "text": "", "error": "", "note": "", "calls": 0,
-                   "start": time.time(), "end": 0.0, "log": [], "ids": list(ids or []), "ask": text.strip()[:1000], "did": "", "hold": False, "pts": list(pts or [])[:9], "marks": list(marks or [])[:9]}
+                   "start": time.time(), "end": 0.0, "log": [], "ids": list(ids or []), "ask": text.strip()[:1000], "did": "", "hold": False, "pts": list(pts or [])[:9], "marks": list(marks or [])[:9], "values": dict(values or {}), "know": [], "learn": ""}
             _say(job, "자료를 읽는 중")
             self.jobs[i] = job
         most = int((self.cfg.get("make") or {}).get("max_calls", 10))
@@ -441,10 +447,12 @@ class Library:
     def _make(self, i: str, d: Path, job: dict, client, run: Path, res: dict) -> None:
         u = _read(d / "unit.json")
         source = self._source(u)
+        if job["kind"] in ("dims", "name"):
+            return self._dims(d, job, client, run, res, _read(d / "plan.json", {"parts": []}), source)
         rows = [_read(self.root / "files" / f / "file.json") for f in u["files"]]
         src = facts.load([self.root / "files" / f["id"] / f["use"] for f in rows], width_mm=u.get("real") or None,
                          info=[{"name": f["n"], "note": f.get("note") or "", "marks": f.get("mk")} for f in rows])
-        src.text += self._axes(u)
+        src.text += self._axes(u) + self._know(d, job, u, rows)
         if job["marks"]:
             src.text += "\n사용자가 3D에 표시한 것(번호 n, 부품, 좌표 mm): " + json.dumps(job["marks"], ensure_ascii=False)
         plan = _read(d / "plan.json")
@@ -476,6 +484,36 @@ class Library:
             last = got["runs"][-1]["error"] if got["runs"] else "모델의 답에 코드가 없음"
             raise UiError(f"3D를 만들지 못했습니다. 코드를 {len(got['runs'])}번 실행했지만 모두 오류가 났습니다. 마지막 오류: {str(last)[:160]}")
 
+    def _dims(self, d: Path, job: dict, client, run: Path, res: dict, plan: dict, source: list) -> None:
+        """숫자만 바꾸기(dims) 또는 숫자에 이름 붙이기(name)."""
+        have = {r["name"]: r for r in dims.find((d / "code" / "unit.py").read_text(encoding="utf-8"))}
+        if job["kind"] == "name":
+            got = fix.name_dims(client, d, run / "make", plan, tell=lambda t: _say(job, t))
+            job["ask"], job["did"] = "치수에 이름을 붙임", got["reply"]
+        else:
+            got = fix.resize(d, run / "make", plan, job["values"], tell=lambda t: _say(job, t))
+            job["ask"] = ", ".join(f"{have[k]['label']} {have[k]['value']:g} → {v:g}" for k, v in job["values"].items() if k in have)
+            job["did"] = f"{job['ask']}\n부품 {len(got['changed'])}개가 함께 바뀌었습니다. 모델은 부르지 않았습니다."
+        res["runs"], res["ask"] = got["runs"], {"kind": job["kind"], "values": job["values"]}
+        if not got["best"]:
+            job["did"] = ""
+            raise UiError(f"{got['error'][:260]} 앞의 3D를 그대로 두었습니다.")
+        job["ids"] = got["changed"]
+        self._publish(d, got["best"], plan, source, res, keep=True)
+
+    def _know(self, d: Path, job: dict, u: dict, rows: list) -> str:
+        """지금 일과 관련된 설비 지식만 고른다. 말로 고칠 때는 말과 고른 부품만 본다."""
+        plan = _read(d / "plan.json") or {}
+        about = [u["name"]]
+        if job["kind"] == "fix":
+            about = [job["ask"]] + [p["name"] for p in _read(d / "parts.json", {"parts": []})["parts"] if p["id"] in job["ids"]]
+        else:
+            about += [f"{Path(f['n']).stem} {f.get('note') or ''}" for f in rows]
+            if plan:
+                about += [str(plan.get("machine") or "")] + [str(p.get("name")) for p in plan.get("parts") or []]
+        job["know"] = knowledge.pick(self.root / "knowledge", " ".join(about), fill=job["kind"] == "plan" or not plan)
+        return knowledge.text(job["know"])
+
     @staticmethod
     def _axes(u: dict) -> str:
         """사람이 화면에서 정한 움직임과 축. 모델은 이것을 그대로 따른다."""
@@ -501,6 +539,7 @@ class Library:
         said = said[:-1] if said and said[-1].get("t") == job["ask"] else said[-8:]
         got = fix.run(client, src, d, run / "make", plan or {"parts": []}, job["ids"], job["ask"], tell=lambda t: _say(job, t),
                       said=said, on_target=lambda ids: job.update(ids=ids))
+        job["learn"] = got.get("note", "")
         if got["reply"] and not got["runs"]:
             job["did"] = got["reply"]
             return
@@ -565,14 +604,14 @@ class Library:
                 u = _read(d / "unit.json")
                 n = (u["vers"][0]["n"] if u["vers"] else 0) + 1
                 self._put(d, d / "versions" / str(n))
-                self._version(u, "말로 고침: " + job["ask"][:60] if job["kind"] == "fix" else "다시 만듦" if u["vers"] else "처음 만듦", n)
+                self._version(u, ("말로 고침: " if job["kind"] == "fix" else "치수: ") + job["ask"][:60] if job["kind"] in ("fix", "dims", "name") else "다시 만듦" if u["vers"] else "처음 만듦", n)
                 _write(d / "unit.json", u)
             if job["error"]:                    # 앞의 성공한 판은 남아 있다
                 job["note"], job["error"] = f"3D는 만들었지만 그림을 보고 고치는 일은 끝내지 못했습니다. {job['error']}", ""
         calls = [json.loads(r) for r in rows]
         _write(self.root / "records" / f"{time.strftime('%Y%m%d_%H%M%S')}_{i}.json", {   # 명세 9.4. 사내에만 둔다
             "unit": i, "kind": job["kind"], "files": _read(d / "unit.json")["files"], "plan": res.get("plan"),
-            "runs": res.get("runs"), "ask": res.get("ask"), "match": (best or {}).get("match", {}).get("counts"), "stats": (best or {}).get("stats"),
+            "runs": res.get("runs"), "ask": res.get("ask"), "know": job["know"], "match": (best or {}).get("match", {}).get("counts"), "stats": (best or {}).get("stats"),
             "error": job["error"], "note": job["note"], "tokens": summarize_calls(calls)["total"]})
 
 
@@ -593,6 +632,20 @@ def add_routes(app: FastAPI, lib: Library, page: Path, max_mb: float) -> None:
     @app.get("/api/jobs")
     def jobs():
         return lib.working()
+
+    @app.get("/api/knowledge")
+    def known():
+        return {"rows": knowledge.rows(lib.root / "knowledge")}
+
+    @app.post("/api/knowledge")
+    async def know(req: Request):
+        b = await body(req)
+        with lib.lock:
+            try:
+                (knowledge.drop if b.get("drop") else knowledge.add)(lib.root / "knowledge", str(b.get("text") or ""))
+            except ValueError as e:
+                raise UiError(str(e)) from e
+        return known()
 
     @app.get("/api/library")
     def everything():
@@ -662,6 +715,17 @@ def add_routes(app: FastAPI, lib: Library, page: Path, max_mb: float) -> None:
     async def fix_part(i: str, req: Request):
         b = await body(req)
         return lib.start(i, "fix", str(b.get("text") or ""), [str(x) for x in b.get("ids") or []], b.get("pts"), b.get("marks"))
+
+    @app.post("/api/units/{i}/dims")
+    async def set_dims(i: str, req: Request):
+        got = (await body(req)).get("values")
+        if not isinstance(got, dict) or not got:
+            raise UiError("바꿀 숫자를 넣어 주세요")
+        return lib.start(i, "dims", values=got)
+
+    @app.post("/api/units/{i}/name")
+    def name_dims(i: str):
+        return lib.start(i, "name")
 
     @app.post("/api/units/{i}/stop")
     def stop(i: str):

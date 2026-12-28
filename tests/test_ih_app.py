@@ -155,6 +155,79 @@ def test_talk_changes_only_that_part(app, monkeypatch):
     assert app.post(url + "/fix", json={"text": "x", "ids": ["없는 부품"]}).status_code == 400
 
 
+NAMED = CODE.replace("\n\n\ndef g_frame", "\nWIDTH = 100  # 전체 길이 (mm)\nRISE = 30  # 기둥 높이 (mm)\nTHICK = 8  # 판 두께 (mm)\n\n\ndef g_frame", 1) \
+    .replace("extrude(30)", "extrude(RISE)").replace("box(100,", "box(WIDTH,").replace("(10, 90)", "(10, WIDTH - 10)") \
+    .replace("60, 8,", "60, THICK,").replace("(0, 0, 40)", "(0, 0, RISE + 10)")
+
+
+def test_numbers_change_without_the_model(app, monkeypatch):
+    """치수에 이름을 붙일 때는 모양이 같아야 하고, 숫자를 바꿀 때는 모델을 부르지 않는다."""
+    monkeypatch.setattr(fix, "closeup", lambda folder, parts: [])
+    u, _ = unit(app)
+    finish(app, u), finish(app, u)
+    url = f"/api/units/{u['id']}"
+    before = app.get(url).json()
+    assert before["dims"] == []
+    replies = [code(NAMED.replace("RISE = 30", "RISE = 31")), code(NAMED)]
+    app.lib.client_factory = lambda: ScriptClient(fn=lambda r: replies.pop(0))
+    s = finish(app, u, "name")
+    now = app.get(url).json()
+    assert not s["error"] and s["calls"] == 2 and now["parts"] == before["parts"]     # 1 mm 달라진 첫 답은 받지 않음
+    assert {d["name"]: d["parts"] for d in now["dims"]} == {"WIDTH": ["base", "post", "table"], "RISE": ["base", "post", "table"], "THICK": ["table"]}   # 같은 함수의 부품까지
+
+    def no_model():
+        raise AssertionError("모델을 부르면 안 됨")
+    app.lib.client_factory = no_model
+
+    def put(**v):
+        assert app.post(url + "/dims", json={"values": v}).status_code == 200
+        app.lib.jobs[u["id"]]["thread"].join(60)
+        return app.get(url + "/state").json(), app.get(url).json()
+    s, now = put(RISE=50)
+    assert not s["error"] and s["calls"] == 0 and s["tok"] == [0, 0] and s["ids"] == ["post", "table"]
+    assert now["bbox"][1][2] == pytest.approx(68) and now["vers"][0]["t"] == "치수: 기둥 높이 30 → 50" and now["tok"][2] == 4
+    s, now = put(RISE=-5)
+    assert "0보다" in s["error"] and now["bbox"][1][2] == pytest.approx(68)
+    assert app.post(url + "/dims", json={}).status_code == 400
+    # 말로 해도 숫자만 바꾸면 되는 것은 코드를 다시 쓰지 않는다
+    app.lib.client_factory = lambda: ScriptClient(fn=lambda r: answer({"do": "치수", "reply": "길이를 늘립니다", "dims": {"WIDTH": 140}}))
+    app.post(url + "/fix", json={"text": "전체 길이를 140으로"})
+    app.lib.jobs[u["id"]]["thread"].join(60)
+    s, now = app.get(url + "/state").json(), app.get(url).json()
+    assert s["calls"] == 1 and now["bbox"][1][0] == pytest.approx(140) and s["did"].startswith("길이를 늘립니다")
+
+
+def test_knowledge_goes_only_where_it_fits(app, monkeypatch):
+    """사람이 저장한 줄 가운데 관련된 것만 모델에 가고, 모델이 권한 것은 누르기 전에는 저장하지 않는다."""
+    monkeypatch.setattr(fix, "closeup", lambda folder, parts: [])
+    seen = []
+
+    def reply(r):
+        seen.append(r.messages[-1].text)
+        return code(CODE) if "CadQuery 2.x" in seen[-1] else answer(PLAN)
+    app.lib.client_factory = lambda: ScriptClient(fn=reply)
+    u, _ = unit(app)
+    finish(app, u)
+    first = finish(app, u)
+    assert first["know"] == [] and not any("[설비 지식]" in t for t in seen)            # 비어 있으면 전과 같다
+    name = PLAN["parts"][0]["name"]
+    for t in (f"{name}에는 보강재를 댄다", "잠수함 해치는 둥글다"):
+        r = app.post("/api/knowledge", json={"text": t})
+    assert [x["t"] for x in r.json()["rows"]] == [f"{name}에는 보강재를 댄다", "잠수함 해치는 둥글다"]
+    seen.clear()
+    s = finish(app, u)
+    assert s["know"] == [f"{name}에는 보강재를 댄다"] and "보강재" in seen[0] and "잠수함" not in seen[0]
+    new, _ = unit(app)                                                                  # 사진만 있는 첫 단계에는 견줄 말이 없어 최근 것까지 준다
+    assert len(finish(app, new, "plan")["know"]) == 2 and "잠수함" in seen[-1]
+    app.lib.client_factory = lambda: ScriptClient(fn=lambda r: answer({"do": "답", "reply": "네", "note": "모터 위에는 덮개를 둔다"}))
+    app.post(f"/api/units/{u['id']}/fix", json={"text": "우리 설비는 모터 위에 늘 덮개가 있어"})
+    app.lib.jobs[u["id"]]["thread"].join(60)
+    s = app.get(f"/api/units/{u['id']}/state").json()
+    assert s["learn"] == "모터 위에는 덮개를 둔다" and len(app.get("/api/knowledge").json()["rows"]) == 2
+    assert len(app.post("/api/knowledge", json={"text": "잠수함 해치는 둥글다", "drop": True}).json()["rows"]) == 1
+    assert app.post("/api/knowledge", json={"text": ""}).status_code == 400
+
+
 def test_failures_keep_last_good(app):
     u, _ = unit(app)
     finish(app, u), finish(app, u)

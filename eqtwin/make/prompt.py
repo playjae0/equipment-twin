@@ -63,9 +63,15 @@ def part_fix_prompt(text: str, sources: str, names: List[str], functions: str, h
 
 
 def talk_prompt(machine: str, parts: List[dict], picked: List[str], text: str, said: List[dict], sources: str,
-                n_pics: int) -> Tuple[str, str]:
+                n_pics: int, dims: List[dict] = ()) -> Tuple[str, str]:
     """(system, user). 사람의 말이 물음인지 고치라는 것인지 알아듣는다(명세 6.1)."""
     return LEAD, _fill(sections()["talk"], machine=machine or "모름", picked=", ".join(picked) or "없음", text=text, sources=sources,
+                       dims="\n".join(json.dumps({k: d[k] for k in ("name", "label", "unit", "value")}, ensure_ascii=False) for d in dims) or "없음",
                        parts="\n".join(json.dumps(r, ensure_ascii=False) for r in parts),
                        said="\n".join(f"{'사용자' if m.get('who') == 'me' else '너'}: {m.get('t')}" for m in said) or "없음",
                        pictures=f"첨부 그림의 뒤쪽 {n_pics}장은 지금 3D다" if n_pics else "지금 3D의 그림은 없다")
+
+
+def name_dims_prompt(code: str) -> Tuple[str, str]:
+    """(system, user). 모양은 그대로 두고 주된 치수에 이름을 붙인다."""
+    return LEAD, _fill(sections()["name_dims"], code=code)

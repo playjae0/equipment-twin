@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from ..config import ROOT
-from ..llm.answers import extract_json, fenced_blocks
+from ..llm.answers import extract_code, extract_json, fenced_blocks
 from ..llm.calls import Caller, CallLog
-from . import check, prompt
+from . import check, dims, prompt
 from .ask import ask
 from .build import run_unit
 
@@ -72,18 +72,27 @@ def merge(code: str, answer: str, names: List[str]) -> Tuple[Optional[str], Opti
     return "\n".join(lines) + "\n", None
 
 
+def note(got: dict) -> str:
+    """다른 설비에도 쓸 지식 한 줄. 사람이 누르기 전에는 저장하지 않는다."""
+    t = got.get("note")
+    return " ".join(t.split())[:200] if isinstance(t, str) and len(t.strip()) > 3 else ""
+
+
 def understand(caller: Caller, src, plan: dict, parts: List[dict], picked: List[str], text: str, said: List[dict],
-               pics: List[Path]) -> dict:
+               pics: List[Path], nums: List[dict] = ()) -> dict:
     """사람의 말을 알아듣는다. do: 답 | 고침 | 물음. 고침이면 ids(고칠 부품)와 work(할 일)."""
     rows = [{"id": p["id"], "name": p["name"], "basis": p["basis"], "n": len(p["boxes"]), "box": p["boxes"][0]} for p in parts]
-    system, user = prompt.talk_prompt(plan.get("machine") or "", rows, picked, text, said, src.text, len(pics))
+    system, user = prompt.talk_prompt(plan.get("machine") or "", rows, picked, text, said, src.text, len(pics), nums)
     images = src.images + [p.read_bytes() for p in pics]
     for more in ("", "\n\n앞의 답은 JSON으로 읽히지 않았다. JSON만 답한다."):
         got, _ = extract_json(ask(caller, "talk", system, user + more, images))
+        if isinstance(got, dict) and got.get("do") == "치수" and isinstance(got.get("dims"), dict) and got["dims"] \
+                and set(got["dims"]) <= {d["name"] for d in nums}:
+            return {"do": "치수", "reply": str(got.get("reply") or ""), "ids": [], "work": "", "dims": got["dims"], "note": note(got)}
         if isinstance(got, dict) and got.get("do") in ("답", "고침", "물음"):
             have = {p["id"] for p in parts}
             ids = [i for i in got.get("ids") or [] if i in have]
-            return {"do": got["do"], "reply": str(got.get("reply") or ""), "ids": ids, "work": str(got.get("work") or "")}
+            return {"do": got["do"], "reply": str(got.get("reply") or ""), "ids": ids, "work": str(got.get("work") or ""), "note": note(got)}
     raise ValueError("모델의 답을 읽지 못함")
 
 
@@ -152,9 +161,11 @@ def run(client, src, now: Path, out: Path, plan: dict, ids: List[str], text: str
     pics = closeup(base, [p for p in parts if p["id"] in ids] or parts)
     caller = Caller(client, CallLog(out, getattr(client, "name", ""), echo=echo))
     tell("말을 알아듣는 중")
-    got = understand(caller, src, plan, parts, ids, text, said or [], pics)
+    got = understand(caller, src, plan, parts, ids, text, said or [], pics, dims.find(code))
+    if got["do"] == "치수":                       # 숫자만 바꾸면 되는 말은 코드를 다시 쓰지 않는다
+        return resize(now, out, plan, got["dims"], tell) | {"reply": got["reply"], "note": got["note"]}
     if got["do"] != "고침":
-        return {"best": None, "fns": [], "changed": [], "error": None, "runs": [], "reply": got["reply"]}
+        return {"best": None, "fns": [], "changed": [], "error": None, "runs": [], "reply": got["reply"], "note": got["note"]}
     if got["ids"] and got["ids"] != ids:
         ids = got["ids"]
         pics = closeup(base, [p for p in parts if p["id"] in ids])
@@ -197,6 +208,62 @@ def run(client, src, now: Path, out: Path, plan: dict, ids: List[str], text: str
             found = check.compare(plan, after)
             (folder / "plan_match.json").write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")
             return {"best": {"version": t, "folder": str(folder), "stats": res.stats, "match": found}, "fns": fns,
-                    "changed": changed, "error": None, "runs": runs, "reply": got["reply"]}
+                    "changed": changed, "error": None, "runs": runs, "reply": got["reply"], "note": got["note"]}
         more = f"\n\n[네가 바로 전에 쓴 답]\n{answer}\n\n[문제]\n{error}\n\n원인을 고쳐 고칠 함수 전체를 다시 준다."
     return {"best": None, "fns": fns, "changed": [], "error": error, "runs": runs, "reply": ""}
+
+
+def _changed(before: List[dict], after: List[dict]) -> List[str]:
+    old = {p["id"]: p["boxes"] for p in before}
+    return [p["id"] for p in after if old.get(p["id"]) != p["boxes"]]
+
+
+def resize(now: Path, out: Path, plan: dict, values: Dict[str, float], tell: Callable[[str], None] = lambda t: None) -> dict:
+    """이름 붙은 숫자만 바꿔 다시 실행한다. 모델을 부르지 않는다. 반환은 run과 같다."""
+    before = json.loads((Path(now) / "parts.json").read_text(encoding="utf-8"))["parts"]
+    fail = {"best": None, "fns": [], "changed": [], "reply": ""}
+    try:
+        new = dims.put((Path(now) / "code" / "unit.py").read_text(encoding="utf-8"), values)
+    except ValueError as e:
+        return fail | {"error": str(e), "runs": [{"try": 1, "ok": False, "error": str(e)}]}
+    tell("바꾼 숫자로 3D를 다시 만드는 중")
+    folder = Path(out) / "v1"
+    res = run_unit(new, folder)
+    error = None if res.ok else res.error_line()
+    runs = [{"try": 1, "ok": res.ok, "error": error}]
+    if error:
+        return fail | {"error": "이 숫자로는 모양이 만들어지지 않습니다. " + error, "runs": runs}
+    after = json.loads((folder / "parts.json").read_text(encoding="utf-8"))["parts"]
+    found = check.compare(plan, after)
+    (folder / "plan_match.json").write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")
+    return fail | {"best": {"version": 1, "folder": str(folder), "stats": res.stats, "match": found}, "error": None,
+                   "changed": _changed(before, after), "runs": runs}
+
+
+def name_dims(client, now: Path, out: Path, plan: dict, tell: Callable[[str], None] = lambda t: None, tries: int = 2) -> dict:
+    """전에 만든 설비의 주된 치수에 이름을 붙인다. 모양이 조금이라도 달라지면 받지 않는다."""
+    code = (Path(now) / "code" / "unit.py").read_text(encoding="utf-8")
+    before = json.loads((Path(now) / "parts.json").read_text(encoding="utf-8"))["parts"]
+    system, user = prompt.name_dims_prompt(code)
+    caller, runs, more, error = Caller(client, CallLog(Path(out), getattr(client, "name", ""), echo=None)), [], "", None
+    for t in range(1, tries + 1):
+        tell("주된 치수에 이름을 붙이는 중" if t == 1 else "달라진 곳을 바로잡는 중")
+        answer = ask(caller, "name_dims", system, user + more, [])
+        new, error = extract_code(answer)
+        if new:
+            tell("모양이 그대로인지 확인하는 중")
+            folder = Path(out) / f"v{t}"
+            res = run_unit(new, folder)
+            error = None if res.ok else res.error_line()
+            if res.ok:
+                after = json.loads((folder / "parts.json").read_text(encoding="utf-8"))["parts"]
+                error = harm(before, after, []) or (f"새 부품이 생김: {len(after) - len(before)}개" if len(after) != len(before) else None)
+                error = error or (None if len(dims.find(new)) >= 3 else "이름과 한글 설명을 붙인 치수가 3개보다 적음")
+        runs.append({"try": t, "ok": error is None, "error": error})
+        if error is None:
+            found = check.compare(plan, after)
+            (folder / "plan_match.json").write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")
+            return {"best": {"version": t, "folder": str(folder), "stats": res.stats, "match": found}, "fns": [], "changed": [],
+                    "error": None, "runs": runs, "reply": f"숫자로 고칠 수 있는 치수 {len(dims.find(new))}개를 찾았습니다. 모양은 그대로입니다."}
+        more = f"\n\n[네가 바로 전에 쓴 코드]\n```python\n{new or answer}\n```\n\n[문제]\n{error}\n\n고친 코드 전체를 다시 준다."
+    return {"best": None, "fns": [], "changed": [], "error": error, "runs": runs, "reply": ""}

@@ -228,3 +228,25 @@ def build():
     assert p["fn"] == "g_arm" and [c["r"] for c in p["cyl"]] == [35, 35]
     assert p["cyl"][0]["p"] == pytest.approx([20, 0, 100], abs=.2) and p["cyl"][0]["d"] == pytest.approx([0, 1, 0])
     assert p["cyl"][1]["p"] == pytest.approx([500, 20, 100], abs=.2) and [abs(v) for v in p["cyl"][1]["d"]] == pytest.approx([1, 0, 0])
+
+
+def test_writing_style_is_tidied_without_the_model(tmp_path):
+    """겹친 id, basis의 다른 말, 숫자로 적은 자리는 모델에게 되묻지 않고 맞춘다. 모양의 잘못은 그대로 알린다."""
+    src = '''import cadquery as cq
+def one(i, basis, at=None):
+    return dict(id=i, name="핀", mat="steel", shape=cq.Workplane("XY").circle(3).extrude(9), basis=basis, why="-", at=at)
+def g_pin():
+    return [one("pin", "사진에 보임", [(0, 0, 0), (20, 0, 5)]), one("pin", "기계 지식", (40, 0, 0)), one("pin__02", "자료", [cq.Location(), cq.Vector(0, 50, 0)])]
+def build():
+    return g_pin()
+'''
+    r = run_unit(src, tmp_path)
+    assert r.ok and r.stats["tidied"] == 6
+    p = json.loads((tmp_path / "parts.json").read_text(encoding="utf-8"))["parts"]
+    assert [(x["id"], x["basis"]) for x in p] == [("pin", "자료"), ("pin_part_2", "추론"), ("pin__02", "자료")]
+    assert p[0]["boxes"][1] == [[17, -3, 5], [23, 3, 14]] and p[1]["boxes"][0][0][0] == 37
+    names = [n for x in p for n in x["nodes"]]
+    assert len(set(names)) == len(names) == 5
+    bad = run_unit(src.replace('mat="steel"', 'mat="gold"'), tmp_path)                 # 틀린 것은 한 번에 모두 알림
+    assert not bad.ok and bad.error["message"].count("gold") == 3
+    assert "at은 cq.Location" in run_unit(src.replace("(40, 0, 0)", '"왼쪽"'), tmp_path).error["message"]

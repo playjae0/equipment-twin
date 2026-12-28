@@ -45,25 +45,66 @@ def run_unit(code: str, out: Path, timeout_s: float = 900.0) -> RunResult:
 
 
 # ---- 아래는 실행기 안에서만 부른다 ------------------------------------------------------------------------
+def tidy(items) -> List[str]:
+    """모양과 상관없는 적는 법의 차이를 맞춘다: 겹친 id, basis의 다른 말, 숫자로 적은 자리. 고친 것을 돌려준다.
+    이런 것 때문에 코드 전체를 다시 받으면 한 번에 3만 토큰이 든다. 모양과 좌표는 바꾸지 않는다."""
+    import cadquery as cq
+    if not isinstance(items, (list, tuple)):
+        return []
+    said, rows = [], [it for it in items if isinstance(it, dict) and isinstance(it.get("id"), str)]
+    all_ids, seen = {it["id"] for it in rows}, set()
+    for it in rows:
+        i = it["id"]
+        if i in seen:
+            k = 2
+            while f"{i}_part_{k}" in all_ids:
+                k += 1
+            it["id"] = f"{i}_part_{k}"
+            all_ids.add(it["id"])
+            said.append(f"겹친 id {i} → {it['id']}")
+        seen.add(it["id"])
+        b = it.get("basis")
+        if isinstance(b, str) and b and b not in BASIS:
+            it["basis"] = "추론" if "추론" in b or not any(w in b for w in ("자료", "도면", "그림", "사진")) else "자료"
+            said.append(f"{it['id']}: basis {b[:20]} → {it['basis']}")
+        at = it.get("at")
+        if at is None:
+            continue
+        num = lambda v: isinstance(v, (tuple, list)) and len(v) == 3 and all(type(n) in (int, float) for n in v)     # noqa: E731
+        at = [at] if num(at) or isinstance(at, (cq.Location, cq.Vector)) else list(at) if isinstance(at, (tuple, list)) else [at]
+        if at:
+            new = [cq.Location(q if isinstance(q, cq.Vector) else cq.Vector(*q)) if num(q) or isinstance(q, cq.Vector) else q for q in at]
+            if any(a is not b for a, b in zip(new, at)):
+                said.append(f"{it['id']}: 숫자로 적은 자리")
+            bad = next((q for q in new if not isinstance(q, cq.Location)), None)
+            if bad is not None:
+                raise ValueError(f"{it['id']}: at은 cq.Location의 목록이어야 함. 지금은 {type(bad).__name__}: {str(bad)[:80]}")
+            it["at"] = new
+    return said
+
+
 def validate(items) -> None:
     """모델이 고칠 수 있게, 어느 부품의 무엇이 틀렸는지 적어 멈춘다."""
     if not isinstance(items, (list, tuple)) or not items:
         raise ValueError("build()가 부품 dict의 목록을 돌려주지 않음")
-    mats, seen = materials(), set()
+    mats, seen, bad = materials(), set(), []
     for k, it in enumerate(items, 1):
         if not isinstance(it, dict) or not isinstance(it.get("id"), str):
             raise ValueError(f"{k}번째 부품이 id가 있는 dict가 아님")
         i = it["id"]
         lack = [n for n in ("name", "mat", "shape", "basis", "why") if it.get(n) in (None, "")]
         if lack:
-            raise ValueError(f"{i}: {', '.join(lack)} 값이 없음")
+            bad.append(f"{i}: {', '.join(lack)} 값이 없음")
+            continue
         if i in seen:
-            raise ValueError(f"id 중복: {i}")
+            bad.append(f"id 중복: {i}")
         seen.add(i)
         if it["mat"] not in mats:
-            raise ValueError(f"{i}: 재질 이름 {it['mat']}이 없음. 쓸 수 있는 이름: {', '.join(mats)}")
+            bad.append(f"{i}: 재질 이름 {it['mat']}이 없음. 쓸 수 있는 이름: {', '.join(mats)}")
         if it["basis"] not in BASIS:
-            raise ValueError(f"{i}: basis는 자료 또는 추론")
+            bad.append(f"{i}: basis는 자료 또는 추론")
+    if bad:                                     # 한 번에 모두 알려 주어 고치는 횟수를 줄인다
+        raise ValueError("; ".join(bad[:12]))
 
 
 def mesh(shape, tol: float, ang: float):
@@ -147,8 +188,9 @@ def export(items: List[dict], out: Path, tol: float = 0.25, ang: float = 0.22) -
     import cadquery as cq
     import numpy as np
     from ..cad._runner import to_shape
+    said = tidy(items)
     validate(items)
-    mats = materials()
+    mats, used = materials(), {it["id"] for it in items if len(it.get("at") or [0]) == 1}
     order = {k: i for i, k in enumerate(mats)}
     buf, acc, views, meshes, nodes, parts, warn = bytearray(), [], [], [], [], [], []
     asm, lo, hi, tris = cq.Assembly(name="UNIT"), np.full(3, 1e9), np.full(3, -1e9), 0
@@ -183,6 +225,9 @@ def export(items: List[dict], out: Path, tol: float = 0.25, ang: float = 0.22) -
         names, boxes, cyl, own = [], [], [], cylinders(sh)
         for q, loc in enumerate(at, 1):
             name = i if len(at) == 1 else f"{i}__{q:02d}"
+            while len(at) > 1 and name in used:     # guide__02라는 부품이 따로 있을 때
+                name += "_"
+            used.add(name)
             tr = loc.wrapped.Transformation()
             m = np.array([[tr.Value(r, c) for c in range(1, 5)] for r in range(1, 4)] + [[0, 0, 0, 1]])
             node = {"name": name, "mesh": len(meshes) - 1}
@@ -214,6 +259,6 @@ def export(items: List[dict], out: Path, tol: float = 0.25, ang: float = 0.22) -
                                                indent=1, default=str), encoding="utf-8")
     asm.export(str(out / "unit.step"))
     text = [f"부품 항목 {len(items)}, 놓인 개수 {len(nodes)}, 삼각형 {tris:,}",
-            "전체 외곽 " + "  ".join(f"{a} {lo[k]:.1f}~{hi[k]:.1f}" for k, a in enumerate("XYZ"))] + warn
+            "전체 외곽 " + "  ".join(f"{a} {lo[k]:.1f}~{hi[k]:.1f}" for k, a in enumerate("XYZ"))] + warn + [f"적는 법을 맞춤: {s}" for s in said]
     (out / "checks.txt").write_text("\n".join(text), encoding="utf-8")
-    return {"items": len(items), "placed": len(nodes), "tris": tris, "bbox": [lo.tolist(), hi.tolist()], "warnings": warn}
+    return {"items": len(items), "placed": len(nodes), "tris": tris, "bbox": [lo.tolist(), hi.tolist()], "warnings": warn, "tidied": len(said)}
