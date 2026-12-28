@@ -148,5 +148,7 @@ class Caller:
         pin, pout = usage_tokens(res.usage)
         row.update(prompt_tokens=pin, completion_tokens=pout, est_out_tokens=est_text_tokens(len(res.text)),
                    out_chars=len(res.text), seconds=round(res.seconds or (time.time() - t0), 3), ok=True)
+        if res.finish:
+            row["finish"] = res.finish
         self.log.add(row, system, user, images, res.text)
         return res.text

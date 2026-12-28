@@ -114,7 +114,8 @@ class OpenAIClient:
             text = _content_text(data["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError) as e:
             raise LLMError(f"응답에 choices[0].message.content 없음: {short(json.dumps(data, ensure_ascii=False))}") from e
-        return LLMResponse(text, seconds=time.time() - t0, usage=data.get("usage") or {}, model=data.get("model", self.model))
+        return LLMResponse(text, seconds=time.time() - t0, usage=data.get("usage") or {}, model=data.get("model", self.model),
+                           finish=str(data["choices"][0].get("finish_reason") or ""))
 
 
 class RawHTTPClient:
