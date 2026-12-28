@@ -296,6 +296,27 @@ async function afterRun() {
   else if (j.status === "fail") status(`실행 실패: ${j.error || ""}`, true);
 }
 
+// LLM 토큰 표시: 실측(API usage) · 추정(API가 토큰 수를 주지 않아 글자 수로 셈) · 일부 추정
+const TOKEN_KIND = { measured: "API 실측", estimated: "추정, API가 토큰 수를 주지 않음", mixed: "일부 추정" };
+function llmText(u) {
+  if (!u || !u.calls) return "";
+  return `LLM 호출 ${u.calls}번 · 입력 ${u.in_tokens.toLocaleString()} · 출력 ${u.out_tokens.toLocaleString()} 토큰(${TOKEN_KIND[u.tokens] || u.tokens})`;
+}
+function renderLlm(j) {   // 실행 상태 옆 한 줄(합계), 누르면 부품별
+  const sum = $("llmSum"), box = $("llmParts");
+  if (!sum || !box) return;
+  const u = (j && j.llm) || { parts: {}, total: {} };
+  if (!u.total || !u.total.calls) { sum.className = "small llmSum hidden"; box.className = "pad small hidden"; return; }
+  sum.className = "small llmSum";
+  sum.textContent = "· " + llmText(u.total);
+  sum.onclick = () => { box.className = "pad small" + (box.className.includes("hidden") ? "" : " hidden"); };
+  box.innerHTML = "";
+  for (const k of Object.keys(u.parts || {})) {
+    const label = ((S.parts || []).find((x) => x.part === k) || {}).label || k;
+    box.appendChild(el("div", {}, `${label}: ${llmText(u.parts[k])}`));
+  }
+}
+
 function renderRun() {
   const j = S.job || { stages: [] };
   const box = $("stageList");
@@ -309,6 +330,7 @@ function renderRun() {
   $("runHead").textContent = (RUN_TEXT[j.status] || j.status) + (j.sec != null ? ` · ${j.sec}초` : "") +
     (j.status === "ok" && warnN ? ` · 확인할 단계 ${warnN}개` : "") +
     ((j.stages || []).length ? ` · 단계 ${(j.stages || []).length}개(아래로 내려 보기, 맨 아래가 최근)` : "");
+  renderLlm(j);
   renderDownloads();
   renderNext();
 }
@@ -680,6 +702,7 @@ function bindDrop() {
 // ---- 시작 ----------------------------------------------------------------------------
 async function init() {
   if (typeof Viewer !== "undefined") S.viewer = new Viewer($("viewer"));
+  if (S.viewer && typeof attach3dTools !== "undefined") attach3dTools($("btnResetView").parentNode, S.viewer, "eqtwin_part");
   $("btnPickFiles").onclick = () => $("fileInput").click();
   $("btnPickDir").onclick = () => $("dirInput").click();
   $("fileInput").onchange = (e) => onPicked(e.target);

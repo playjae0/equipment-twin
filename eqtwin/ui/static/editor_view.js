@@ -12,6 +12,11 @@ const D2R = Math.PI / 180;
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio || 1);
+renderer.localClippingEnabled = true;
+// 3D 도구(view3d_tools.js): 불투명도와 단면. 단면은 장면 외곽 범위의 위치(0~1)로 잡고, 잘린 곳은 안쪽 면을 단면 색으로 채운다
+let alpha = 1, secState = null;
+const clip = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
+const CAP_COLOR = 0x7d8794;
 const scene3 = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, 1, 1, 1e6);
 camera.up.set(0, 0, 1);
@@ -40,11 +45,19 @@ function build(s, selId) {
     g.userData.id = id; place(g, n); parent.add(g); groups[id] = g;
     if (n.shape) {
       const col = n.id === selId ? 0xf08c2a : (n.tag ? 0x4f8fd8 : 0xaeb6bf);
-      const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide,
-        transparent: !!selId && n.id !== selId, opacity: selId && n.id !== selId ? 0.75 : 1 });
+      const op = alpha * (selId && n.id !== selId ? 0.75 : 1), planes = secPlanes();
+      const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.7, metalness: 0.05,
+        side: planes.length ? THREE.FrontSide : THREE.DoubleSide, transparent: op < 1, opacity: op,
+        depthWrite: alpha >= 1, clippingPlanes: planes });
       const geo = geometry(n.shape), mesh = new THREE.Mesh(geo, mat);
       mesh.userData.id = id; g.add(mesh);
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ color: 0x2b3440 }));
+      if (planes.length) {   // 잘린 곳으로 보이는 안쪽 면 = 단면
+        const cap = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: CAP_COLOR, side: THREE.BackSide,
+          transparent: op < 1, opacity: op, depthWrite: alpha >= 1, clippingPlanes: planes }));
+        g.add(cap);
+      }
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25),
+        new THREE.LineBasicMaterial({ color: 0x2b3440, transparent: alpha < 1, opacity: alpha, clippingPlanes: planes }));
       g.add(edges);
     }
     for (const c of C.children(s, id)) walk(c.id, g);
@@ -81,6 +94,31 @@ function sceneBox(s) {   // 설비 전부 + 밑그림
   if (!bs.length) return null;
   return [0, 1, 2].map((i) => Math.min(...bs.map((b) => b[i]))).concat([3, 4, 5].map((i) => Math.max(...bs.map((b) => b[i]))));
 }
+function secPlanes() {
+  if (!secState || !cur) return [];
+  const wb = sceneBox(cur);
+  if (!wb) return [];
+  const i = secState.axis, d = wb[i] + secState.f * (wb[i + 3] - wb[i]);
+  const nrm = [0, 0, 0]; nrm[i] = secState.flip ? 1 : -1;   // 남기는 쪽: 기본은 좌표 ≤ d
+  clip.normal.set(nrm[0], nrm[1], nrm[2]); clip.constant = secState.flip ? -d : d;
+  return [clip];
+}
+const tools = {
+  setOpacity(a) { alpha = Math.max(0.1, Math.min(1, Number(a) || 1)); if (cur) build(cur, sel); },
+  setSection(axis, frac, flip) {
+    const i = { x: 0, y: 1, z: 2 }[axis];
+    secState = i === undefined ? null : { axis: i, f: Math.max(0, Math.min(1, Number(frac))), flip: !!flip };
+    if (cur) build(cur, sel);
+  },
+  capture() {   // 조작 손잡이는 빼고 지금 시점 그대로 그려 PNG로
+    const vis = tcHelper.visible;
+    tcHelper.visible = false;
+    renderer.render(scene3, camera);
+    const url = renderer.domElement.toDataURL("image/png");
+    tcHelper.visible = vis;
+    return url;
+  },
+};
 function fit() {
   if (!cur) return;
   const wb = sceneBox(cur) || [-500, -500, 0, 500, 500, 500];
@@ -137,3 +175,4 @@ function loop() {
 }
 loop();
 ED.attachView({ update: build, fit, setView, mode });
+if (window.attach3dTools) window.attach3dTools(document.querySelector("#paneView .paneHead"), tools, "eqtwin_scene");

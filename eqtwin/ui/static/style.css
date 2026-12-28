@@ -159,3 +159,12 @@ header#top a.button { text-decoration: none; }
 /* 긴 칸은 맨 아래 줄이 상태 줄에 가리지 않게 여백 */
 #paneList, #paneInfo, #paneTree, #paneProps { padding-bottom: 2.5em; }
 .ulPreview { max-width: 100%; max-height: 220px; border: 1px solid var(--line); cursor: crosshair; display: block; }
+.tools3d { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: 8px; font-weight: normal; }
+.tools3d .ico { min-width: 24px; height: 22px; padding: 0 4px; font-size: 13px; line-height: 1; }
+.tools3d .ico.on { outline: 1px solid var(--muted); }
+.tools3d .ico.act { color: var(--accent, #2f6fb5); font-weight: bold; }
+.tools3d .t3Pop { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; }
+.tools3d .t3Pop.hidden { display: none; }
+.tools3d input[type=range] { width: 72px; vertical-align: middle; }
+.tools3d select { font-size: 11.5px; }
+.llmSum { cursor: pointer; text-decoration: underline dotted; }
