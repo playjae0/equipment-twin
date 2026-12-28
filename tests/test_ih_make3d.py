@@ -210,3 +210,21 @@ def test_unit_command_uses_given_plan(tmp_path, monkeypatch):
     with pytest.raises(cmd.LLMError):
         cmd.Limited(client, 0).complete(None)
     assert len(calls) == 1
+
+
+def test_true_axis_of_round_parts(tmp_path):
+    """한쪽으로 치우친 원통의 중심선을 상자의 가운데가 아니라 진짜 자리에서 찾는다. 놓은 자리마다 옮긴다."""
+    src = '''import cadquery as cq
+def g_arm():
+    s = cq.Workplane("XY").box(200, 40, 40, centered=(False, True, True)).union(
+        cq.Workplane("XZ").center(20, 0).circle(35).extrude(30, both=True))
+    return [dict(id="arm", name="팔", mat="alu", shape=s, basis="자료", why="-",
+                 at=[cq.Location(cq.Vector(0, 0, 100)), cq.Location(cq.Vector(500, 0, 100), cq.Vector(0, 0, 1), 90)])]
+def build():
+    return g_arm()
+'''
+    assert run_unit(src, tmp_path).ok
+    p = json.loads((tmp_path / "parts.json").read_text(encoding="utf-8"))["parts"][0]
+    assert p["fn"] == "g_arm" and [c["r"] for c in p["cyl"]] == [35, 35]
+    assert p["cyl"][0]["p"] == pytest.approx([20, 0, 100], abs=.2) and p["cyl"][0]["d"] == pytest.approx([0, 1, 0])
+    assert p["cyl"][1]["p"] == pytest.approx([500, 20, 100], abs=.2) and [abs(v) for v in p["cyl"][1]["d"]] == pytest.approx([1, 0, 0])

@@ -130,7 +130,10 @@ def test_talk_changes_only_that_part(app, monkeypatch):
         app.lib.jobs[u["id"]]["thread"].join(60)
         return app.get(url + "/state").json(), app.get(url).json()
     # 묻는 말: 3D는 그대로
-    s, now = say("어디가 어색해?", talk("답"))
+    app.patch(url, json={"mo": {u["id"] + ":drive": {"k": "rot", "ax": "y", "at": [1, 2, 3], "me": True}, "x:post": {"k": "rot", "ax": "x"}}})
+    s, now = say("어디가 어색해?", talk("답"), marks=[{"n": 1, "kind": "화살표", "from": [0, 0, 7], "to": [9, 0, 7]}])
+    assert '"part": "drive", "type": "회전", "axis": "Y", "at": [1, 2, 3]' in seen[0].text and '"part": "post"' not in seen[0].text
+    assert '"to": [9, 0, 7]' in seen[0].text                                            # 3D에 놓은 화살표
     assert s["did"] == "답입니다" and now["rev"] == 1 and len(now["vers"]) == 1
     # 고치는 말: 첫 답은 있던 부품을 없애서 받지 않음. 답에 섞인 다른 함수는 쓰지 않음
     lost = code(DRIVE.replace('id="drive"', 'id="motor"'))

@@ -259,7 +259,7 @@ class Library:
             out |= {"tok": [t["in_tokens"], t["out_tokens"], t["calls"]], "plan": plan, "old_plan": bool(plan) and u.get("plan_sig") != sig, "busy": self._busy(i),
                     "stale": bool(made) and (u.get("made_sig") != sig or u.get("made_plan") != _hash(plan)), "parts": None}
             if made:
-                keep = ("id", "no", "name", "basis", "why", "nodes", "boxes")
+                keep = ("id", "no", "name", "basis", "why", "nodes", "boxes", "cyl")
                 out["parts"] = [{k: p.get(k) for k in keep} | {"color": mats[p["mat"]]["color"],
                                                                "op": mats[p["mat"]].get("alpha", 1)} for p in made["parts"]]
                 out["bbox"] = made["bbox"]
@@ -388,7 +388,8 @@ class Library:
         except LLMError as e:
             raise UiError(f"사내 모델에 연결할 수 없습니다: {e}") from e
 
-    def start(self, i: str, kind: str, text: str = "", ids: Optional[List[str]] = None, pts: Optional[list] = None) -> dict:
+    def start(self, i: str, kind: str, text: str = "", ids: Optional[List[str]] = None, pts: Optional[list] = None,
+              marks: Optional[list] = None) -> dict:
         """kind: plan(부품 목록만) | build(목록이 있으면 3D까지, 없으면 목록에서 멈춤) | fix(말 한마디. 물음이면 답하고, 고치라는 말이면 그 부품만 고침)."""
         with self.lock:
             d = self._dir("units", i)
@@ -408,7 +409,7 @@ class Library:
             if client is None:
                 raise UiError("사내 모델 설정이 없습니다. eqtwin.cmd로 켰는지 확인해 주세요")
             job = {"kind": kind, "busy": True, "stop": False, "text": "", "error": "", "note": "", "calls": 0,
-                   "start": time.time(), "end": 0.0, "log": [], "ids": list(ids or []), "ask": text.strip()[:1000], "did": "", "hold": False, "pts": list(pts or [])[:9]}
+                   "start": time.time(), "end": 0.0, "log": [], "ids": list(ids or []), "ask": text.strip()[:1000], "did": "", "hold": False, "pts": list(pts or [])[:9], "marks": list(marks or [])[:9]}
             _say(job, "자료를 읽는 중")
             self.jobs[i] = job
         most = int((self.cfg.get("make") or {}).get("max_calls", 10))
@@ -443,6 +444,9 @@ class Library:
         rows = [_read(self.root / "files" / f / "file.json") for f in u["files"]]
         src = facts.load([self.root / "files" / f["id"] / f["use"] for f in rows], width_mm=u.get("real") or None,
                          info=[{"name": f["n"], "note": f.get("note") or "", "marks": f.get("mk")} for f in rows])
+        src.text += self._axes(u)
+        if job["marks"]:
+            src.text += "\n사용자가 3D에 표시한 것(번호 n, 부품, 좌표 mm): " + json.dumps(job["marks"], ensure_ascii=False)
         plan = _read(d / "plan.json")
         if job["kind"] == "fix":
             return self._fix(d, job, client, run, res, src, plan, source)
@@ -471,6 +475,18 @@ class Library:
         if not got["best"]:
             last = got["runs"][-1]["error"] if got["runs"] else "모델의 답에 코드가 없음"
             raise UiError(f"3D를 만들지 못했습니다. 코드를 {len(got['runs'])}번 실행했지만 모두 오류가 났습니다. 마지막 오류: {str(last)[:160]}")
+
+    @staticmethod
+    def _axes(u: dict) -> str:
+        """사람이 화면에서 정한 움직임과 축. 모델은 이것을 그대로 따른다."""
+        rows = []
+        for i, m in (u.get("mo") or {}).items():
+            if isinstance(m, dict) and m.get("me"):
+                row = {"part": i.split(":", 1)[-1], "type": {"rot": "회전", "lin": "직선"}.get(m.get("k"), "고정")}
+                if m.get("k"):
+                    row |= {"axis": str(m.get("ax") or "x").upper()} | {k: m[k] for k in ("dir", "at") if m.get(k)}
+                rows.append(json.dumps(row, ensure_ascii=False))
+        return "\n사용자가 정한 움직임(at은 축이 지나는 점의 좌표 mm. 그대로 따른다):\n" + "\n".join(rows) if rows else ""
 
     def _fix(self, d: Path, job: dict, client, run: Path, res: dict, src, plan: dict, source: list) -> None:
         rows = [_read(self.root / "files" / f / "file.json") for f in _read(d / "unit.json")["files"]]
@@ -645,7 +661,7 @@ def add_routes(app: FastAPI, lib: Library, page: Path, max_mb: float) -> None:
     @app.post("/api/units/{i}/fix")
     async def fix_part(i: str, req: Request):
         b = await body(req)
-        return lib.start(i, "fix", str(b.get("text") or ""), [str(x) for x in b.get("ids") or []], b.get("pts"))
+        return lib.start(i, "fix", str(b.get("text") or ""), [str(x) for x in b.get("ids") or []], b.get("pts"), b.get("marks"))
 
     @app.post("/api/units/{i}/stop")
     def stop(i: str):

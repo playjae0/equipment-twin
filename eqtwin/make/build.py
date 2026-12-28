@@ -114,6 +114,30 @@ def mesh(shape, tol: float, ang: float):
     return np.vstack(P).astype("f4"), np.vstack(N).astype("f4"), np.vstack(I).astype("u4")
 
 
+def cylinders(shape, most: int = 6) -> List[dict]:
+    """형상에 있는 원통의 중심선. 넓은 것부터. p: 가운데 점, d: 방향, r: 반지름. 회전축을 진짜 자리에 보이는 데 쓴다."""
+    import numpy as np
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    rows: dict = {}
+    for f in shape.Faces():
+        if f.geomType() != "CYLINDER":
+            continue
+        c = BRepAdaptor_Surface(f.wrapped).Cylinder()
+        o, v = c.Axis().Location(), c.Axis().Direction()
+        o, v = np.array([o.X(), o.Y(), o.Z()]), np.array([v.X(), v.Y(), v.Z()])
+        v = v * (-1 if v[np.argmax(np.abs(v))] < 0 else 1)
+        foot = o - v * (o @ v)                      # 원점에서 가장 가까운 점: 같은 중심선이면 같다
+        b = f.BoundingBox()
+        mid = np.array([b.xmin + b.xmax, b.ymin + b.ymax, b.zmin + b.zmax]) / 2
+        r = rows.setdefault(tuple(np.round(np.r_[v, foot / 10], 1) + 0.0), {"a": 0.0, "s": 0.0, "v": v, "foot": foot, "r": 0.0})
+        a = f.Area()
+        r["a"] += a
+        r["s"] += a * float(mid @ v)
+        r["r"] = max(r["r"], c.Radius())
+    best = sorted(rows.values(), key=lambda r: -r["a"])[:most]
+    return [{"p": r["foot"] + r["v"] * (r["s"] / r["a"]), "d": r["v"], "r": r["r"]} for r in best]
+
+
 def _rgb(color: str) -> List[float]:
     return [int(color[j:j + 2], 16) / 255 for j in (1, 3, 5)]
 
@@ -156,7 +180,7 @@ def export(items: List[dict], out: Path, tol: float = 0.25, ang: float = 0.22) -
         meshes.append({"name": i, "primitives": [{
             "attributes": {"POSITION": push(p, 5126, "VEC3", 34962), "NORMAL": push(n, 5126, "VEC3", 34962)},
             "indices": push(idx, 5123 if idx.dtype == np.uint16 else 5125, "SCALAR", 34963), "material": order[it["mat"]]}]})
-        names, boxes = [], []
+        names, boxes, cyl, own = [], [], [], cylinders(sh)
         for q, loc in enumerate(at, 1):
             name = i if len(at) == 1 else f"{i}__{q:02d}"
             tr = loc.wrapped.Transformation()
@@ -169,8 +193,10 @@ def export(items: List[dict], out: Path, tol: float = 0.25, ang: float = 0.22) -
             w = (np.c_[p, np.ones(len(p))] @ m.T)[:, :3]
             lo, hi = np.minimum(lo, w.min(0)), np.maximum(hi, w.max(0))
             names.append(name)
+            cyl += [{"p": [round(float(x), 1) for x in m[:3, :3] @ c["p"] + m[:3, 3]],
+                     "d": [round(float(x), 3) for x in m[:3, :3] @ c["d"]], "r": round(float(c["r"]), 1)} for c in own]
             boxes.append([[round(float(x), 1) for x in w.min(0)], [round(float(x), 1) for x in w.max(0)]])
-        parts.append({k: it[k] for k in KEEP if k in it} | {"nodes": names, "boxes": boxes, "tris": len(t)})
+        parts.append({k: it[k] for k in KEEP if k in it} | {"nodes": names, "boxes": boxes, "cyl": cyl[:240], "tris": len(t)})
 
     gl = {"asset": {"version": "2.0", "generator": "eqtwin.make"}, "scene": 0, "scenes": [{"nodes": [0]}],
           "nodes": [{"name": "UNIT", "children": list(range(1, len(nodes) + 1)), "extras": {"unit": "mm", "up": "Z"}}] + nodes,

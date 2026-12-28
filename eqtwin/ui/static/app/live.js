@@ -22,13 +22,14 @@ const LIVE = (() => {
     const g = UNIT.merge((d.boxes?.length ? d.boxes : [[[-5, -5, 0], [5, 5, 10]]]).map(([a, b]) => new T.BoxGeometry(...[0, 1, 2].map(k => Math.max(.1, b[k] - a[k]))).translate(...[0, 1, 2].map(k => (a[k] + b[k]) / 2)))); return g;
   }
   const base = d => ({ live: true, dims: 0, view: "", len: 0, qty: "", no: "", op: 1, color: 0x9aa0a6, ...d, geo: () => d.g || (d.g = boxes(d)) });
+  const mine = (o, id) => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [id + ":" + k.slice(k.indexOf(":") + 1), v])); // 사본은 원본의 이름표를 달고 온다
   function apply(u, s) { // 서버의 한 건을 화면의 설비에 옮긴다
-    const old = u.rev; Object.assign(u, { live: true, id: s.id, name: s.name, dir: s.dir, files: s.files, step: s.step || 1, d: s.d, vers: s.vers, st: s.st, k: s.k || 1, mo: s.mo || {}, msgs: s.msgs || [], real: s.real || 0, rev: s.rev, plan: s.plan, oldPlan: s.old_plan, stale: s.stale, busy: s.busy, tok: s.tok, miss: s.miss || [], off: s.off || [], facts: null, bad: null, todo: null, srcs: null, nm: null });
+    const old = u.rev; Object.assign(u, { live: true, id: s.id, name: s.name, dir: s.dir, files: s.files, step: s.step || 1, d: s.d, vers: s.vers, st: mine(s.st, s.id), k: s.k || 1, mo: mine(s.mo, s.id) || {}, msgs: s.msgs || [], real: s.real || 0, rev: s.rev, plan: s.plan, oldPlan: s.old_plan, stale: s.stale, busy: s.busy, tok: s.tok, miss: s.miss || [], off: s.off || [], facts: null, bad: null, todo: null, srcs: null, nm: null });
     const drawn = s.files.some(i => MODEL.files[i]?.pv[0] === "sheet"), plan = s.plan?.parts || [], mv = {};
     for (const p of plan) { mv[p.id] = motion(p.motion); if (!s.parts) define(base({ id: ID(u, p.id), pid: p.id, name: String(p.name || p.id), src: p.seen ? (drawn ? "draw" : "pic") : "guess", why: String(p.why || ""), words: words(String(p.name || p.id)), mv: mv[p.id] })); }
     if (s.parts) {
       const [a, b] = s.bbox, o = [-(a[0] + b[0]) / 2, -(a[1] + b[1]) / 2, -a[2]]; u.shift = o; u.size = [0, 1, 2].map(k => Math.round(b[k] - a[k])); u.fresh = u.rev !== old || !u.shape;
-      u.ids = s.parts.map(p => { const id = ID(u, p.id), was = MODEL.parts.find(x => x.id === id), d = base({ id, pid: p.id, name: String(p.name), no: p.no ? String(p.no) : "", src: p.basis === "추론" ? "guess" : drawn ? "draw" : "pic", why: String(p.why || ""), color: parseInt(p.color.slice(1), 16), op: p.op, nodes: p.nodes, words: words(String(p.name)), mv: mv[p.id] || null, boxes: p.boxes.map(q => q.map(v => v.map((n, k) => n + o[k]))) }); if (!u.fresh && was?.g) { d.g = was.g; d.geo = () => d.g; } return define(d).id; });
+      u.ids = s.parts.map(p => { const id = ID(u, p.id), was = MODEL.parts.find(x => x.id === id), d = base({ id, pid: p.id, name: String(p.name), no: p.no ? String(p.no) : "", src: p.basis === "추론" ? "guess" : drawn ? "draw" : "pic", why: String(p.why || ""), color: parseInt(p.color.slice(1), 16), op: p.op, nodes: p.nodes, words: words(String(p.name)), mv: mv[p.id] || null, cyl: (p.cyl || []).map(c => ({ ...c, p: c.p.map((n, k) => n + o[k]) })), boxes: p.boxes.map(q => q.map(v => v.map((n, k) => n + o[k]))) }); if (!u.fresh && was?.g) { d.g = was.g; d.geo = () => d.g; } return define(d).id; });
       if (u.fresh) u.shape = false;
     } else { u.ids = []; u.size = null; u.shape = false; }
     u.key = JSON.stringify(sent(u)); return u;
