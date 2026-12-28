@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>설비 3D</title>
+<link rel="stylesheet" href="/static/app/app.css"></head><body>
+<header id="top"><b>설비 3D</b><nav id="menu" aria-label="메뉴"><button data-tab="units">설비 보관함</button><button data-tab="parts">부품 보관함</button><button data-tab="files">자료함</button><button data-tab="layouts">레이아웃</button></nav><span>'예시'가 붙은 것은 가상 데이터입니다</span></header>
+<nav id="steps" aria-label="단계" hidden></nav>
+<main id="lib"></main>
+<main id="work" hidden>
+<aside id="left"></aside>
+<section id="mid"><div id="ref" hidden></div><div id="stage"><canvas id="cv" aria-label="3D"></canvas><div id="pins"></div><div id="vbar"></div><div id="key" hidden></div><div id="empty" hidden></div><ol id="plog" class="plog" hidden></ol><div id="prog" hidden><span id="progt" role="status"></span><button class="btn" data-do="halt">멈춤</button></div></div><div id="page" hidden></div></section>
+<aside id="right"><div id="info"></div><div id="chat"><div class="hd">대화</div><div id="log" aria-live="polite"></div><div id="chip" hidden></div><form id="say"><input id="text" autocomplete="off" aria-label="고치거나 물어보기"><button class="btn">보내기</button></form></div></aside>
+</main>
+<input type="file" id="pick" multiple hidden>
+<dialog id="dlg"><div id="dlgh"><span id="dlgt"></span><button class="btn" id="dlgx">닫기</button></div><div id="dlgb"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="/static/vendor/three-r159/three.min.js"></script><script src="/static/app/example.js"></script><script src="/static/app/live.js"></script><script src="/static/app/app.js"></script>
+</body></html>

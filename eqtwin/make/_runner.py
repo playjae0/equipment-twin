@@ -10,6 +10,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
+def tag_owner(ns: dict) -> None:
+    """부품마다 만든 함수의 이름을 적는다. 나중에 그 함수만 고치기 위해서다."""
+    def wrap(name, f):
+        def g(*a, **k):
+            got = f(*a, **k)
+            for d in got if isinstance(got, (list, tuple)) else []:
+                if isinstance(d, dict):
+                    d.setdefault("fn", name)
+            return got
+        return g
+    for n, f in list(ns.items()):
+        if n.startswith("g_") and callable(f):
+            ns[n] = wrap(n, f)
+
+
 def main() -> int:
     out, code, t0 = Path(sys.argv[1]), sys.stdin.read(), time.time()
     err, stats = None, {}
@@ -27,6 +42,7 @@ def main() -> int:
         safe["__import__"] = guarded_import
         ns = {"__builtins__": safe, "__name__": "unit"}
         exec(compile(code, "unit.py", "exec"), ns)
+        tag_owner(ns)
         stats = export(ns["build"](), out)
     except BaseException as e:  # noqa: BLE001 - 모든 실패를 결과로 돌려준다
         lines = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == "unit.py"]

@@ -19,7 +19,7 @@ def materials() -> dict:
     return json.loads((HERE / "materials.json").read_text(encoding="utf-8"))
 
 
-def _fill(text: str, **values: str) -> str:
+def _fill(text: str, /, **values: str) -> str:
     out = re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], text)
     return out.strip()
 
@@ -50,3 +50,22 @@ def look_fix_prompt(sources: str, plan: dict, code: str, report: str, names: Lis
     return system, (f"{user}\n\n[네가 쓴 코드]\n```python\n{code}\n```\n\n[실행 결과]\n{report}\n\n"
                     f"첨부 그림의 뒤쪽 {len(names)}장({', '.join(names)})은 실행한 3D다. 자료와 비교해 빠진 부품, 위치·크기가 다른 부품, "
                     "떠 있거나 파고든 부품, 단순해 보이는 부품을 고친 코드 전체를 다시 준다.")
+
+
+def part_fix_prompt(text: str, sources: str, names: List[str], functions: str, helpers: str, target: List[dict],
+                    picked: List[str], around: List[dict], plan: List[dict]) -> Tuple[str, str]:
+    """(system, user). 사람이 말한 부품이 든 함수만 다시 받는다(명세 5.4)."""
+    row = lambda rows: "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) or "없음"      # noqa: E731
+    mats = ", ".join(f"{k}({v['name']})" for k, v in materials().items())
+    return LEAD, _fill(sections()["part_fix"], text=text, sources=sources, functions=functions, helpers=helpers,
+                       target=row(target), picked=", ".join(picked), around=row(around), plan=row(plan), materials=mats,
+                       pictures=f"첨부 그림의 뒤쪽 {len(names)}장은 지금 3D다: 전체, 고칠 부품을 가까이서 본 두 방향" if names else "지금 3D의 그림은 없다")
+
+
+def talk_prompt(machine: str, parts: List[dict], picked: List[str], text: str, said: List[dict], sources: str,
+                n_pics: int) -> Tuple[str, str]:
+    """(system, user). 사람의 말이 물음인지 고치라는 것인지 알아듣는다(명세 6.1)."""
+    return LEAD, _fill(sections()["talk"], machine=machine or "모름", picked=", ".join(picked) or "없음", text=text, sources=sources,
+                       parts="\n".join(json.dumps(r, ensure_ascii=False) for r in parts),
+                       said="\n".join(f"{'사용자' if m.get('who') == 'me' else '너'}: {m.get('t')}" for m in said) or "없음",
+                       pictures=f"첨부 그림의 뒤쪽 {n_pics}장은 지금 3D다" if n_pics else "지금 3D의 그림은 없다")

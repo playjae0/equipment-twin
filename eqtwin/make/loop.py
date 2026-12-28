@@ -8,7 +8,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from ..config import ROOT
 from ..llm.answers import extract_code
@@ -45,8 +45,10 @@ def render(folder: Path) -> List[Path]:
 
 
 def run(client, src: Sources, out: Path, pairs: bool = True, rounds: int = 2, echo=print,
-        plan: Optional[dict] = None) -> dict:
-    """끝까지 돌린다. plan을 주면 목록을 새로 받지 않고 그것으로 만든다. rounds: 그림을 보고 고치는 횟수. 고친 판이 실패하면 앞의 성공한 판을 결과로 둔다."""
+        plan: Optional[dict] = None, tell: Callable[[str], None] = lambda t: None,
+        on_best: Callable[[dict], None] = lambda b: None) -> dict:
+    """끝까지 돌린다. plan을 주면 목록을 새로 받지 않고 그것으로 만든다.
+    tell: 지금 하는 일 한 줄. on_best: 실행에 성공한 판마다 부른다. rounds: 그림을 보고 고치는 횟수. 고친 판이 실패하면 앞의 성공한 판을 결과로 둔다."""
     out = Path(out)
     caller = Caller(client, CallLog(out, getattr(client, "name", ""), echo=echo))
     plan, bad = (plan, problems(plan)) if plan else make_plan(caller, src, pairs)
@@ -55,17 +57,20 @@ def run(client, src: Sources, out: Path, pairs: bool = True, rounds: int = 2, ec
     runs: List[dict] = []
     if plan:
         _save(out / "plan.json", plan)
+        tell("설비 코드를 쓰는 중")
         code, err = extract_code(ask(caller, "code", *prompt.code_prompt(src.text, plan), src.images))
         for k in range(1, rounds + 2):
             res = None
             for t in range(1, EXEC_TRIES + 1):
                 error = err
                 if code:
+                    tell("코드를 실행해 3D를 만드는 중")
                     res = run_unit(code, out / f"v{k}")
                     error = None if res.ok else res.error_line()
                 runs.append({"version": k, "try": t, "ok": error is None, "error": error})
                 if error is None or t == EXEC_TRIES:
                     break
+                tell(f"실행 오류를 고치는 중 ({t}번째)")
                 fixed, err = extract_code(ask(caller, "exec_fix", *prompt.exec_fix_prompt(src.text, plan, code or "", error),
                                               src.images))
                 code = fixed or code
@@ -75,9 +80,12 @@ def run(client, src: Sources, out: Path, pairs: bool = True, rounds: int = 2, ec
             built = json.loads((folder / "parts.json").read_text(encoding="utf-8"))["parts"]
             found = check.compare(plan, built)
             _save(folder / "plan_match.json", found)
+            tell("3D를 그림으로 찍는 중")
             pics = render(folder)
             best = {"version": k, "folder": str(folder), "stats": res.stats, "match": found, "pictures": [p.name for p in pics]}
+            on_best(best)
             if k <= rounds:
+                tell(f"그림을 보며 고치는 중 ({k} / {rounds})")
                 text = (folder / "checks.txt").read_text(encoding="utf-8") + "\n" + check.report(found)
                 code, err = extract_code(ask(caller, "look_fix", *prompt.look_fix_prompt(
                     src.text, plan, code, text, [p.name for p in pics]), src.images + [p.read_bytes() for p in pics]))

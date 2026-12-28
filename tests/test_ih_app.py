@@ -1,0 +1,217 @@
+"""새 화면(/app)의 보관함과 만들기. 가짜 응답과 임의의 작은 장치를 쓴다."""
+import io
+import json
+import time
+
+import pytest
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from eqtwin.config import load_config  # noqa: E402
+from eqtwin.llm.clients import ScriptClient  # noqa: E402
+from eqtwin.make import facts, fix, loop  # noqa: E402
+from eqtwin.ui.app import create_app  # noqa: E402
+
+from test_ih_make3d import CODE, PLAN, answer, code  # noqa: E402
+
+
+def png(w=40, h=30):
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new("RGB", (w, h), "white").save(b, "PNG")
+    return b.getvalue()
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    cfg = load_config()
+    cfg["ui"] = dict(cfg.get("ui") or {}, library_dir=str(tmp_path / "library"))
+    cfg["make"] = {"rounds": 0}
+    monkeypatch.setattr(loop, "render", lambda folder: [])
+    a = create_app(cfg)
+    a.state.library.client_factory = lambda: ScriptClient(fn=lambda r: code(CODE) if "CadQuery 2.x" in r.messages[-1].text else answer(PLAN))
+    with TestClient(a) as c:
+        c.lib = a.state.library
+        yield c
+
+
+def unit(c, **more):
+    f = c.post("/api/files?name=a.png", content=png()).json()
+    return c.post("/api/units", json={"name": "시험", "files": [f["id"]], **more}).json(), f
+
+
+def finish(c, u, kind="build"):
+    assert c.post(f"/api/units/{u['id']}/{kind}").status_code == 200
+    for _ in range(600):
+        s = c.get(f"/api/units/{u['id']}/state").json()
+        if not s["busy"]:
+            return s
+        time.sleep(.1)
+    raise AssertionError("끝나지 않음")
+
+
+def test_page_and_files(app):
+    r = app.get("/app")
+    assert r.status_code == 200 and "app/live.js" in r.text and "http" not in r.text.replace("http-equiv", "")   # 외부 주소 없음
+    for p in ("vendor/three-r159/three.min.js", "app/app.js", "app/example.js", "app/live.js", "app/app.css"):
+        assert app.get("/static/" + p).status_code == 200
+    f = app.post("/api/files?name=" + "../../x.png", content=png(80, 60)).json()
+    assert f["n"] == "x.png" and (f["w"], f["h"]) == (80, 60) and app.get(f"/api/files/{f['id']}/view").status_code == 200
+    for name, body in (("a.pdf", b"%PDF"), ("a.txt", b"x"), ("a.png", b"not a picture"), ("a.dxf", b"broken"), ("a.png", b"")):
+        r = app.post("/api/files?name=" + name, content=body)
+        assert r.status_code == 400 and r.json()["error"]
+    assert len(app.get("/api/library").json()["files"]) == 1                           # 못 읽은 파일은 남기지 않음
+    for bad in ("f-1", "..", "u-00000000"):
+        assert app.get(f"/api/units/{bad}").status_code == 404
+
+
+def test_build_edit_and_go_back(app):
+    u, f = unit(app)
+    s = finish(app, u)                                                                 # 처음에는 부품 목록에서 멈춰 사람이 보게 한다
+    assert s["hold"] and s["calls"] == 1 and s["rev"] == 0
+    s = finish(app, u)
+    assert not s["error"] and not s["hold"] and s["calls"] == 1 and min(s["tok"]) > 0
+    assert s["tok"] == [sum(r[k] for r in s["log"]) for k in (2, 3)]                   # 단계마다 쓴 토큰의 합
+    u = app.get(f"/api/units/{u['id']}").json()
+    assert [p["id"] for p in u["parts"]] == ["base", "post", "table", "drive"] and u["rev"] == 1 and not u["miss"]
+    assert [v["t"] for v in u["vers"]] == ["처음 만듦"] and not u["stale"] and not u["old_plan"]
+    assert app.get(f"/api/units/{u['id']}/glb").content[:4] == b"glTF"
+    assert app.get(f"/api/units/{u['id']}/export?kind=step").status_code == 200
+    assert app.get(f"/api/units/{u['id']}/export?kind=json").status_code == 404
+    rec = app.get(f"/api/units/{u['id']}/record").json()
+    assert rec["total"]["calls"] == 2 and "def build" in rec["code"]
+    assert u["tok"] == [rec["total"]["in_tokens"], rec["total"]["out_tokens"], 2]
+    # 보기 설정을 바꾸면 새 판, 되돌리면 또 새 판
+    st = {"base": {"col": 1}}
+    u = app.patch(f"/api/units/{u['id']}", json={"st": st, "ver": "색을 바꿈"}).json()
+    u = app.post(f"/api/units/{u['id']}/restore", json={"n": 1}).json()
+    assert u["st"] is None and [v["n"] for v in u["vers"]] == [3, 2, 1] and u["rev"] == 1
+    # 목록을 고치면 3D가 옛것이 되고, 다시 만들 때 목록은 다시 묻지 않는다
+    plan = u["plan"]
+    plan["parts"][0]["len"] = "100"
+    assert app.put(f"/api/units/{u['id']}/plan", json=plan).json()["stale"]
+    assert finish(app, u)["calls"] == 1
+    u = app.get(f"/api/units/{u['id']}").json()
+    assert not u["stale"] and u["vers"][0]["t"] == "다시 만듦" and u["rev"] == 2
+    # 자료의 설명을 고치면 목록부터 다시 만든다
+    app.patch(f"/api/files/{f['id']}", json={"note": "롤러 컨베이어"})
+    assert app.get(f"/api/units/{u['id']}").json()["old_plan"]
+    s = finish(app, u)
+    assert s["hold"] and s["calls"] == 1
+
+
+DRIVE = CODE[CODE.index("def g_drive"):CODE.index("def build")]
+
+
+def talk(do, ids=(), **more):
+    return answer({"do": do, "reply": "답입니다", "ids": list(ids), "work": "", **more})
+
+
+def test_talk_changes_only_that_part(app, monkeypatch):
+    """말한 부품의 함수만 바뀌고, 다른 부품을 건드린 답은 받지 않는다."""
+    monkeypatch.setattr(fix, "closeup", lambda folder, parts: [])
+    u, f = unit(app)
+    finish(app, u), finish(app, u)
+    url = f"/api/units/{u['id']}"
+    app.patch(url, json={"st": {"base": {"col": 1}}})
+    old = {p["id"]: p for p in app.get(url).json()["parts"]}
+    seen, replies = [], []
+
+    def reply(r):
+        seen.append(r.messages[-1])
+        return replies.pop(0)
+    app.lib.client_factory = lambda: ScriptClient(fn=reply)
+
+    def say(text, *answers, **more):
+        seen.clear()
+        replies[:] = answers
+        assert app.post(url + "/fix", json={"text": text, **more}).status_code == 200
+        app.lib.jobs[u["id"]]["thread"].join(60)
+        return app.get(url + "/state").json(), app.get(url).json()
+    # 묻는 말: 3D는 그대로
+    s, now = say("어디가 어색해?", talk("답"))
+    assert s["did"] == "답입니다" and now["rev"] == 1 and len(now["vers"]) == 1
+    # 고치는 말: 첫 답은 있던 부품을 없애서 받지 않음. 답에 섞인 다른 함수는 쓰지 않음
+    lost = code(DRIVE.replace('id="drive"', 'id="motor"'))
+    good = code(CODE.replace("box(30, 20, 20", "box(30, 20, 12").replace("circle(4)", "circle(9)"))
+    s, now = say("구동부를 낮춰 줘", talk("고침", ["drive"]), lost, good, pts=[[f["id"], .5, .5]])
+    new = {p["id"]: p for p in now["parts"]}
+    assert not s["error"] and s["ids"] == ["drive"] and "다른 부품 3개는 그대로" in s["did"]
+    assert "drive" in seen[2].text.split("[문제]")[1] and len(seen[0].images) == 2 and "짚은 곳" in seen[0].text
+    assert "def g_table" not in seen[1].text                                            # 고칠 함수만 보냄
+    assert new["drive"]["boxes"] != old["drive"]["boxes"] and all(new[i] == old[i] for i in ("base", "post", "table"))
+    assert now["st"] == {"base": {"col": 1}} and now["rev"] == 2 and now["vers"][0]["t"] == "말로 고침: 구동부를 낮춰 줘"
+    # 새 부품 더하기
+    cover = DRIVE.replace("g_drive", "g_cover").replace('id="drive"', 'id="cover"').replace("(35, 0, 20)", "(35, 0, 60)")
+    s, now = say("덮개를 더해 줘", talk("고침"), code(cover))
+    assert not s["error"] and s["ids"] == ["cover"] and [p["id"] for p in now["parts"]] == [*old, "cover"]
+    # 끝내 못 고치면 앞의 3D가 남음
+    s, now = say("덮개를 키워 줘", talk("고침", ["cover"]), *[code("def g_cover():\n    return 1 / 0\n")] * 4)
+    assert "ZeroDivisionError" in s["error"] and now["rev"] == 3 and len(now["parts"]) == 5
+    assert app.post(url + "/fix", json={"text": "x", "ids": ["없는 부품"]}).status_code == 400
+
+
+def test_failures_keep_last_good(app):
+    u, _ = unit(app)
+    finish(app, u), finish(app, u)
+    app.lib.client_factory = lambda: ScriptClient(fn=lambda r: code("def build():\n    return 1 / 0\n"))
+    s = finish(app, u)
+    assert "ZeroDivisionError" in s["error"] and s["calls"] == 4
+    after = app.get(f"/api/units/{u['id']}").json()
+    assert after["rev"] == 1 and len(after["vers"]) == 1 and len(after["parts"]) == 4
+    app.lib.cfg["make"]["max_calls"] = 2
+    assert "2번" in finish(app, u)["error"]                                            # 호출 상한
+    app.lib.client_factory = lambda: None
+    assert app.post(f"/api/units/{u['id']}/build").status_code == 400
+    e = app.post("/api/units", json={"name": "빈 설비"}).json()
+    assert app.post(f"/api/units/{e['id']}/plan").status_code == 400                   # 자료가 없음
+
+
+def test_stop_and_one_at_a_time(app):
+    u, _ = unit(app)
+    v, _ = unit(app)
+    go = []
+
+    def slow(r):
+        while not go:
+            time.sleep(.02)
+        return code("def build():\n    return 1 / 0\n")
+    finish(app, u)
+    app.lib.client_factory = lambda: ScriptClient(fn=slow)
+    app.post(f"/api/units/{u['id']}/build")
+    assert app.post(f"/api/units/{v['id']}/build").status_code == 400
+    assert app.delete(f"/api/units/{u['id']}").status_code == 400
+    j = app.get("/api/jobs").json()                                                    # 목록 화면이 보는 진행
+    assert list(j) == [u["id"]] and j[u["id"]]["log"][0][0] == "자료를 읽는 중" and j[u["id"]]["text"] == j[u["id"]]["log"][-1][0]
+    app.post(f"/api/units/{u['id']}/stop")
+    go.append(1)
+    app.lib.jobs[u["id"]]["thread"].join(20)
+    s = app.get(f"/api/units/{u['id']}/state").json()
+    assert app.get("/api/jobs").json() == {}
+    assert not s["busy"] and s["note"] == "멈췄습니다" and s["calls"] == 1             # 오류를 고치는 호출은 하지 않음
+    assert app.get(f"/api/units/{u['id']}").json()["plan"]
+
+
+def test_copy_trash_and_restore(app):
+    u, f = unit(app, dir="1라인")
+    finish(app, u), finish(app, u)
+    c = app.post(f"/api/units/{u['id']}/copy", json={"name": "시험 사본"}).json()
+    assert c["id"] != u["id"] and len(c["parts"]) == 4
+    app.delete(f"/api/units/{u['id']}")
+    assert [x["name"] for x in app.get("/api/units").json()] == ["시험 사본"]
+    app.post(f"/api/trash/{u['id']}/restore")
+    assert len(app.get("/api/units").json()) == 2
+    app.delete(f"/api/files/{f['id']}")
+    assert all(x["files"] == [] for x in app.get("/api/units").json())
+
+
+def test_marks_reach_the_model(tmp_path):
+    (tmp_path / "p.png").write_bytes(png(400, 300))
+    mk = {"b": [.1, .1, .5, .5], "s": [{"k": "drv", "a": [.2, .2], "o": "모터", "t": ""}, {"k": "rot", "a": [.5, .5], "z": [.8, .5], "t": "이 롤러만 구동"},
+                                       {"k": "lnk", "a": [.21, .2], "z": [.5, .52], "o": "벨트", "t": ""}]}
+    s = facts.load([tmp_path / "p.png"], info=[{"name": "사진.png", "note": "앞쪽", "marks": mk}])
+    assert len(s.images) == 2 and s.images[0] != s.images[1] and "설명: 앞쪽" in s.text
+    got = json.loads(s.text.split("번): ", 1)[1].split("\n")[0])
+    assert got["target"] == [.1, .1, .6, .6] and got["marks"][2]["link"] == [1, 2] and got["marks"][1]["memo"] == "이 롤러만 구동"
+    assert len(facts.load([tmp_path / "p.png"], info=[{"name": "a", "marks": None}]).images) == 1

@@ -17,7 +17,7 @@ from .prompt import materials
 
 RUNNER = Path(__file__).resolve().parent / "_runner.py"
 OUTPUTS = ("unit.step", "unit.glb", "parts.json", "checks.txt", "result.json")
-KEEP = ("id", "no", "name", "mat", "basis", "why", "motion")
+KEEP = ("id", "no", "name", "mat", "basis", "why", "motion", "fn")
 BASIS = ("자료", "추론")
 
 
