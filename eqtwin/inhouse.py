@@ -235,7 +235,7 @@ def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, pr
                 bench: str = "base", client=None) -> Tuple[int, dict]:
     """(종료 코드, inhouse.json 내용). 0 = 끝, 1 = 판 확인 FAIL·입력 없음·오류, 2 = exchange 답 대기."""
     from .io import sheet as SH
-    from .io.dwg import prepare_drawings
+    from .io.dwg import drawing_files, prepare_drawings
     from .llm.base import LLMError
     from .llm.clients import ExchangePending
     from .llm.probe import check_exportable, lines as probe_lines, run_probe
@@ -319,7 +319,7 @@ def run_inhouse(root: Path, cfg: dict, kind: str, out: Optional[Path] = None, pr
     if rep is not None:
         res["convert"] = {"total": len(rep.items), "ok": rep.ok, "codes": rep.codes()}
         log(f"  DWG {len(rep.items)}개 → DXF {rep.ok}개" + (f" ({rep.message()})" if rep.failed else ""))
-    files = sorted(list(dxf_dir.glob("*.dxf")) + list(dxf_dir.glob("*.DXF")), key=lambda p: p.name.lower())
+    files = sorted(drawing_files(dxf_dir)[0], key=lambda p: p.name.lower())
     if limit:
         files = files[:limit]
     rows = []

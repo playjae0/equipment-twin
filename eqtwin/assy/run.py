@@ -314,9 +314,10 @@ def _in_poly(pt, poly) -> bool:
 # ---- 폴더 → 조립 ---------------------------------------------------------------------------------------
 def scan(folder: Path) -> Tuple[List[dict], List[dict]]:
     """(조립도 목록, 부품도 목록). 각 {path, res}. 읽기 실패한 장은 부품도 목록에 code와 함께."""
+    from ..io.dwg import drawing_files
     from ..read import run as RR
     asm, parts = [], []
-    for p in sorted(list(Path(folder).glob("*.dxf")) + list(Path(folder).glob("*.DXF")), key=lambda x: x.name.lower()):
+    for p in sorted(drawing_files(folder)[0], key=lambda x: x.name.lower()):
         try:
             res = RR.read_file(p)
         except Exception as e:   # noqa: BLE001 - 장별 실패를 코드로

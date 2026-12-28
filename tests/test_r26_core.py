@@ -34,7 +34,7 @@ FORBIDDEN = [
 
 
 def test_version():
-    assert __version__ == "0.45.0"
+    assert __version__ == "0.45.0-ih3"
 
 
 @pytest.mark.parametrize("code", FORBIDDEN)
@@ -105,6 +105,18 @@ def test_inhouse_no_llm_skips_probe(testset, tmp_path):
     out_ts, _ = testset
     code, res = run_inhouse(out_ts, load_config(), "none", tmp_path / "ih", limit=1, log=lambda s: None)
     assert code == 0
+
+
+def test_inhouse_reads_each_drawing_once(testset, tmp_path):
+    """.dxf·.DXF 두 장 → 결과도 두 줄. --limit이 같은 도면으로 채워지지 않아야 한다."""
+    out_ts, _ = testset
+    src = tmp_path / "src"
+    src.mkdir()
+    a, b = sorted(out_ts.glob("*.dxf"))[:2]
+    (src / a.name).write_bytes(a.read_bytes())
+    (src / (b.stem + ".DXF")).write_bytes(b.read_bytes())
+    code, res = run_inhouse(src, load_config(), "none", tmp_path / "ih", log=lambda s: None)
+    assert code == 0 and len(res["sheets"]) == 2
 
 
 def test_cli_commands(testset, tmp_path, capsys):

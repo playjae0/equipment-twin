@@ -71,6 +71,9 @@ def edge_item(edge, deflection: float = 0.05) -> Optional[dict]:
         for i in range(1, d.NbPoints() + 1):
             p = d.Value(i)
             pts.append([_r(p.X()), _r(p.Y())])
+        if len(pts) == 2:                       # 짧은 곡선이 두 점(현)만 남아 직선으로 바뀌지 않게 가운데 점을 넣는다
+            p = c.Value((t0 + t1) / 2)
+            pts.insert(1, [_r(p.X()), _r(p.Y())])
     else:
         pts = [[_r(p0.X()), _r(p0.Y())], [_r(p1.X()), _r(p1.Y())]]
     return {"type": "poly", "pts": pts}
@@ -247,6 +250,41 @@ def _curve_key(it: dict) -> tuple:
             round(it.get("a0", 0.0), 3), round(it.get("a1", 0.0), 3))
 
 
+def _on_visible_round(it: dict, vis_curves: List[dict]) -> bool:
+    """숨은 곡선(점열·호·원) 전체가 같은 원 위의 보이는 원·호들로 덮이는가.
+
+    구멍끼리 만나는 곡선은 큰 구멍의 축 방향에서 보면 그 구멍의 원과 정확히 겹치지만 점열(poly)로 나온다.
+    모델링 순서에 따라 같은 원이 보이는 쪽은 호 여러 개, 숨은 쪽은 원 하나로 나오기도 한다."""
+    if it["type"] == "poly":
+        pts = it["pts"]
+        if len(pts) < 3:                        # 두 점은 원 위에 있어도 현(직선)일 수 있다
+            return False
+    else:
+        a0 = it.get("a0", 0.0)
+        span = (it["a1"] - a0) % 360.0 or 360.0 if it["type"] == "arc" else 360.0
+        n = max(8, int(span))
+        pts = [(it["c"][0] + it["r"] * math.cos(math.radians(a0 + span * i / n)),
+                it["c"][1] + it["r"] * math.sin(math.radians(a0 + span * i / n))) for i in range(n + 1)]
+    rounds: Dict[tuple, List[dict]] = {}
+    for v in vis_curves:
+        if v["type"] in ("circle", "arc"):
+            rounds.setdefault((round(v["c"][0], 4), round(v["c"][1], 4), round(v["r"], 4)), []).append(v)
+    for same in rounds.values():
+        (cx, cy), r = same[0]["c"], same[0]["r"]
+        if any(abs(math.hypot(x - cx, y - cy) - r) > LTOL for x, y in pts):
+            continue
+        slack = math.degrees(LTOL / r)
+
+        def drawn(x: float, y: float) -> bool:
+            a = _ang(cx, cy, x, y)
+            return any(v["type"] == "circle" or
+                       (a - v["a0"] + slack) % 360.0 <= ((v["a1"] - v["a0"]) % 360.0 or 360.0) + 2 * slack
+                       for v in same)
+        if all(drawn(x, y) for x, y in pts):
+            return True
+    return False
+
+
 def clean(res: Dict[str, List[dict]]) -> Dict[str, List[dict]]:
     """project() 결과 정리. 선분은 같은 직선끼리 합치고, 숨은선 중 보이는 선과 겹친 부분은 뺀다."""
     split = {}
@@ -282,7 +320,8 @@ def clean(res: Dict[str, List[dict]]) -> Dict[str, List[dict]]:
         out["hidden"] += [_line_from(k, a, b) for a, b in u]
     vkeys = {_curve_key(c) for c in vis_curves if c["type"] != "poly"}
     out["visible"] += vis_curves
-    out["hidden"] += [c for c in hid_curves if c["type"] == "poly" or _curve_key(c) not in vkeys]
+    out["hidden"] += [c for c in hid_curves if (c["type"] == "poly" or _curve_key(c) not in vkeys)
+                      and not _on_visible_round(c, vis_curves)]
     return out
 
 
