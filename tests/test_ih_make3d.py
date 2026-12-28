@@ -191,3 +191,22 @@ def test_plan_command(tmp_path, monkeypatch):
     assert cmd.main(args) == 0 and client.n == 1
     assert "구동부 [묶음]" in (tmp_path / "o" / "plan.md").read_text(encoding="utf-8")
     assert cmd.main(args) == 1 and client.n == 1                                      # 있는 결과를 덮어쓰지 않음
+
+
+def test_unit_command_uses_given_plan(tmp_path, monkeypatch):
+    """정한 목록을 주면 목록을 다시 묻지 않고, 호출 상한을 넘으면 모델을 부르지 않는다."""
+    from PIL import Image
+
+    from eqtwin.make import __main__ as cmd
+    Image.new("RGB", (40, 30)).save(tmp_path / "a.png")
+    (tmp_path / "plan.json").write_text(json.dumps(PLAN), encoding="utf-8")
+    calls = []
+    client = ScriptClient(fn=lambda req: calls.append(req) or code(CODE))
+    monkeypatch.setattr(cmd, "make_client", lambda cfg: client)
+    monkeypatch.setattr(loop, "render", lambda folder: [])
+    args = ["unit", str(tmp_path / "a.png"), "--plan", str(tmp_path / "plan.json"), "--out", str(tmp_path / "o")]
+    assert cmd.main(args) == 0 and len(calls) == 1
+    assert (tmp_path / "o" / "v1" / "unit.step").exists()
+    with pytest.raises(cmd.LLMError):
+        cmd.Limited(client, 0).complete(None)
+    assert len(calls) == 1

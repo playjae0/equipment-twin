@@ -17,7 +17,7 @@ from . import check, prompt
 from .ask import ask
 from .build import run_unit
 from .facts import Sources
-from .plan import make_plan
+from .plan import make_plan, problems
 
 EXEC_TRIES = 4          # 한 판에서 실행하는 횟수의 상한(명세 5.6)
 VIEWS = (["iso", "iso2"], ["front", "right", "top", "--line"])
@@ -44,11 +44,12 @@ def render(folder: Path) -> List[Path]:
     return sorted((Path(folder) / "render").glob("*.png"))
 
 
-def run(client, src: Sources, out: Path, pairs: bool = True, rounds: int = 2, echo=print) -> dict:
-    """끝까지 돌린다. rounds: 그림을 보고 고치는 횟수. 고친 판이 실패하면 앞의 성공한 판을 결과로 둔다."""
+def run(client, src: Sources, out: Path, pairs: bool = True, rounds: int = 2, echo=print,
+        plan: Optional[dict] = None) -> dict:
+    """끝까지 돌린다. plan을 주면 목록을 새로 받지 않고 그것으로 만든다. rounds: 그림을 보고 고치는 횟수. 고친 판이 실패하면 앞의 성공한 판을 결과로 둔다."""
     out = Path(out)
     caller = Caller(client, CallLog(out, getattr(client, "name", ""), echo=echo))
-    plan, bad = make_plan(caller, src, pairs)
+    plan, bad = (plan, problems(plan)) if plan else make_plan(caller, src, pairs)
     _save(out / "plan_check.json", bad)
     best: Optional[dict] = None
     runs: List[dict] = []
