@@ -53,6 +53,7 @@ class LLMResponse:
     seconds: float = 0.0
     usage: Dict[str, Any] = field(default_factory=dict)
     model: str = ""
+    finish: str = ""         # 서버가 알려 준 끝난 까닭(length = 답이 잘림). 모르면 빈 글자
 
 
 class LLMClient(Protocol):

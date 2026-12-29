@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from .. import __version__
 from ..io.dwg import prepare_drawings
 from . import scenes as SCN
+from .library import Library, add_routes
 from .files import (UiError, default_drawings_root, folders_note, list_folders, new_upload_folder, safe_name,
                     upload_root, upload_target, work_root)
 
@@ -893,6 +894,8 @@ def create_app(cfg: dict, start: Optional[Path] = None) -> FastAPI:
             raise HTTPException(404, f"아직 없음: {name}")
         return FileResponse(p, filename=f"{safe_name(stem)}_{name}")
 
+    app.state.library = Library(cfg)
+    add_routes(app, app.state.library, STATIC / "app" / "index.html", max_mb)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
 
@@ -902,8 +905,9 @@ def serve(cfg: dict, host: str, port: int, start: Optional[Path] = None, open_br
 
     import uvicorn
     app = create_app(cfg, start)
-    url = f"http://{host}:{port}"
-    print(f"작업대: {url}  (끝내려면 Ctrl+C)")
+    base = f"http://{host}:{port}"
+    url = base if start is not None else base + "/app"      # 도면 폴더를 주면 예전 작업대를 연다
+    print(f"설비 3D: {base}/app   예전 작업대: {base}  (끝내려면 Ctrl+C)")
     if open_browser:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     uvicorn.run(app, host=host, port=port, log_level="warning")
