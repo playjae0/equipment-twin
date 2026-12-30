@@ -1,5 +1,7 @@
 # equipment-twin 작업 규칙 (사내 Claude Code용)
 
+복원 엔진 개발은 [14번 분담과 비교 기준](docs/handoff/14_사진복원과_유닛조립_병행계획.md)을 먼저 확인한다.
+
 정리 후 검증은 [Claude Code 전체 시험 가이드](docs/handoff/13_정리후_전체시험.md)를 따른다.
 
 "3D 만들기"를 이어서 할 때는 `docs/handoff/12_다음_대화_인계.md`를 먼저 읽는다. 지금 상태와 다음 할 일이 있다.
