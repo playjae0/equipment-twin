@@ -69,6 +69,7 @@ def _ui() -> Check:
         need = [
             "app/shelf.js",
             "app/parts.js",
+            "app/assembly.js",
             "app/aging.js",
             "app/cargo.js",
             "app/direct.js",

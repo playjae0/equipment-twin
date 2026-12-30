@@ -184,7 +184,7 @@ function getShape(u) { // 3D 파일을 받아 상자 대신 진짜 모양을 보
   return LIVE.shape(u).then(on => { if (!on) return; GC.clear(); IM.clear(); if (S.u === u && !S.lay) { const s = S.sel, st = snap(), sh = S.parts.length; if (sh) u.st = st; load(u); S.sel = s && P(s) ? s : null; drawLines(); ui(); if (!sh) Object.assign(orb, home3()); } else if (S.lay) layMesh(); }).catch(e => toast(e.message));
 }
 function goStep(n) { if(S.lay?.factory)n=3; S.t3 = ""; S.more = []; const o = S.lay || S.u; S.step = n; if (o.live && n === 2 && o.files.length && !o.plan && !S.busy && !S.err) setTimeout(() => { if (S.u === o && S.step === 2 && !S.busy && !o.plan) start(o, "plan"); }); o.step = Math.max(n, S.lay ? 1 : 1); S.sel = S.df = null; S.cut.ax = ""; S.tool = ""; S.hold = null; S.pick = false; S.slot = S.lay ? S.slot : null; if (!S.lay) { S.view = n === 4 ? "front" : "iso"; } else if (n === 2) setDim("2d", true); drawLines(); ui(); size(); Object.assign(orb, home3()); tw++; if (!S.lay && n === 4 && S.parts.length) { const d = S.parts.flatMap(p => diffs(p)).find(d => !d.keep); if (d) S.df = d.id; ui(); } paint(); keep(); if (o.live) store(); }
-function openTab(t) { if (S.u) store(); S.run++; S.u = S.lay = S.from = null; S.tab = t; S.examples=false; if(t==="parts") partStore.load(); S.folder = S.dir = S.q = ""; if(t==="knowledge") shelf.sync().then(()=>{if(S.tab===t&&!S.u&&!S.lay)shelf.render();}).catch(e=>toast(e.message)); S.sort = S.row = S.ren = null; S.busy = false; $("prog").hidden = true; ui(); keep(); }
+function openTab(t) { if (S.tab==="assemblies" && t!==S.tab && !assembly.canLeave()) return; if (S.u) store(); S.run++; S.u = S.lay = S.from = null; S.tab = t; S.examples=false; if(t==="parts") partStore.load(); S.folder = S.dir = S.q = ""; if(t==="knowledge") shelf.sync().then(()=>{if(S.tab===t&&!S.u&&!S.lay)shelf.render();}).catch(e=>toast(e.message)); S.sort = S.row = S.ren = null; S.busy = false; $("prog").hidden = true; ui(); keep(); }
 
 /* ---------- 관리 표 ---------- */
 const BAR = (u) => { const s = u.slots ? layStepsOf(u) : stepsOf(u); return `<span class="pg" aria-hidden="true">${s.map(x => `<i class="${x[1] ? "f" : ""}"></i>`).join("")}</span>`; };
@@ -195,6 +195,7 @@ const sorted = (l, f) => S.sort ? [...l].sort((a, b) => (f[S.sort[0]](a) > f[S.s
 const img = (s, id) => `<td class="im">${s && id ? `<button data-zoom="${id}" aria-label="크게 보기" title="크게 보기"><img alt="" src="${s}"></button>` : s ? `<img alt="" src="${s}">` : "<i>3D 없음</i>"}</td>`;
 const WHO = l => l.length ? l.join(", ") : '<span class="m">없음</span>';
 function lib() {
+  if(S.tab==="assemblies")return assembly.open();
   if(S.tab==="parts"&&!S.examples) return partStore.render();
   if(S.tab==="knowledge") return shelf.render();
   const t = S.tab, q = S.q.trim(), hit = n => n.includes(q); let side = [], rows = [], head, title, btn, pv = "", all;
@@ -241,6 +242,7 @@ function left() {
 }
 function ui() {
   partStore.clear();
+  if(S.tab!=="assemblies"||S.u||S.lay)assembly.leave();
   stopPreview();
   if (S.step !== 7 || !S.u || S.lay) motion.leave();
   const u = S.u, l = S.lay, wk = u || l; $("lib").hidden = !!wk; $("work").hidden = $("steps").hidden = !wk; for (const b of $("menu").children) b.setAttribute("aria-current", b.dataset.tab === (l ? "layouts" : u ? "units" : S.tab)); if (!wk) return lib();
@@ -576,7 +578,7 @@ const EXS = { A: ["a1", "a2", "a3", "a4", "a5", "a6"], C: ["a8"] };
 
 /* ---------- 레이아웃 ---------- */
 const uOf = s => s.unit && U.find(u => u.id === s.unit), slot = () => S.lay.slots.find(s => s.id === S.slot), LG = new Map();
-function lineMachines(u,program,nodes){
+function unitPlayer(u,program){
   const {axes,points}=program;
   const total=points.slice(1).reduce((s,p)=>s+p.seconds,0);
   function sample(t){
@@ -591,6 +593,22 @@ function lineMachines(u,program,nodes){
     return points.at(-1).values;
   }
   const scale=u.k||1;
+  return {total,apply(moving,t){
+    const q=sample(t),mats=[];
+    axes.forEach((a,j)=>{
+      const dir=V3(...a.dir).normalize(),m=new T.Matrix4();
+      if(a.kind==="rot"){
+        const pivot=V3(...a.pivot).add(V3(...(u.shift||[0,0,0])));
+        m.makeRotationAxis(dir,q[j]*Math.PI/180);
+        m.setPosition(pivot.clone().sub(pivot.clone().applyMatrix4(m)));
+      }else m.makeTranslation(...dir.multiplyScalar(q[j]/scale).toArray());
+      if(a.parent>=0)m.premultiply(mats[a.parent]);mats.push(m);
+      const g=moving[j];m.decompose(g.position,g.quaternion,g.scale);
+    });
+  }};
+}
+function lineMachines(u,program,nodes){
+  const {axes}=program,scale=u.k||1,player=unitPlayer(u,program);
   const groups=[4,8].map(i=>{
     const parent=new T.Group(),moving=axes.map(()=>new T.Group());
     parent.position.set(nodes[i][0]*1000,nodes[i][1]*1000+2200,0);
@@ -604,19 +622,7 @@ function lineMachines(u,program,nodes){
     }
     return moving;
   });
-  return gates=>groups.forEach((moving,i)=>{
-    const q=sample(gates[i]?total-gates[i].wait:0),mats=[];
-    axes.forEach((a,j)=>{
-      const dir=V3(...a.dir).normalize(),m=new T.Matrix4();
-      if(a.kind==="rot"){
-        const pivot=V3(...a.pivot).add(V3(...(u.shift||[0,0,0])));
-        m.makeRotationAxis(dir,q[j]*Math.PI/180);
-        m.setPosition(pivot.clone().sub(pivot.clone().applyMatrix4(m)));
-      }else m.makeTranslation(...dir.multiplyScalar(q[j]/scale).toArray());
-      if(a.parent>=0)m.premultiply(mats[a.parent]);mats.push(m);
-      const g=moving[j];m.decompose(g.position,g.quaternion,g.scale);
-    });
-  });
+  return gates=>groups.forEach((moving,i)=>player.apply(moving,gates[i]?player.total-gates[i].wait:0));
 }
 const factory=factoryLine({T,root:LR,refresh:()=>{dirty=true;},units:U,esc,toast:(...a)=>toast(...a),loadRig:lineMachines,
   rebuild:dim=>{
@@ -926,9 +932,10 @@ newLay({id:"aging-cell",name:"화성 · 에이징 랙과 OCV 검사",factory:tru
 newLay({id:"factory-line",name:"파우치 셀 · 검사 및 AGV 이송",factory:true,flow:true,W:60000,D:35000,step:3,blank:true});
 newLay({id:"tray-flow",name:"파우치 셀 · 순환 물류 시험",flow:true,W:16800,D:9200,step:3,blank:true});
 const shelf = createShelf({$,esc,S,U,B,F,DEF,key,ui,toast,ask,dlg,openUnit,onRows: rows=>{KN=rows;}});
+const assembly=createAssembly({$,T,U,esc,toast,DEF,edOf,cached,fixUp,unitPlayer});
 const partStore=createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit});
 if(location.hash!=="#knowledge")shelf.sync().then(()=>{if(S.tab!=="knowledge" || S.u)ui();}).catch(e=>toast(e.message));
-LIVE.onFail(m => toast(`저장하지 못했습니다. ${m}`)); init3d(); if (gl) sun.shadow.camera.far = 2600; const [h0, h1] = location.hash.slice(1).split("/"); pal(); { const u = U.find(x => x.id === h0), l = L.find(x => x.id === h0); if (u) openUnit(u, +h1 || 0); else if (l) openLay(l, +h1 || 0); else openTab(["units", "parts", "files", "knowledge", "layouts"].includes(h0) ? h0 : "units"); }
+LIVE.onFail(m => toast(`저장하지 못했습니다. ${m}`)); init3d(); if (gl) sun.shadow.camera.far = 2600; const [h0, h1] = location.hash.slice(1).split("/"); pal(); { const u = U.find(x => x.id === h0), l = L.find(x => x.id === h0); if (u) openUnit(u, +h1 || 0); else if (l) openLay(l, +h1 || 0); else openTab(["units", "parts", "files", "knowledge", "assemblies", "layouts"].includes(h0) ? h0 : "units"); }
 if (!gl) $("stage").insertAdjacentHTML("beforeend", '<p style="position:absolute;inset:auto 16px 60px;text-align:center">이 브라우저에서는 3D를 켤 수 없습니다.</p>');
 new ResizeObserver(() => { size(); draw(); }).observe($("stage")); const re = () => { IM.clear(); pal(); ui(); }; new MutationObserver(re).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme:dark)").addEventListener?.("change", re);
 if(S.lay?.aging){
