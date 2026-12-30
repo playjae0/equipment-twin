@@ -138,5 +138,7 @@ MODEL.assemblyExample={name:"예시 · 이송 스테이션",items:[
   {unit:"u5",pose:[0,0,0,0,0,0,1]},
   {unit:"u3",pose:[0,285,430,0,0,0,0.6]},
   {unit:"u6",pose:[-100,285,0,0,0,0,0.5]},
-  {unit:"u6",pose:[100,285,0,0,0,0,0.5]}
+  {unit:"u6",pose:[100,285,0,0,0,0,0.5]},
+  {unit:"u3",pose:[0,0,0,0,0,90,0.29],mount:{parent:1,part:"table",scale:0.6,
+    point:[5,0,77],normal:[0,0,1],basePoint:[0,0,0],baseNormal:[0,0,-1]}}
 ]};

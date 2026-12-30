@@ -7,6 +7,25 @@ from .files import UiError
 from .library import _read, _write
 
 
+def mount_data(value, count):
+    if not isinstance(value, dict):
+        raise UiError("장착 정보를 확인하세요")
+    parent, part, scale = (value.get(k) for k in ("parent", "part", "scale"))
+    if (type(parent) is not int or not 0 <= parent < count or not isinstance(part, str)
+            or not part.strip() or type(scale) not in (int, float) or not 0 < scale <= 1e7):
+        raise UiError("장착할 유닛과 부품을 확인하세요")
+    mount = dict(parent=parent, part=part, scale=scale)
+    for key in ("point", "normal", "basePoint", "baseNormal"):
+        v = value.get(key)
+        if (not isinstance(v, list) or len(v) != 3 or
+                not all(type(x) in (int, float) and abs(x) <= 1e7 for x in v)):
+            raise UiError("장착점 좌표를 확인하세요")
+        if key in ("normal", "baseNormal") and abs(sum(x*x for x in v) - 1) > 1e-5:
+            raise UiError("장착면 방향을 확인하세요")
+        mount[key] = v
+    return mount
+
+
 def validate(body):
     name = body.get("name")
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
@@ -23,6 +42,17 @@ def validate(body):
                 not all(type(v) in (float, int) and abs(v) <= 1e7 for v in pose) or pose[-1] <= 0):
             raise UiError("위치·각도와 양수 배율을 확인하세요")
         result.append({"unit": row["unit"], "rev": row.get("rev"), "pose": pose})
+        if "mount" in row:
+            result[-1]["mount"] = mount_data(row["mount"], len(items))
+    checked = set()
+    for index in range(len(result)):
+        chain = set()
+        while index not in checked and "mount" in result[index]:
+            if index in chain:
+                raise UiError("자기 자신이나 하위 유닛에 장착할 수 없습니다")
+            chain.add(index)
+            index = result[index]["mount"]["parent"]
+        checked.update(chain)
     return {"name": name.strip(), "items": result}
 
 
@@ -56,7 +86,16 @@ def add_assembly_routes(app, lib):
                         raise UiError("원본 형상이 변경되었거나 생성 중입니다. 다시 열어 주세요")
                 else:
                     row["rev"] = 0
-            root.mkdir(exist_ok=True)
+            for row in data["items"]:
+                mount = row.get("mount")
+                if not mount:
+                    continue
+                uid = data["items"][mount["parent"]]["unit"]
+                if uid.startswith("u-"):
+                    parts = _read(lib._dir("units", uid) / "parts.json")["parts"]
+                    if not any(p["id"] == mount["part"] for p in parts):
+                        raise UiError("장착 부품이 현재 설비에 없습니다. 다시 선택하세요")
+            root.mkdir(parents=True, exist_ok=True)
             data.update(id=key, at=time.time())
             _write(path, data)
             return data

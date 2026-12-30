@@ -21,3 +21,21 @@ def test_assemblies(tmp_path):
     with TestClient(create_app(config)) as c:
         saved, = c.get(url).json()
         assert saved["name"] == "바꾼 배치" and saved["items"] == doc["items"]
+
+
+def test_attachment_graph(tmp_path):
+    config = {"ui":{"library_dir":str(tmp_path)}}
+    url = "/api/assemblies"
+    item = dict(unit="u3",pose=[0,0,0,0,0,0,1])
+    mount = dict(parent=1,part="table",point=[1,2,3],normal=[1,0,0],basePoint=[0,0,0],
+                 baseNormal=[0,0,-1],scale=1)
+    child = item | {"mount":mount}
+    with TestClient(create_app(config)) as c:
+        def save(items):
+            return c.post(url,json=dict(name="장착",items=items))
+        assert save([child,item]).json()["items"][0]["mount"] == mount
+        for bad in ({"parent":0},{"parent":-1},{"parent":2},{"part":""},{"scale":0},
+                    {"normal":[0,0,0]},{"basePoint":[0,False,0]}):
+            assert save([item | {"mount":mount | bad},item]).status_code == 400
+        assert save([child,item | {"mount":mount | {"parent":0}}]).status_code == 400
+        assert len(c.get(url).json()) == 1
