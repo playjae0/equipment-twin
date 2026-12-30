@@ -33,9 +33,14 @@ def plan_prompt(sources: str, pairs: bool = True) -> Tuple[str, str]:
 
 
 def code_prompt(sources: str, plan: dict) -> Tuple[str, str]:
-    """(system, user). 명세 5.9의 2번."""
+    """(system, user). 목록은 초안으로 준다. 사용자가 정한 항목(me)이 있을 때만 지키라고 적고, 분리 수준은 정한 항목이 있을 때만 설명한다."""
+    s = sections()
+    rows = [p | {"me": True} if str(p.get("why") or "").startswith("알려 주신 내용:") else p for p in plan.get("parts") or []]
+    plan = plan | {"parts": rows}
+    kept = " me가 true인 항목은 사용자가 정한 것이니 버리거나 바꾸지 않는다." if any(p.get("me") for p in rows) else ""
+    modes = "\n" + s["modes"] if any(p.get("mode") for p in rows) else ""
     mats = ", ".join(f"{k}({v['name']})" for k, v in materials().items())
-    return LEAD, _fill(sections()["code"], plan=json.dumps(plan, ensure_ascii=False, indent=1), sources=sources,
+    return LEAD, _fill(s["code"], kept=kept, modes=modes, plan=json.dumps(plan, ensure_ascii=False, indent=1), sources=sources,
                        materials=mats)
 
 
@@ -49,7 +54,8 @@ def look_fix_prompt(sources: str, plan: dict, code: str, report: str, names: Lis
     system, user = code_prompt(sources, plan)
     return system, (f"{user}\n\n[네가 쓴 코드]\n```python\n{code}\n```\n\n[실행 결과]\n{report}\n\n"
                     f"첨부 그림의 뒤쪽 {len(names)}장({', '.join(names)})은 실행한 3D다. 자료와 비교해 빠진 부품, 위치·크기가 다른 부품, "
-                    "떠 있거나 파고든 부품, 단순해 보이는 부품을 고친 코드 전체를 다시 준다.")
+                    "떠 있거나 파고든 부품, 단순해 보이는 부품을 고친 코드 전체를 다시 준다. "
+                    "실행 결과에 적힌 목록과의 차이는 참고만 한다. 그림에 없어 뺀 것이면 그대로 둔다.")
 
 
 def part_fix_prompt(text: str, sources: str, names: List[str], functions: str, helpers: str, target: List[dict],

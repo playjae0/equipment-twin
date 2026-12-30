@@ -25,7 +25,12 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: python -m pip install -r requirements-dev.txt
       - run: python run.py selftest
-      - run: python -m pytest -q
+      # 3D 그림을 찍는 시험에 화면이 필요해 가상 화면(xvfb)을 쓴다. 회사 망에서는 로그 파일이 막혀 있어 실패한 시험을 검사 요약(annotation)에도 적는다.
+      - run: |
+          xvfb-run -a python -m pytest -q --tb=short -rf > pytest.txt 2>&1 && rc=0 || rc=$?
+          cat pytest.txt
+          if [ $rc -ne 0 ]; then grep -E '^(FAILED|ERROR|E  )' pytest.txt | head -9 | cut -c1-500 | sed 's/^/::error::/'; fi
+          exit $rc
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
