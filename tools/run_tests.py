@@ -2,8 +2,7 @@
 
     python tools/run_tests.py [동시 실행 수, 기본 10]
 
-시험 파일마다 프로세스 하나. SPLIT의 느린 시험은 따로 떼고, 그 파일의 나머지는 --deselect로 돌린다.
-로그: runs/test_logs/. 실패가 있으면 종료 코드 1.
+시험 파일마다 한 프로세스로 실행한다. 로그는 출력한 임시 폴더에서 확인한다.
 """
 import os
 import re
@@ -16,22 +15,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LOGS = ROOT / "runs" / "test_logs"
-SPLIT = {   # 파일 → 따로 돌릴 느린 시험
-    "test_r40_cadlink.py": ["test_scene_to_cad_vs_direct_15", "test_scene_code_runs_and_matches_100pct"],
-    "test_r26_core.py": ["test_inhouse_script", "test_models_all_run"],
-}
+LOGS = Path(tempfile.mkdtemp(prefix="eqt_logs_"))
 
 
 def shards():
-    """(이름, pytest 인자). 느린 묶음이 먼저."""
-    slow, rest = [], []
     for f in sorted((ROOT / "tests").glob("test_*.py"), key=lambda p: -p.stat().st_size):
-        rel = f"tests/{f.name}"
-        names = SPLIT.get(f.name, [])
-        slow += [(n, [f"{rel}::{n}"]) for n in names]
-        rest.append((f.stem, [rel] + [f"--deselect={rel}::{n}" for n in names]))
-    return slow + rest
+        yield f.stem, [f"tests/{f.name}"]
 
 
 def run(name, args, base):
@@ -48,7 +37,7 @@ def run(name, args, base):
 
 def main() -> int:
     jobs = int(sys.argv[1]) if len(sys.argv) > 1 else 10
-    LOGS.mkdir(parents=True, exist_ok=True)
+    print(f"시험 로그 {LOGS}", flush=True)
     base = Path(tempfile.mkdtemp(prefix="eqt_"))
     t0, total, bad = time.time(), {}, []
     try:

@@ -1,0 +1,47 @@
+const f = document.getElementById("f"), R = (k, v) => fetch("/report", { method: "POST", body: JSON.stringify({ k, v }) });
+const nap = ms => new Promise(r => setTimeout(r, ms));
+let W, D;
+const until = async (c, what, s = 40) => { for (let i = 0; i < s * 5; i++) { try { if (c()) return true; } catch {} await nap(200); } await R("FAIL", "기다림 끝: " + what); throw Error("멈춤"); };
+const ok = (c, t) => R(c ? "ok" : "FAIL", t);
+const q = s => D.querySelector(s), click = s => { const e = typeof s === "string" ? q(s) : s; if (!e) { R("FAIL", "없음 " + s); return; } e.click(); };
+const byText = (t, sel = "button") => [...D.querySelectorAll(sel)].find(e => e.offsetParent && e.textContent.trim().includes(t));
+const open = async h => { f.src = "about:blank"; await nap(200); f.src = "/t/app" + (h || ""); await until(() => { W = f.contentWindow; D = f.contentDocument; return W.__t; }, "화면 시작", 30); await nap(500); };
+const give = async list => { const dt = new DataTransfer(); for (const [k, n, t] of list) dt.items.add(new File([await (await fetch("/t/file?k=" + k)).blob()], n, { type: t })); const p = q("#pick"); p.files = dt.files; p.dispatchEvent(new Event("change", { bubbles: true })); };
+(async () => {
+  try {
+    await open(); const S = () => W.__t.S, id = await (await fetch("/t/unit")).text(); await open("#" + id + "/3"); await until(() => S().parts.length && S().u.shape, "설비", 20); await nap(600);
+    W.__t.goStep(5); await ok(!!q("#photoAdd"), "사진 단추");
+    const id0 = S().parts[0].id;
+    W.__t.tap(id0);
+    const axis = q('[data-mo="k"]');
+    axis.value = "lin"; axis.dispatchEvent(new Event("change", {bubbles:true}));
+    const id1 = S().parts[1].id;
+    W.__t.tap(id1,true);
+    click("#previewAxis"); await nap(600);
+    const mv = W.__t.M3.get(id0).mv;
+    await ok(mv.position.length()>0 && mv.position.equals(W.__t.M3.get(id1).mv.position), "선택 묶음 직선 이동");
+    click("#resetAxis"); await ok(mv.position.length()===0, "원위치");
+    W.__t.tap(id0);
+    const rot = q('[data-mo="k"]');
+    rot.value = "rot"; rot.dispatchEvent(new Event("change", {bubbles:true}));
+    click("#previewAxis"); await nap(600);
+    await ok(mv.quaternion.w < 1, "회전");
+    click("#resetAxis"); await ok(mv.quaternion.w===1, "회전 복귀");
+    const send = () => q("#say").dispatchEvent(new Event("submit", {bubbles:true,cancelable:true}));
+    q("#text").value="시험용 모호한 요청"; send();
+    await until(()=>S().u.question && !S().busy,"질문",60);
+    await ok(q("#chatTools").textContent.includes("설명이나 예시"),"설명 우선");
+    click("#chatTools button"); await ok(q("#text").value==="왼쪽","선택지");
+    send(); await until(()=>!S().busy && !S().u.question,"사진 없이 답변",60);
+    const dt=new DataTransfer(), canvas=D.createElement("canvas");
+    const blob=await new Promise(r=>canvas.toBlob(r));
+    dt.items.add(new File([blob],"test.png",{type:"image/png"}));
+    q("#chatPick").files=dt.files;
+    q("#chatPick").dispatchEvent(new Event("change",{bubbles:true}));
+    await until(()=>q("#chatTools img"),"사진 첨부");
+    q("#text").value="이 사진은 어떤가요?";
+    send(); await until(()=>!S().busy && !S().u.question,"답변",60);
+    await ok(q("#log img") && S().u.rev===1 && !S().err,"첨부 기록 및 원본 유지");
+  } catch (e) { await R("FAIL",String(e.stack||e)); }
+  await R("DONE","");
+})();
