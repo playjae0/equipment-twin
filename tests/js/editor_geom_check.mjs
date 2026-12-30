@@ -1,9 +1,10 @@
 // R38: editor_geom.js(three.js 형상)의 외곽이 editor_core.localBox(= build.local_solid)와 같은지.
 // node editor_geom_check.mjs <three 폴더가 든 node_modules의 부모 폴더>/editor_geom.js
+import { pathToFileURL } from "node:url";
 import { createRequire } from "module";
 const require = createRequire(import.meta.url);
 const [geomPath, corePath] = process.argv.slice(2);
-const G = await import(geomPath);
+const G = await import(pathToFileURL(geomPath).href);
 const C = require(corePath);
 const THREE = await import("three");
 const shapes = [
