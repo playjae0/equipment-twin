@@ -32,6 +32,7 @@ from ..make import dims, facts, fix, loop, knowledge
 from ..make.plan import problems
 from ..make.prompt import materials
 from .files import UiError, safe_name
+from .shelf import Shelf, folder
 
 IMAGE = (".png", ".jpg", ".jpeg")
 DRAWING = (".dxf", ".dwg")
@@ -107,6 +108,7 @@ class Library:
         self.cfg, self.root = cfg, Path(r) if r else ROOT / "library"
         self.client_factory = client_factory
         self.lock = threading.RLock()
+        self.shelf = Shelf(self.root, _write)
         self.jobs: Dict[str, dict] = {}
 
     # ---- 공통 ------------------------------------------------------------------------------------------
@@ -198,6 +200,8 @@ class Library:
                 ext = Path(row["n"]).suffix
                 n = safe_name(new["n"], row["n"])
                 row["n"] = n if Path(n).suffix.lower() == ext.lower() else n + ext
+            if "dir" in new:
+                row["dir"] = folder(new["dir"])
             row |= {k: new[k] for k in ("note", "mk") if k in new}
             _write(p, row)
             return row
@@ -210,6 +214,8 @@ class Library:
         """휴지통으로 옮긴다."""
         with self.lock:
             src = self._dir(kind, i)
+            if self.shelf.linked(i):
+                raise UiError("지식 저장소에서 참고 연결을 먼저 해제해 주세요.")
             if kind == "units" and self._busy(i):
                 raise UiError("만드는 중인 설비입니다. 멈춘 뒤에 지워 주세요")
             if kind == "files":
@@ -236,7 +242,7 @@ class Library:
         for f in files:
             self._dir("files", f)
         d = self._new("units")
-        _write(d / "unit.json", {"id": d.name, "name": str(name).strip()[:80] or "새 설비", "dir": str(folder)[:40],
+        _write(d / "unit.json", {"id": d.name, "name": str(name).strip()[:80] or "새 설비", "dir": str(folder)[:160],
                                  "files": files, "step": 1, "d": _now(), "at": time.time(), "real": real, "rev": 0,
                                  "vers": [], "st": None, "k": 1, "mo": {}, "msgs": []})
         return self.unit(d.name)
@@ -531,7 +537,8 @@ class Library:
             about += [f"{Path(f['n']).stem} {f.get('note') or ''}" for f in rows]
             if plan:
                 about += [str(plan.get("machine") or "")] + [str(p.get("name")) for p in plan.get("parts") or []]
-        job["know"] = knowledge.pick(self.root / "knowledge", " ".join(about), fill=job["kind"] == "plan" or not plan)
+        with self.lock:
+            job["know"] = self.shelf.pick(" ".join(about), fill=job["kind"] == "plan" or not plan)
         return knowledge.text(job["know"])
 
     @staticmethod
@@ -574,6 +581,12 @@ class Library:
         elif got.get("best") or (got.get("reply") and not got["runs"]):
             _write(d / "question.json", {})
         job["learn"] = got.get("note", "")
+        if isinstance(job["learn"], str) and job["learn"]:
+            try:
+                with self.lock:
+                    self.shelf.change({"text": job["learn"], "refs": [{"id": d.name}]}, chat=True, suggestion=True)
+            except (OSError, UiError):
+                job["note"] = "지식 후보를 저장하지 못했습니다. 고치기 결과와 별도로 저장소를 확인해 주세요."
         if got["reply"] and not got["runs"]:
             job["did"] = got["reply"]
             return
@@ -725,18 +738,15 @@ def add_routes(app: FastAPI, lib: Library, page: Path, max_mb: float) -> None:
         return lib.working()
 
     @app.get("/api/knowledge")
-    def known():
-        return {"rows": knowledge.rows(lib.root / "knowledge")}
+    def known(full: bool = False):
+        with lib.lock:
+            return lib.shelf.view(lib.shelf.load(), full)
 
     @app.post("/api/knowledge")
     async def know(req: Request):
         b = await body(req)
         with lib.lock:
-            try:
-                (knowledge.drop if b.get("drop") else knowledge.add)(lib.root / "knowledge", str(b.get("text") or ""))
-            except ValueError as e:
-                raise UiError(str(e)) from e
-        return known()
+            return lib.shelf.change(b, chat="op" not in b)
 
     @app.get("/api/library")
     def everything():

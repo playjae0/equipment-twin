@@ -13,7 +13,7 @@ const LIVE = (() => {
   const unitUrl = (u, tail = "") => `/api/units/${u.id}${tail}`;
 
   /* ---------- 받은 것을 화면의 모양으로 ---------- */
-  const file = f => ({ live: true, id: f.id, n: f.n, kb: f.kb, d: f.d, note: f.note || "", mk: f.mk || undefined, pv: [f.kind, []], read: f.read, w: f.w, h: f.h });
+  const file = f => ({ live: true, id: f.id, dir: f.dir || "", n: f.n, kb: f.kb, d: f.d, note: f.note || "", mk: f.mk || undefined, pv: [f.kind, []], read: f.read, w: f.w, h: f.h });
   const ID = (u, pid) => `${u.id}:${String(pid).replace(/[^\w-]/g, "_")}`;
   const words = n => [n, ...n.split(/[\s,()·/]+/).filter(w => w.length > 1)];
   const motion = m => { if (!m || typeof m !== "object") return null; const k = /회전/.test(m.type) ? "rot" : /직선/.test(m.type) ? "lin" : "", ax = (String(m.axis || "").match(/[XYZ]/i) || ["X"])[0].toLowerCase(); return k ? { k, ax, driver: m.driver || "", by: m.by || "" } : null; };

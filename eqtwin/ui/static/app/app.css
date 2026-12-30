@@ -160,3 +160,29 @@ td select{min-width:78px}
 #motionPanel summary{cursor:pointer;padding:10px 12px;font-weight:600}
 #motionPanel .directBox b{margin-right:auto}
 #motionPanel .directBox .main{background:#077962;color:white}
+
+.sFolders b{font-weight:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sFolders button{gap:6px}
+.sFolders{margin-bottom:16px}
+.sList .bar,.sTools,#sTalk,.sActions{display:flex;align-items:center;gap:10px}
+.sList .bar .btn{margin-left:auto}
+#sTalk{background:var(--pane);padding:12px;border-radius:8px;margin-top:8px}
+#sAsk,#sSearch{flex:1;width:auto}
+.sTools{margin:18px 0 10px}
+#sRows{display:grid;gap:8px;padding-bottom:24px}
+#sRows button{display:grid;gap:6px;text-align:left;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow-wrap:anywhere}
+#sRows button:hover{background:var(--pane)}
+#sRows button[aria-current=true]{border-color:var(--acc);background:var(--sel)}
+#sRows strong,.sText{font-size:15px;line-height:1.65;font-weight:500}
+.sBadge{display:inline-block;padding:2px 7px;border-radius:5px;background:var(--hair);color:var(--mute);margin-right:6px}
+.sBadge[data-state="확인됨"]{color:var(--ok);background:color-mix(in srgb,var(--ok) 10%,var(--bg))}
+.sBadge[data-state="검토 대기"]{color:var(--guess);background:color-mix(in srgb,var(--guess) 12%,var(--bg))}
+.sDetails h3{margin-top:22px}
+.sDetails p{margin:12px 0}
+.sActions{flex-wrap:wrap;margin-top:20px}
+.sEdit,.sEdit label{display:grid;gap:8px}
+.sEdit{gap:12px}
+.sEdit input,.sEdit textarea,.sEdit select{width:100%}
+.sEdit #sPart{width:70%}
+.sDetails a{color:var(--acc)}
+@media(max-width:900px){.sFolders{display:flex;margin:0}.sTools{flex-wrap:wrap}}
