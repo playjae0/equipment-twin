@@ -263,3 +263,17 @@ def test_mode_question_and_generation():
         assert '"mode": "일체형"' in text and "현재 mode" in text
     row.update(ask={"kind": "mode", "q": "분리할까요?"}, mode=None)
     assert plan.problems(data)
+
+def test_list_is_a_draft_but_people_decide():
+    """목록은 초안이다. 사용자가 정한 항목만 지키게 하고, 분리 수준은 정한 항목이 있을 때만 설명한다."""
+    data = copy.deepcopy(PLAN)
+    text = prompt.code_prompt("", data)[1]
+    assert "초안" in text and "하나도 빼지 않는다" not in text
+    assert "me가 true" not in text and "일체형" not in text and "{{" not in text
+    data["parts"][0]["me"] = True
+    assert "me가 true인 항목은" in prompt.code_prompt("", data)[1]
+    old = copy.deepcopy(PLAN)
+    old["parts"][3]["why"] = "알려 주신 내용: 무엇으로 움직이나요? 벨트"       # me를 쓰기 전에 답한 목록
+    assert "me가 true인 항목은" in prompt.code_prompt("", old)[1] and "me" not in old["parts"][3]
+    ask = prompt.plan_prompt("")[1]
+    assert "일체형" not in ask and '"mode"' not in ask

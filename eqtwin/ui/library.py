@@ -297,6 +297,10 @@ class Library:
                     r["parts"] = [i for i, f in fn.items() if f in r["fns"]]
                 found = _read(d / "plan_match.json", {"rows": []})
                 out["miss"] = [r["name"] or r["id"] for r in found["rows"] if r["state"] == "missing"]
+                mine = {p["id"] for p in (plan or {}).get("parts") or [] if p.get("me")}
+                out["lost"] = [r["name"] or r["id"] for r in found["rows"] if r["state"] == "missing" and r["id"] in mine]     # 사용자가 정한 항목
+                more = set(found.get("extra") or [])
+                out["added"] = list(dict.fromkeys(p["name"] for p in made["parts"] if p["id"] in more))
                 out["off"] = [{"name": r["name"], "want": r["want"], "got": r["got"]} for r in found["rows"]
                               if r["state"] == "qty"]
             return out
@@ -432,7 +436,7 @@ class Library:
 
     def start(self, i: str, kind: str, text: str = "", ids: Optional[List[str]] = None, pts: Optional[list] = None,
               marks: Optional[list] = None, values: Optional[dict] = None, photos=None, max_calls: Optional[int] = None) -> dict:
-        """kind: plan(부품 목록만) | build(목록이 있으면 3D까지, 없으면 목록에서 멈춤) | fix(말 한마디. 물음이면 답하고, 고치라는 말이면 그 부품만 고침)."""
+        """kind: plan(부품 목록만) | build(목록이 있으면 3D까지, 없으면 목록에서 멈춤) | look(지금 3D를 사진과 한 번 비교해 고침) | fix(말 한마디. 물음이면 답하고, 고치라는 말이면 그 부품만 고침)."""
         if max_calls is not None and (type(max_calls) is not int or max_calls < 1):
             raise UiError("호출 상한은 1 이상의 정수로 지정하세요")
         with self.lock:
@@ -462,7 +466,9 @@ class Library:
                     raise UiError("먼저 3D를 만들어 주세요")
                 if not text.strip() or not set(ids or []) <= have:
                     raise UiError("고칠 내용을 써 주세요")
-            if kind in ("dims", "name") and not (d / "code" / "unit.py").exists():
+            if kind == "look" and not any((_read(self.root / "files" / f / "file.json") or {}).get("kind") == "photo" for f in _read(d / "unit.json")["files"]):
+                raise UiError("비교할 사진이 없습니다")
+            if kind in ("dims", "name", "look") and not (d / "code" / "unit.py").exists():
                 raise UiError("먼저 3D를 만들어 주세요")
             client = None if kind == "dims" else self._client()     # 숫자만 바꾸는 일은 모델을 부르지 않는다
             if client is None and kind != "dims":
@@ -517,6 +523,8 @@ class Library:
         src.text += self._know(d, job, u, rows, planning)
         if job["kind"] == "fix":
             return self._fix(d, job, client, run, res, src, plan, source)
+        if job["kind"] == "look":
+            return self._look(d, job, client, run, res, src, plan or {"parts": []}, source, u)
         if planning:
             _say(job, "부품 목록을 만드는 중")
             got = loop.plan_only(client, src, run, echo=None)
@@ -542,6 +550,21 @@ class Library:
         if not got["best"]:
             last = got["runs"][-1]["error"] if got["runs"] else "모델의 답에 코드가 없음"
             raise UiError(f"3D를 만들지 못했습니다. 코드를 {len(got['runs'])}번 실행했지만 모두 오류가 났습니다. 마지막 오류: {str(last)[:160]}")
+
+    def _look(self, d: Path, job: dict, client, run: Path, res: dict, src, plan: dict, source: list, u: dict) -> None:
+        """사진과 지금 3D를 한 번 비교해 고친다. 사람이 말로 고친 것은 되돌리지 않게 알려 준다."""
+        said = [v["t"] for v in u["vers"] if v["t"].startswith(("말로 고침: ", "치수: "))][:20]
+        if said:
+            src.text += "\n사용자가 이미 고친 것(되돌리지 않는다): " + json.dumps(said[::-1], ensure_ascii=False)
+        before = len(_read(d / "parts.json")["parts"])
+        got = loop.look(client, src, d, run / "make", plan, tell=lambda t: _say(job, t))
+        res["runs"] = got["runs"]
+        if not got["best"]:
+            raise UiError(f"고치지 못해 앞의 3D를 그대로 두었습니다. 마지막 문제: {str(got['error'])[:160]}")
+        job["ids"] = got["changed"]
+        job["did"] = (f"사진과 비교해 한 번 고쳤습니다. 바뀌거나 더한 부품 {len(got['changed'])}개, 전체 부품 {before}개 → {got['best']['stats']['items']}개. "
+                      f"쓴 토큰은 입력 {sum(x[2] for x in job['log']):,}, 출력 {sum(x[3] for x in job['log']):,}입니다. 마음에 들지 않으면 되돌리기라고 말해 주세요.")
+        self._publish(d, got["best"], plan, source, res, keep=True)
 
     def _dims(self, d: Path, job: dict, client, run: Path, res: dict, plan: dict, source: list) -> None:
         """숫자만 바꾸기(dims) 또는 숫자에 이름 붙이기(name)."""
@@ -571,7 +594,7 @@ class Library:
             if plan:
                 about += [str(plan.get("machine") or "")] + [str(p.get("name")) for p in plan.get("parts") or []]
         with self.lock:
-            if job["kind"] in ("plan", "build"):
+            if job["kind"] in ("plan", "build", "look"):
                 from .context import select
                 return select(self.shelf, self.root, _read, u.get("references"), plan, " ".join(about), job)
             chosen = self.shelf.select(" ".join(about), fill=False)
@@ -705,7 +728,7 @@ class Library:
                 u = _read(d / "unit.json")
                 n = (u["vers"][0]["n"] if u["vers"] else 0) + 1
                 self._put(d, d / "versions" / str(n))
-                self._version(u, ("말로 고침: " if job["kind"] == "fix" else "치수: ") + job["ask"][:60] if job["kind"] in ("fix", "dims", "name") else "다시 만듦" if u["vers"] else "처음 만듦", n)
+                self._version(u, ("말로 고침: " if job["kind"] == "fix" else "치수: ") + job["ask"][:60] if job["kind"] in ("fix", "dims", "name") else "사진과 비교해 고침" if job["kind"] == "look" else "다시 만듦" if u["vers"] else "처음 만듦", n)
                 _write(d / "unit.json", u)
             if job["error"]:                    # 앞의 성공한 판은 남아 있다
                 job["note"], job["error"] = f"3D는 만들었지만 그림을 보고 고치는 일은 끝내지 못했습니다. {job['error']}", ""
@@ -884,6 +907,10 @@ def add_routes(app: FastAPI, lib: Library, page: Path, max_mb: float) -> None:
     @app.post("/api/units/{i}/build")
     def build(i: str, max_calls: Optional[int] = None):
         return lib.start(i, "build", max_calls=max_calls)
+
+    @app.post("/api/units/{i}/look")
+    def look(i: str, max_calls: Optional[int] = None):
+        return lib.start(i, "look", max_calls=max_calls)
 
     @app.post("/api/units/{i}/fix")
     async def fix_part(i: str, req: Request, max_calls: Optional[int] = None):

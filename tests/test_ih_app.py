@@ -441,3 +441,36 @@ def test_size_guide(app):
     assert f"설비 전체의 크기: 가로(X) {now[0] * 2:g} mm, 폭(Y) {round(now[1] * 2)} mm, 높이(Z) {round(now[2] * 2)} mm" in seen[-1]
     s = app.patch(url, json={"real_y": 77, "real": "이상한 값"}).json()
     assert s["want"][1] == 77 and all(type(v) in (int, float) for v in s["want"])
+
+def test_look_once_when_asked(app):
+    """사진과 비교해 고치기는 누를 때만 한 번 부른다. 실패하면 앞의 3D를 둔다. 되돌릴 수 있다."""
+    u, _ = unit(app)
+    assert app.post(f"/api/units/{u['id']}/look").status_code == 400            # 아직 3D가 없음
+    finish(app, u)
+    plan = app.get(f"/api/units/{u['id']}").json()["plan"]
+    plan["parts"].append({"id": "lamp", "name": "표시등", "qty": 1, "seen": True, "conf": "보통", "why": "시험", "links": []})
+    plan["parts"].append({"id": "door", "name": "문", "qty": 1, "seen": True, "conf": "보통", "why": "시험", "links": [], "me": True})
+    assert app.put(f"/api/units/{u['id']}/plan", json=plan).status_code == 200
+    finish(app, u)
+    v = app.get(f"/api/units/{u['id']}").json()
+    assert v["miss"] == ["표시등", "문"] and v["lost"] == ["문"] and v["added"] == []
+    seen = []
+
+    def better(req):
+        seen.append(req.messages[-1].text)
+        return code(CODE.replace(".box(100, 60, 8,", ".box(100, 60, 12,").replace("def build():", """def g_lamp():
+    return [dict(id="buzzer", no=0, name="부저", mat="red", basis="자료", why="그림", shape=cq.Workplane("XY").circle(5).extrude(20).translate((20, 0, 60)))]
+
+
+def build():""").replace("g_table() + g_drive()", "g_table() + g_drive() + g_lamp()"))
+    app.lib.client_factory = lambda: ScriptClient(fn=better)
+    s = finish(app, u, "look")
+    assert not s["error"] and s["calls"] == 1 and len(seen) == 1 and "[네가 쓴 코드]" in seen[0]
+    assert set(s["ids"]) == {"table", "buzzer"} and f"출력 {s['tok'][1]:,}" in s["did"]
+    n = app.get(f"/api/units/{u['id']}").json()
+    assert n["rev"] == v["rev"] + 1 and n["added"] == ["부저"] and n["vers"][0]["t"] == "사진과 비교해 고침"
+    app.lib.client_factory = lambda: ScriptClient(fn=lambda r: "코드가 없는 답")
+    assert finish(app, u, "look")["error"]
+    assert app.get(f"/api/units/{u['id']}").json()["rev"] == n["rev"]
+    back = app.post(f"/api/units/{u['id']}/restore", json={"n": n["vers"][1]["n"]}).json()
+    assert back["bbox"] == v["bbox"] and back["added"] == []
