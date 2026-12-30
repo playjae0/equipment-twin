@@ -244,6 +244,17 @@ def test_failures_keep_last_good(app):
     assert app.post(f"/api/units/{e['id']}/plan").status_code == 400                   # 자료가 없음
 
 
+def test_request_can_lower_call_limit(app):
+    u, _ = unit(app)
+    prefix = f"/api/units/{u['id']}"
+    assert app.post(prefix + "/plan?max_calls=0").status_code == 400
+    finish(app, u, "plan?max_calls=1")
+    app.lib.client_factory = lambda: ScriptClient(fn=lambda r: code("def build():\n    return 1 / 0\n"))
+    app.lib.cfg["make"]["max_calls"] = 2
+    assert finish(app, u, "build?max_calls=1")["calls"] == 1
+    assert finish(app, u, "build?max_calls=3")["calls"] == 2
+
+
 def test_stop_and_one_at_a_time(app):
     u, _ = unit(app)
     v, _ = unit(app)
@@ -291,3 +302,67 @@ def test_marks_reach_the_model(tmp_path):
     got = json.loads(s.text.split("번): ", 1)[1].split("\n")[0])
     assert got["target"] == [.1, .1, .6, .6] and got["marks"][2]["link"] == [1, 2] and got["marks"][1]["memo"] == "이 롤러만 구동"
     assert len(facts.load([tmp_path / "p.png"], info=[{"name": "a", "marks": None}]).images) == 1
+
+
+def test_question_photo_followup(app, monkeypatch):
+    monkeypatch.setattr(fix, "closeup", lambda folder, parts: [])
+    u, f = unit(app)
+    finish(app, u)
+    finish(app, u)
+    url = f"/api/units/{u['id']}"
+    extra = app.post("/api/files?name=detail.png", content=png(90, 65)).json()["id"]
+    seen = []
+    replies = [talk("물음", ["drive"], reply="몇 mm 올릴까요?", choices=["10", "20", "20"], photo=True),
+               talk("답", reply="확인했습니다"), talk("물음")]
+    def reply(r):
+        seen.append(r.messages[-1])
+        return replies.pop(0)
+    app.lib.client_factory = lambda: ScriptClient(fn=reply)
+
+    def send(text, **extra):
+        assert app.post(url + "/fix", json={"text": text, **extra}).status_code == 200
+        app.lib.jobs[u["id"]]["thread"].join(30)
+        state = app.get(url + "/state").json()
+        assert not state["busy"] and not state["error"]
+        return app.get(url).json()
+
+    assert app.post(url + "/fix", json={"text": "x", "photos": [extra]*4}).status_code == 400
+    first = send("조금 올려줘", photos=[extra])
+    q = first["question"]
+    assert q["choices"] == ["10", "20"] and q["photo"] and q["ids"] == ["drive"]
+    assert q["photos"] == [extra] and first["files"] == [f["id"]] and first["rev"] == 1
+    second = send("20")
+    assert not second["question"] and not second["stale"] and second["rev"] == 1
+    assert "조금 올려줘" in seen[1].text and "몇 mm 올릴까요?" in seen[1].text
+    assert len(seen[1].images) == len(seen[0].images) == 2
+    assert send("다시")["question"] and len(seen[2].images) == 1
+    assert app.delete(url + "/question").status_code == 200
+    assert not app.get(url).json()["question"]
+
+
+def test_motion_program(app):
+    u, _ = unit(app)
+    finish(app, u)
+    finish(app, u)
+    url = f"/api/units/{u['id']}/motion"
+    a = dict(name="이동", kind="lin", members=["table"], parent=-1, min=-20, max=50,
+             dir=[1, 0, 0], pivot=[0, 0, 0])
+    b = dict(a, name="회전", kind="rot", members=["drive"], parent=0)
+    points = [dict(values=[0, 0], seconds=1), dict(values=[50, -20], seconds=2)]
+    data = dict(axes=[a, b], points=points, mode="smooth")
+    assert app.get(url).json()["program"] is None
+    assert app.put(url, json=dict(data, rev=1)).status_code == 200
+    for patch in [dict(rev=2), dict(axes=[a, a]), dict(axes=[a, dict(b, parent=1)]),
+                  dict(axes=[a, dict(b, members=["unknown"])]), dict(axes=[a, dict(b, dir=[0,0,0])]),
+                  dict(points=[dict(values=[51, 0], seconds=1)]), dict(points=[dict(values=[0, 0], seconds=0)])]:
+        assert app.put(url, json=dict(data, rev=1) | patch).status_code == 400
+    assert app.get(url).json() == dict(rev=1, program=data)
+    product = dict(kind="tray", size=[350, 250, 35], at=[0, 0, 0], angle=0)
+    transfer = dict(data, products=[product], gripper="jaw",
+                    points=[dict(points[0], grip=0), dict(points[1], grip=-1)])
+    assert app.put(url, json=dict(transfer, rev=1)).status_code == 200
+    for patch in [dict(products=[]), dict(products=[dict(product, size=[1, 0, 1])]),
+                  dict(points=[dict(points[0], grip=-1)]), dict(gripper="unknown"),
+                  dict(points=[dict(row, grip=0) for row in points])]:
+        assert app.put(url, json=dict(transfer, rev=1) | patch).status_code == 400
+    assert app.get(url).json()["program"] == transfer

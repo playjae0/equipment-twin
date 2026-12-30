@@ -127,3 +127,36 @@ td select{min-width:78px}
 .g3 div{display:flex;gap:6px;align-items:center;margin:2px 0 6px}.g3 label{display:flex;align-items:center;gap:3px;flex:1}.g3 input{width:100%;height:24px;padding:0 4px}
 .dims label{display:flex;align-items:center;gap:8px;padding:2px 0}.dims label span{flex:1}.dims input{width:86px;height:26px;padding:0 6px;text-align:right}.dims small{width:24px;color:var(--mute)}.dims input.ch{border-color:var(--acc);background:var(--sel)}
 .know>div{display:flex;gap:8px;align-items:flex-start;padding:3px 0}.know>div span{flex:1}.know small{display:block;color:var(--mute)}.know .on{font-weight:600}.know .lk{padding:0;white-space:nowrap}
+
+#chatTools:not(:empty){padding:6px 10px;max-height:120px;overflow:auto;flex-shrink:0;border-top:1px solid var(--line)}
+#chatTools .btn{margin:3px;padding:3px 6px;height:auto}
+#chatTools img,#log img{width:48px;height:38px;object-fit:cover;vertical-align:middle;margin-right:4px}
+#say input{min-width:0}#photoAdd{white-space:nowrap;padding:0 6px}
+
+#motionPanel .mpRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0}
+#motionPanel input[type=number]{width:72px;min-width:0}
+#motionPanel input[type=range]{flex:1;min-width:72px;width:90px;accent-color:var(--acc)}
+#motionPanel .mpAxis{padding:5px 8px;border-left:3px solid var(--line);margin-bottom:6px}
+#motionPanel .mpAxis.selected{background:var(--stage);border-color:var(--acc)}
+#motionPanel select{min-width:50px;max-width:144px}
+#motionPanel .btn{padding:0 8px;white-space:nowrap}
+#motionPanel .mpRow .lk{margin-right:auto}
+#motionPanel .p{overflow-wrap:anywhere}
+#mpName{width:100%}
+#steps{overflow-x:auto}
+
+.teaching{border-bottom:1px solid var(--line);line-height:1.55}
+.teaching details,.teaching p{margin:5px 0}
+.teaching summary{cursor:pointer;color:var(--acc)}
+.teaching select{max-width:155px}
+.teaching button{margin:3px 0}
+
+#directTools{position:absolute;z-index:7;width:0;height:0;overflow:visible;pointer-events:none}
+#directTools button{position:absolute;pointer-events:auto;touch-action:none;display:grid;place-items:center;width:30px;height:30px;border:2px solid white;background:#077962;color:white;box-shadow:0 1px 5px #14243155;border-radius:50%;font-size:19px;cursor:grab;transform:translate(-50%,-50%)}
+#directTools [data-grab=z]{top:-45px;background:#175aba;cursor:ns-resize}
+#directTools [data-grab=r]{left:45px;background:#6650a5;cursor:ew-resize}
+#directTools.blocked button{background:#b73522}
+#motionPanel .directBox{background:var(--stage);border-left:3px solid #077962}
+#motionPanel summary{cursor:pointer;padding:10px 12px;font-weight:600}
+#motionPanel .directBox b{margin-right:auto}
+#motionPanel .directBox .main{background:#077962;color:white}

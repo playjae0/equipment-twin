@@ -47,7 +47,7 @@ function mesh(p) { // 부품 하나: 움직임 묶음 > 고친 값 묶음 > 면,
   G.add(face, line, caps); mv.add(G); root.add(mv); scene.add(cap); M3.set(p.id, { mv, G, face, line, caps, cap }); setEd(p);
 }
 function span() { // 가장 긴 대각선(최소 700)
-  SZ = S.lay ? 700 : Math.max(700, bounds(null, true).getSize(V3()).length() * S.k); const w = SZ / 700; Object.assign(cam, { near: 10 * w, far: 12000 * w }); Object.assign(oc, { near: w, far: 8000 * w }); cam.updateProjectionMatrix(); if (!gl) return;
+  SZ = S.lay ? (S.lay.aging?1750:S.lay.factory?7000:700) : Math.max(700, bounds(null, true).getSize(V3()).length() * S.k); const w = SZ / 700; Object.assign(cam, { near: 10 * w, far: 12000 * w }); Object.assign(oc, { near: w, far: 8000 * w }); cam.updateProjectionMatrix(); if (!gl) return;
   grid.scale.setScalar(w); sun.position.set(-380, -620, 900).multiplyScalar(w); Object.assign(sun.shadow.camera, { left: -560 * w, right: 560 * w, top: 560 * w, bottom: -560 * w, near: 100 * w, far: 2600 * w }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.normalBias = 1.2 * w; dirty = true;
 }
 function fixUp(G, p, e) { const b = p.gb, c = V3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.min.z), i = (e.t || 1) === 1 ? -1 : thin(p); G.scale.setScalar(e.s); if (i >= 0) G.scale.setComponent(i, e.s * e.t); G.position.copy(c).sub(c.clone().multiply(G.scale)).add(V3(...e.d)); G.updateMatrix(); }
@@ -77,7 +77,7 @@ function drawLines() { // 도면 선: 도면에서 읽은 부품의 원래 윤�
   DL4.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); DL4.clear(); if (!cmp() || S.u.live || !sheet(S.u)) return;
   for (const p of S.parts) if (p.src === "draw" && !p.todo) { const g = p.def.geo(1), l = new T.LineSegments(new T.EdgesGeometry(g, 28), new T.LineDashedMaterial({ color: 0x1d5bbf, dashSize: 7, gapSize: 4, depthTest: false, transparent: true })); l.computeLineDistances(); l.renderOrder = 99; DL4.add(l); g.dispose(); }
 }
-function bounds(ids, raw) { if (S.lay) return new T.Box3(V3(-S.lay.W / 2, -S.lay.D / 2, 0).multiplyScalar(LK), V3(S.lay.W / 2, S.lay.D / 2, S.dim === "2d" ? 1 : 700).multiplyScalar(LK)); const b = new T.Box3(); for (const p of S.parts) if (p.box && (ids ? ids.includes(p.id) : !p.ed.off)) b.union(raw ? p.gb : p.box); return b.isEmpty() ? new T.Box3(V3(-300, -130, 0), V3(300, 130, 160)) : b; }
+function bounds(ids, raw) { if(S.lay?.aging){LR.updateMatrixWorld(true);const a=aging.bounds();if(a&&!a.isEmpty())return a;} if (S.lay) return new T.Box3(V3(-S.lay.W / 2, -S.lay.D / 2, 0).multiplyScalar(LK), V3(S.lay.W / 2, S.lay.D / 2, S.dim === "2d" ? 1 : S.lay.aging?6500:700).multiplyScalar(LK)); const b = new T.Box3(); for (const p of S.parts) if (p.box && (ids ? ids.includes(p.id) : !p.ed.off)) b.union(raw ? p.gb : p.box); return b.isEmpty() ? new T.Box3(V3(-300, -130, 0), V3(300, 130, 160)) : b; }
 function setCut() {
   const { ax, at } = S.cut; if (!ax) return; const b = bounds(), lo = b.min[ax], v = (lo + (b.max[ax] - lo) * at) * S.k, n = V3(), k = ax === "y"; n[ax] = k ? 1 : -1; plane.normal.copy(n); plane.constant = k ? -v : v;
   for (const { cap } of M3.values()) { cap.scale.setScalar(Math.max(1, SZ / 700)); cap.position.set(0, 0, 0); cap.position[ax] = v; cap.quaternion.setFromUnitVectors(V3(0, 0, 1), n.clone().negate()); } S.cut.mm = Math.round(v - lo * S.k); dirty = true;
@@ -100,7 +100,7 @@ function go(to) {
 }
 const LV = { "2d": [-Math.PI / 2, .001], "3d": [-1.15, .92] }, home3 = () => S.lay ? fitTo(...LV[S.dim]) : fitTo(...VIEWS[S.view]);
 function size() { const w = $("stage").clientWidth, h = $("stage").clientHeight; if (!w || !h) return; if (gl) R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
-function draw() { if (!dirty || $("work").hidden || !$("page").hidden) return; dirty = false; place(); if (gl) R.render(scene, live()); pins(); ticks(); }
+function draw() { if (!dirty || $("work").hidden || !$("page").hidden) return; dirty = false; place(); if (gl) R.render(scene, live()); if(S.step===7) motion.display(); pins(); ticks(); }
 
 /* ---------- 목록과 미리 보기에 쓰는 그림 ---------- */
 const GC = new Map(), cached = (id, v = 1) => { const k = id + v; if (!GC.has(k)) { const g = DEF(id).geo(v); g.computeBoundingBox(); GC.set(k, { g, e: new T.EdgesGeometry(g, 28) }); } return GC.get(k); };
@@ -170,13 +170,13 @@ const snap = () => Object.fromEntries(S.parts.map(p => [p.id, { ...p.ed, d: [...
 const store = () => { const u = S.u; if (!u) return; if (u.live && S.busy) return; if (!S.parts.length) return u.live && LIVE.save(u); u.st = snap(); u.bad = null; u.k = S.k; u.srcs = Object.fromEntries(S.parts.map(p => [p.id, p.src])); u.todo = S.parts.filter(p => p.todo).map(p => p.id); if (u.live) LIVE.save(u); };
 const ver = t => { const o = S.lay || S.u; if (o.live) { o.st = snap(); o.k = S.k; LIVE.save(o, t).then(s => { if (!s) return; o.vers = s.vers; o.d = s.d; if (S.u === o) { steps(); if (S.step === 6) ui(); } }); return; } o.d = now(); o.vers.unshift({ n: (o.vers[0]?.n || 0) + 1, d: o.d, t, st: S.lay ? S.lay.slots.map(s => ({ ...s })) : snap(), k: S.k }); store(); };
 const stepsOf = u => { if (u.live) { const m = u.ids.length > 0; return [["자료 넣기", u.files.length > 0], ["읽은 내용", !!u.plan && !u.oldPlan], ["3D 만들기", m && !u.stale], ["도면과 비교", false, 0], ["고치기", m && u.vers.length > 1], ["저장", m]]; } const n = u.ids.length ? badN(u) : 0, m = u.ids.length && !u.todo?.length; return [["자료 넣기", u.files.length > 0], ["읽은 내용", u.files.length > 0 && (u.step > 1 || !!u.ids.length)], ["3D 만들기", !!m], ["도면과 비교", m && sheet(u) && !n && (u.step >= 4 || u.vers.length > 1), m && sheet(u) ? n : 0], ["고치기", m && !n && u.vers.length > 1], ["저장", !!m]]; };
-const layStepsOf = l => [["배치도 넣기", !!l.file], ["자리 정하기", l.slots.length > 0], ["설비 놓기", l.slots.some(s => s.unit)], ["저장", l.slots.length > 0]];
+const layStepsOf = l => [["배치도 넣기", !!l.file], ["자리 정하기", l.slots.length > 0], [l.aging?"유닛 조립":l.flow?"물류 시험":"설비 놓기", l.flow||l.slots.some(s => s.unit)], ["저장", l.slots.length > 0]];
 const LOG = { u1: [["me", "커플링이 볼스크류보다 높아 보여. 맞춰 줘"], ["ai", "커플링을 볼스크류 높이에 맞췄습니다."]], u2: [["me", "모터를 파란색으로 해줘"], ["ai", "모터 색을 바꿨습니다."]] };
 function openUnit(u, step, from = null) { if (S.u) store(); S.run++; S.busy = false; S.err = ""; S.lay = null; S.u = u; S.from = from; S.pf = u.files[0] || null; S.pts = []; S.g3 = []; S.dv = {}; S.g0 = null; S.t3 = ""; load(u, u.todo); S.msgs = u.msgs ||= (LOG[u.id] || []).map(([who, t]) => ({ who, t })); $("prog").hidden = true; goStep(step || u.step || 1); if (u.live) { getShape(u); LIVE.call("GET", LIVE.unitUrl(u, "/state")).then(s => { if (S.u === u && s.busy && !S.busy) follow(u, s.kind); }).catch(e => toast(e.message)); } }
 function getShape(u) { // 3D 파일을 받아 상자 대신 진짜 모양을 보인다
   return LIVE.shape(u).then(on => { if (!on) return; GC.clear(); IM.clear(); if (S.u === u && !S.lay) { const s = S.sel, st = snap(), sh = S.parts.length; if (sh) u.st = st; load(u); S.sel = s && P(s) ? s : null; drawLines(); ui(); if (!sh) Object.assign(orb, home3()); } else if (S.lay) layMesh(); }).catch(e => toast(e.message));
 }
-function goStep(n) { const o = S.lay || S.u; S.step = n; if (o.live && n === 2 && o.files.length && !o.plan && !S.busy && !S.err) setTimeout(() => { if (S.u === o && S.step === 2 && !S.busy && !o.plan) start(o, "plan"); }); o.step = Math.max(n, S.lay ? 1 : 1); S.sel = S.df = null; S.cut.ax = ""; S.tool = ""; S.hold = null; S.pick = false; S.slot = S.lay ? S.slot : null; if (!S.lay) { S.view = n === 4 ? "front" : "iso"; } else if (n === 2) setDim("2d", true); drawLines(); ui(); size(); Object.assign(orb, home3()); tw++; if (!S.lay && n === 4 && S.parts.length) { const d = S.parts.flatMap(p => diffs(p)).find(d => !d.keep); if (d) S.df = d.id; ui(); } paint(); keep(); if (o.live) store(); }
+function goStep(n) { if(S.lay?.factory)n=3; S.t3 = ""; S.more = []; const o = S.lay || S.u; S.step = n; if (o.live && n === 2 && o.files.length && !o.plan && !S.busy && !S.err) setTimeout(() => { if (S.u === o && S.step === 2 && !S.busy && !o.plan) start(o, "plan"); }); o.step = Math.max(n, S.lay ? 1 : 1); S.sel = S.df = null; S.cut.ax = ""; S.tool = ""; S.hold = null; S.pick = false; S.slot = S.lay ? S.slot : null; if (!S.lay) { S.view = n === 4 ? "front" : "iso"; } else if (n === 2) setDim("2d", true); drawLines(); ui(); size(); Object.assign(orb, home3()); tw++; if (!S.lay && n === 4 && S.parts.length) { const d = S.parts.flatMap(p => diffs(p)).find(d => !d.keep); if (d) S.df = d.id; ui(); } paint(); keep(); if (o.live) store(); }
 function openTab(t) { if (S.u) store(); S.run++; S.u = S.lay = S.from = null; S.tab = t; S.dir = S.q = ""; S.sort = S.row = S.ren = null; S.busy = false; $("prog").hidden = true; ui(); keep(); }
 
 /* ---------- 관리 표 ---------- */
@@ -215,9 +215,11 @@ const key = b => b.id + "/" + (b.u || "") + (b.c || "");
 /* ---------- 작업 화면 ---------- */
 const EYE = o => `<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>${o ? '<path d="M4 4l16 16"/>' : ""}</svg>`;
 const seg = (at, l, v) => `<div class="seg">${l.map(([k, n]) => `<button data-${at}="${k}" aria-pressed="${k === v}">${n}</button>`).join("")}</div>`;
+const motion = createMotion({S,T,camera:()=>live(),select:id=>tap(id,false),infer:()=>teaching.infer(),getRoot:()=>root,M3,P,picked,moOf: i=>moOf(i),axAt:(p,o)=>axAt(p,o),cylOf:(p,o)=>cylOf(p,o),toS:v=>toS(v),esc,toast:(...args)=>toast(...args),redraw:()=>{dirty=true;}});
 function steps() {
   const o = S.lay || S.u, l = S.lay ? layStepsOf(o) : stepsOf(o);
-  $("steps").innerHTML = (S.from ? `<button class="btn bk" data-do="back">← ${esc(S.from.l.name)}</button>` : "") + `<input class="nm" id="nm" aria-label="이름" value="${esc(o.name)}">` + l.map(([t, ok, n], i) => `<button class="st ${n ? "num" : ok ? "did" : ""}" data-st="${i + 1}" aria-current="${S.step === i + 1}" title="${n ? `다른 곳 ${n}` : ok ? "됨" : "아직"}"><i>${n ? n : ok ? "✓" : i + 1}</i>${t}</button>`).join("") + `<span class="r">${!o.live ? "예시입니다. 저장되지 않습니다" : o.vers[0] ? `${o.vers[0].n}판, ${o.d}에 저장됨` : "아직 저장된 판이 없음"}</span>`;
+  if (o.live && !S.lay && o.ids.length) l.push(["동작", false]);
+  $("steps").innerHTML = (S.from ? `<button class="btn bk" data-do="back">← ${esc(S.from.l.name)}</button>` : "") + `<input class="nm" id="nm" aria-label="이름" value="${esc(o.name)}">` + l.map(([t, ok, n], i) => o.factory&&i!==2?"": `<button class="st ${n ? "num" : ok ? "did" : ""}" data-st="${i + 1}" aria-current="${S.step === i + 1}" title="${n ? `다른 곳 ${n}` : ok ? "됨" : "아직"}"><i>${n ? n : ok ? "✓" : i + 1}</i>${t}</button>`).join("") + `<span class="r">${o.aging?"가상 조립 예시 · 변경은 임시":o.factory?"물류 배치는 왼쪽에서 브라우저에 저장":!o.live ? "예시입니다. 저장되지 않습니다" : o.vers[0] ? `${o.vers[0].n}판, ${o.d}에 저장됨` : "아직 저장된 판이 없음"}</span>`;
 }
 function left() {
   const u = S.u, l = S.lay, y = $("left").scrollTop;
@@ -226,18 +228,23 @@ function left() {
   $("left").scrollTop = y;
 }
 function ui() {
+  stopPreview();
+  if (S.step !== 7 || !S.u || S.lay) motion.leave();
   const u = S.u, l = S.lay, wk = u || l; $("lib").hidden = !!wk; $("work").hidden = $("steps").hidden = !wk; for (const b of $("menu").children) b.setAttribute("aria-current", b.dataset.tab === (l ? "layouts" : u ? "units" : S.tab)); if (!wk) return lib();
   root.visible = !l; LR.visible = !!l; steps(); left(); const n = S.step, made = S.parts.length > 0; let page = "", info = "", empty = "", chat = false;
   if (u) {
-    if (n === 1) { page = pFiles(u); info = pvFile(u); } else if (n === 2) page = pFacts(u); else if (n === 6) page = made ? pSave(u) : ""; else if (made) { info = n === 3 ? iMake(u) : n === 4 ? iDiff(u) : iPart(); chat = n > 3; if (u.live && (n === 3 || n === 5)) info = iMarks() + (n === 3 && !S.sel ? info.replace('<div class="hd">만든 순서</div>', iDims(u) + '<div class="hd">만든 순서</div>') : info + iDims(u)) + iKnow(u); }
+    if (n === 1) { page = pFiles(u); info = pvFile(u); } else if (n === 2) page = pFacts(u); else if (n === 6) page = made ? pSave(u) : ""; else if (n === 7 && made && u.live) info = '<div id="motionPanel" aria-label="동작 설정">경로를 읽는 중…</div>'; else if (made) { info = n === 3 ? iMake(u) : n === 4 ? iDiff(u) : iPart(); chat = n > 3; if (u.live && (n === 3 || n === 5)) info = (n === 5 && !S.busy ? teaching.panel() : "") + iMarks() + (n === 3 && !S.sel ? info.replace('<div class="hd">만든 순서</div>', iDims(u) + '<div class="hd">만든 순서</div>') : info + iDims(u)) + iKnow(u); }
     if (!made && n > 2) empty = S.busy ? `<h2>${S.kind === "build" ? "3D를 만들고 있습니다" : "자료를 읽고 있습니다"}</h2><p class="m">보통 5분에서 10분 걸립니다. 다른 화면을 봐도 계속 만듭니다</p>${S.u.live ? `<div class="mk">${srcImg(u)}<ol class="plog">${plog(S.log)}</ol></div>` : ""}` : S.err ? `<h2>만들지 못했습니다</h2><p class="bad" style="max-width:620px;margin:auto">${esc(S.err)}</p><button class="btn main" data-do="build">다시 만들기</button><button class="btn" data-st="2">읽은 내용 보기</button>` : n === 3 ? `<h2>${u.files.length ? `자료 ${u.files.length}개로 만들 수 있습니다` : "자료나 설명이 있으면 만들 수 있습니다"}</h2><p class="m">${u.files.length ? (u.live && !u.plan ? "사내 모델이 부품 목록을 만든 뒤 3D를 그립니다. 없는 부분은 추론하고 표시합니다" : `정보 수준은 ${level(u).name}입니다. 없는 부분은 추론하고 표시합니다`) : "도면 한 장, 사진 한 장으로도 시작합니다"}</p>${u.files.length ? '<button class="btn main" data-do="build">3D 만들기</button><button class="btn" data-st="2">읽은 내용 보기</button>' : '<button class="btn main" data-pick>자료 넣기</button>'}` : `<h2>3D를 만들면 볼 수 있습니다</h2><button class="btn main" data-st="3">3D 만들기로 가기</button>`;
-  } else { layMesh(); if (n === 1) page = pPlan(l); else if (n === 4) page = pSave(l); else info = iLay(l); if (n > 1 && n < 4 && !l.file && !l.slots.length) empty = '<h2>배치도를 넣으면 자리를 찾습니다</h2><button class="btn main" data-st="1">배치도 넣기</button><button class="btn" data-do="blank">배치도 없이 자리 그리기</button>'; }
+  } else { layMesh(); if (n === 1) page = pPlan(l); else if (n === 4) page = pSave(l); else if(l.aging){info=aging.ui();$("left").innerHTML=aging.left();} else if(l.factory&&n===3){info=factory.ui();$("left").innerHTML=factory.left();} else if(l.flow&&n===3){info=flow.ui();$("left").innerHTML='<div class="hd">물류 시험 라인</div><div class="p">직선 구간 4개<br>방향 전환 4곳<br>검사 게이트 1곳</div>';} else info = iLay(l); if (n > 1 && n < 4 && !(l.flow&&n===3) && !l.file && !l.slots.length) empty = '<h2>배치도를 넣으면 자리를 찾습니다</h2><button class="btn main" data-st="1">배치도 넣기</button><button class="btn" data-do="blank">배치도 없이 자리 그리기</button>'; }
   $("page").hidden = !page; $("stage").hidden = !!page; $("page").innerHTML = page; $("work").classList.toggle("wide", !info); $("work").classList.toggle("paged", !!page); $("right").hidden = !info; const y = $("info").scrollTop; $("info").innerHTML = info; $("info").scrollTop = y; $("chat").hidden = !chat; $("chat").classList.toggle("big", n === 5);
-  if (!S.busy || !S.u?.live) $("plog").hidden = true; $("empty").hidden = !empty; $("empty").innerHTML = empty; vbar(); if (chat) { log(); const k = picked(); $("chip").hidden = !k.length && !S.pts.length && !S.g3.length; $("chip").innerHTML = S.g3.map((m, i) => `<span>3D ${i + 1}번 ${m.z ? "화살표" : "점"}<button data-g3x="${i}" aria-label="3D ${i + 1}번 빼기">×</button></span>`).join("") + S.pts.map((p, i) => `<span>그림 ${i + 1}번<button data-unp="${i}" aria-label="그림 ${i + 1}번 빼기">×</button></span>`).join("") + k.map(i => `<span>${esc(P(i).def.name)}<button data-un="${i}" aria-label="${esc(P(i).def.name)} 빼기">×</button></span>`).join(""); $("text").placeholder = k.length ? S.u.live ? "예: 프레임에 닿게 받침을 아래로 늘려줘" : "예: 두께를 4mm 줄여줘" : S.u.live ? "예: 그림과 다른 곳이 어디야?" : "예: 전체 크기가 얼마야?"; $("text").disabled = S.busy; }
-  ref(u && !page && n > 2 && made); setPins(); paint();
+  if (!S.busy || !S.u?.live) $("plog").hidden = true; $("empty").hidden = !empty; $("empty").innerHTML = empty; vbar(); if (chat) { log(); chatTools(); const k = picked(); $("chip").hidden = !k.length && !S.pts.length && !S.g3.length; $("chip").innerHTML = S.g3.map((m, i) => `<span>3D ${i + 1}번 ${m.z ? "화살표" : "점"}<button data-g3x="${i}" aria-label="3D ${i + 1}번 빼기">×</button></span>`).join("") + S.pts.map((p, i) => `<span>그림 ${i + 1}번<button data-unp="${i}" aria-label="그림 ${i + 1}번 빼기">×</button></span>`).join("") + k.map(i => `<span>${esc(P(i).def.name)}<button data-un="${i}" aria-label="${esc(P(i).def.name)} 빼기">×</button></span>`).join(""); $("text").placeholder = k.length ? S.u.live ? "예: 프레임에 닿게 받침을 아래로 늘려줘" : "예: 두께를 4mm 줄여줘" : S.u.live ? "예: 그림과 다른 곳이 어디야?" : "예: 전체 크기가 얼마야?"; $("text").disabled = S.busy; }
+  ref(u && !page && n > 2 && n !== 7 && made); setPins(); paint();
+  if(S.lay?.aging)aging.draw();
+  if ($("motionPanel")) motion.enter();
 }
 function vbar() {
   const l = S.lay, n = S.step, on = $("empty").hidden && !$("stage").hidden && !S.busy; $("vbar").hidden = !on; $("key").hidden = !(on && cmp()); if (!on) return;
+  if (n === 7) { $("vbar").innerHTML = seg("v", Object.entries(VN), S.view) + '<button class="btn" data-do="fit">전체 보기</button>'; return; }
   if (l) { $("vbar").innerHTML = seg("dim", [["2d", "2D 배치도"], ["3d", "눕혀서 3D로 보기"]], S.dim) + '<button class="btn" data-do="fit" style="height:28px">전체 보기</button>'; return; }
   $("vbar").innerHTML = seg("v", Object.entries(VN), S.view) + (n === 4 ? (sheet(S.u) && !S.u.live ? seg("mix", [["both", "겹치기"], ["draw", "도면만"], ["3d", "3D만"]], S.mix) : "") : seg("c", [["", "단면 끔"], ["x", "옆"], ["y", "앞"], ["z", "위"]], S.cut.ax) + (S.cut.ax ? `<input type="range" id="cutr" min="0" max="1" step=".005" value="${S.cut.at}" aria-label="단면 위치" style="width:130px">` : "")) + '<button class="btn" data-do="fit" style="height:28px">전체 보기</button>';
   if (n === 3 || n === 5) $("vbar").innerHTML += `<button class="btn" data-axon aria-pressed="${S.axon !== false}" style="height:28px">축 보기</button>`;
@@ -301,6 +308,7 @@ function ticks() { const w = $("stage").clientWidth, H = $("stage").clientHeight
 const T3 = [["", "고르기"], ["pt", "점"], ["arr", "화살표"], ["ax", "축 놓기"]], HINT3 = { pt: "3D에서 짚을 곳을 누르세요", arr: "화살표가 시작하는 곳을 누르세요", ax: "회전축을 놓을 부품의 둥근 면을 누르세요" };
 function point3(e) {
   aimR(e); const h = ray.intersectObjects(S.parts.filter(seen).map(p => M3.get(p.id)?.face).filter(Boolean), false).find(h => !S.cut.ax || plane.distanceToPoint(h.point) >= 0), q = h ? h.point : ray.ray.intersectPlane(floor, V3()); if (!q) return; const v = q.clone().divideScalar(S.k), a = toM(v), id = h?.object.userData.id;
+  if (motion.pickPoint(v)) return;
   if (S.t3 === "ax") { if (!id) return toast(HINT3.ax); const p = P(id), o = moOf(id), pd = V3(...p.ed.d), l = p.def.cyl || [], far = c => Math.abs(V3(...c.p).add(pd).sub(v).cross(V3(...c.d)).length() - c.r), c = [...l].sort((x, y) => far(x) - far(y))[0], m = c ? { k: "rot", ax: AX3(c.d), dir: c.d, at: toM(V3(...c.p).add(pd)) } : { k: "rot", ax: o.ax || "x", at: toM(p.box.getCenter(V3())) }; setMo(id, m, "회전축을 놓음"); S.t3 = ""; $("toast").hidden = true; S.sel = id; S.more = []; if (!c) toast("둥근 면이 없는 부품이라 가운데에 놓았습니다. 오른쪽에서 옮길 수 있습니다"); return ui(); }
   if (S.g3.length > 8) return toast("표시는 9개까지 놓을 수 있습니다"); const pid = id ? P(id).def.pid : ""; if (S.t3 === "arr" && !S.g0) { S.g0 = { a, pid }; toast("화살표가 끝나는 곳을 누르세요"); return ui(); }
   S.g3.push(S.t3 === "arr" ? { k: "arr", a: S.g0.a, z: a, pid: S.g0.pid, to: pid } : { k: "pt", a, pid }); S.g0 = null; S.t3 = ""; $("toast").hidden = true; if (S.step !== 5) S.step = S.u.step = 5; ui(); $("text").focus({ preventScroll: true });
@@ -311,13 +319,62 @@ const iMarks = () => S.g3.length ? `<div class="hd">3D에 표시한 것<button c
 function axes() {
   root.add(AXG); while (AXG.children.length) { const c = AXG.children[0]; AXG.remove(c); c.geometry.dispose(); } const on = S.u && !S.lay && S.axon !== false && (S.step === 3 || S.step === 5) && !S.busy; AXG.visible = !!on; if (!on) return;
   const w = SZ / 700, M = new T.MeshBasicMaterial({ color: 0x1d5bbf, depthTest: false, transparent: true }), rod = (a, b) => { const d = b.clone().sub(a), g = new T.CylinderGeometry(1.7 * w, 1.7 * w, d.length(), 8), m = new T.Mesh(g, M); m.position.copy(a).addScaledVector(d, .5); m.quaternion.setFromUnitVectors(V3(0, 1, 0), d.normalize()); m.renderOrder = 9; AXG.add(m); };
-  for (const p of S.parts) { const o = moOf(p.id); if (!o.k || p.todo || p.ed.off || p.id === "coup" && P("screw")) continue; if (p.def.live && S.sel && S.sel !== p.id) continue; const q0 = p.def.live && p.def.boxes?.length > 1 && o.k === "rot" ? new T.Box3(V3(...p.def.boxes[0][0]), V3(...p.def.boxes[0][1])) : p.gb.clone(), b = q0.translate(V3(...p.ed.d)), c = b.getCenter(V3()), h = b.getSize(V3()), cy = o.k === "rot" && p.def.live && cylOf(p, o), e = o.dir ? V3(...o.dir) : cy ? V3(...cy.d) : V3(+(o.ax === "x"), +(o.ax === "y"), +(o.ax === "z")), L = Math.max(60 * w, h[o.ax]), f = V3(Math.abs(e.x) < .7 ? 1 : 0, Math.abs(e.x) < .7 ? 0 : 1, 0).cross(e).normalize(), g = e.clone().cross(f), at = (s, q, r) => c.clone().addScaledVector(e, s).addScaledVector(f, q).addScaledVector(g, r);
+  for (const p of S.parts) { const o = S.sel===p.id ? teaching.display(p) : moOf(p.id); if (!o.k || p.todo || p.ed.off || p.id === "coup" && P("screw")) continue; if (p.def.live && S.sel && S.sel !== p.id) continue; const q0 = p.def.live && p.def.boxes?.length > 1 && o.k === "rot" ? new T.Box3(V3(...p.def.boxes[0][0]), V3(...p.def.boxes[0][1])) : p.gb.clone(), b = q0.translate(V3(...p.ed.d)), c = b.getCenter(V3()), h = b.getSize(V3()), cy = o.k === "rot" && p.def.live && cylOf(p, o), e = o.dir ? V3(...o.dir) : cy ? V3(...cy.d) : V3(+(o.ax === "x"), +(o.ax === "y"), +(o.ax === "z")), L = Math.max(60 * w, h[o.ax]), f = V3(Math.abs(e.x) < .7 ? 1 : 0, Math.abs(e.x) < .7 ? 0 : 1, 0).cross(e).normalize(), g = e.clone().cross(f), at = (s, q, r) => c.clone().addScaledVector(e, s).addScaledVector(f, q).addScaledVector(g, r);
     if (o.k === "rot") { if (o.at) c.copy(toS(o.at)); else if (cy) c.copy(V3(...cy.p)).add(V3(...p.ed.d)); }
     if (p.id === "cvR") { c.x = b.min.x + 20; } if (o.k === "rot") { let s = -L / 2 - 60 * w; const E = L / 2 + 90 * w; while (s < E) { rod(at(s, 0, 0), at(Math.min(E, s + 34 * w), 0, 0)); if (s + 44 * w < E) rod(at(s + 41 * w, 0, 0), at(s + 46 * w, 0, 0)); s += 53 * w; } const q = E - 24 * w, r = 30 * w, N = 20; let z = null; for (let i = 0; i <= N; i++) { const t = i / N * 4.9, n = at(q, Math.cos(t) * r, Math.sin(t) * r); if (z) rod(z, n); z = n; } const bk = k => at(q, Math.cos(4.9 - .42) * (r + k), Math.sin(4.9 - .42) * (r + k)); rod(bk(9 * w), z); rod(bk(-9 * w), z); }
     else { if (o.at) c.copy(toS(o.at)); else c.z = b.max.z + (p.id === "table" ? 100 : 24) * w; const E = L / 2 + 30 * w; rod(at(-E, 0, 0), at(E, 0, 0)); for (const s of [-1, 1]) for (const k of [-1, 1]) rod(at(s * (E - 20 * w), k * 11 * w, 0), at(s * E, 0, 0)); } }
 }
 const axAt = (p, o) => { if (o.at) return o.at; const c = o.k === "rot" && cylOf(p, o); return toM(c ? V3(...c.p).add(V3(...p.ed.d)) : p.box.getCenter(V3())); };
-function iMove(p) { const o = moOf(p.id), mk = mkAll(S.u), k = o.k && mk.some(m => m.k === o.k), l = mk.find(m => m.k === "lnk"), d = mk.find(m => m.k === "drv"), s = (n, l, v) => `<select data-mo="${n}" aria-label="${n === "k" ? "움직임" : "방향"}">${l.map(([a, b]) => `<option value="${a}" ${a === v ? "selected" : ""}>${b}</option>`).join("")}</select>`; return `<div class="hd">움직임</div><div class="p"><dl><dt>종류</dt><dd>${s("k", [["", "고정"], ["rot", "회전"], ["lin", "직선"]], o.k)}</dd>${o.k ? `<dt>축의 방향</dt><dd>${s("ax", Object.entries(AXN), o.ax)}</dd>${p.def.live ? (a => `<dt>축의 자리</dt><dd class="g3"><div>${[0, 1, 2].map(k => `<label>${"XYZ"[k]}<input data-mat="${k}" inputmode="decimal" value="${a[k]}"></label>`).join("")}</div><button class="lk" data-t3="ax">3D에서 누르기</button>${o.me ? ' <button class="lk" data-do="axauto">자동으로</button>' : ""}</dd>`)(axAt(p, o)) : ""}<dt>구동원</dt><dd>${d ? d.o : p.def.live ? esc(p.def.mv?.driver || "모름") : P("motor") ? "모터" : "모름"}</dd><dt>연결</dt><dd>${l ? l.o : p.def.live ? esc(p.def.mv?.by || "모름") : sheet(S.u) ? "직결 (커플링)" : "모름"}</dd>` : ""}<dt>근거</dt><dd class="${k || o.me ? "" : "guess"}">${o.me ? "여기서 고침" : k ? "그림에 표시함" : "추론"}</dd></dl></div>`; }
+let axisRun = null;
+function stopPreview() {
+  if (!axisRun) return;
+  cancelAnimationFrame(axisRun.frame);
+  for (const m of axisRun.groups) {
+    m.position.set(0, 0, 0); m.quaternion.identity(); m.updateMatrix();
+  }
+  axisRun = null; dirty = true;
+}
+function previewAxis() {
+  stopPreview();
+  const p = P(S.sel);
+  if (!p || S.busy) return;
+  const o = teaching.display(p);
+  if (!o.k) return;
+  const cy = o.k === "rot" && cylOf(p, o);
+  const axis = V3(...(o.dir || cy?.d || ["x","y","z"].map(k => +(k === o.ax)))).normalize();
+  const pivot = toS(axAt(p, o)), start = performance.now();
+  const groups = picked().map(id => M3.get(id)?.mv).filter(Boolean);
+  axisRun = { groups };
+  function frame(now) {
+    const phase = (now - start) / 3200;
+    if (phase >= 1) return stopPreview();
+    const f = Math.sin(2 * Math.PI * phase) ** 3;
+    for (const m of groups) {
+      if (o.k === "lin") m.position.copy(axis).multiplyScalar(40 * f / S.k);
+      else {
+        m.quaternion.setFromAxisAngle(axis, f * Math.PI / 3);
+        m.position.copy(pivot).applyQuaternion(m.quaternion).negate().add(pivot);
+      }
+      m.updateMatrix();
+    }
+    dirty = true; axisRun.frame = requestAnimationFrame(frame);
+  }
+  axisRun.frame = requestAnimationFrame(frame);
+}
+$("info").addEventListener("click", e => {
+  if (e.target.id === "previewAxis") previewAxis();
+  if (e.target.id === "resetAxis") stopPreview();
+});
+const teaching = createTeaching({S,P,moOf,axAt,toM,esc,toast,goStep});
+$("info").addEventListener("change",e=>{
+  if(e.target.id!=="teachRole" || !S.sel || S.busy) return;
+  const role=e.target.value, u=S.u, m={...moOf(S.sel)};
+  if(role==="auto") delete m.role;
+  else m.role=role;
+  (u.mo ||= {})[S.sel]=m;
+  store();ui();
+});
+function iMove(p) { const o = teaching.display(p), mk = mkAll(S.u), k = o.k && mk.some(m => m.k === o.k), l = mk.find(m => m.k === "lnk"), d = mk.find(m => m.k === "drv"), s = (n, l, v) => `<select data-mo="${n}" aria-label="${n === "k" ? "움직임" : "방향"}">${l.map(([a, b]) => `<option value="${a}" ${a === v ? "selected" : ""}>${b}</option>`).join("")}</select>`; return `<div class="hd">움직임</div><div class="p"><dl><dt>종류</dt><dd>${s("k", [["", "고정"], ["rot", "회전"], ["lin", "직선"]], o.k)}</dd>${o.k ? `<dt>축의 방향</dt><dd>${s("ax", Object.entries(AXN), o.ax)}</dd>${p.def.live ? (a => `<dt>축의 자리</dt><dd class="g3"><div>${[0, 1, 2].map(k => `<label>${"XYZ"[k]}<input data-mat="${k}" inputmode="decimal" value="${a[k]}"></label>`).join("")}</div><button class="lk" data-t3="ax">3D에서 누르기</button>${o.me ? ' <button class="lk" data-do="axauto">자동으로</button>' : ""}</dd>`)(axAt(p, o)) : ""}<dt>구동원</dt><dd>${d ? d.o : p.def.live ? esc(p.def.mv?.driver || "모름") : P("motor") ? "모터" : "모름"}</dd><dt>연결</dt><dd>${l ? l.o : p.def.live ? esc(p.def.mv?.by || "모름") : sheet(S.u) ? "직결 (커플링)" : "모름"}</dd>` : ""}<dt>근거</dt><dd class="${k || o.me ? "" : "guess"}">${o.me ? "여기서 고침" : k ? "그림에 표시함" : "추론"}</dd></dl>${o.k && !S.busy ? `<button class="btn" id="previewAxis">축 미리보기</button> <button class="btn" id="resetAxis">원위치</button><p class="m">선택한 부품 함께 · ${o.k === "lin" ? "±40 mm" : "±60°"} · 실제 한계 미적용</p>` : ""}</div>`; }
 /* 2 읽은 내용 */
 function pFacts(u) {
   if (u.live && (S.busy || !u.plan)) return `<div class="bar"><h1>읽은 내용</h1></div>${S.busy ? `<div class="drop"><p><b id="pgt">자료를 읽는 중</b> <span class="m">사내 모델이 보이는 부품과 안 보여도 있어야 하는 부품의 목록을 씁니다. 1분쯤 걸립니다</span></p><button class="btn" data-do="halt">멈춤</button></div>` : !u.files.length ? '<div class="drop"><p>자료를 넣으면 부품 목록이 나옵니다</p><button class="btn main" data-st="1">자료 넣기</button></div>' : `<div class="drop"><p>${S.err ? `<span class="bad">${esc(S.err)}</span>` : "아직 부품 목록이 없습니다"}</p><button class="btn main" data-do="read">부품 목록 만들기</button></div>`}`;
@@ -339,7 +396,7 @@ function iDiff(u) {
 /* 5 고치기 */
 function iPart() {
   const k = picked(), p = S.sel && P(S.sel); if (!p) return `<div class="hd">고른 부품</div><div class="p m">3D나 왼쪽 목록에서 부품을 누르면 바로 고칠 수 있습니다. Shift를 누르고 누르면 여러 개를 고릅니다.</div>`;
-  if (k.length > 1) return `<div class="hd">고른 부품<span>${k.length}</span></div>${k.map(i => `<div class="fd">${esc(P(i).def.name)}</div>`).join("")}`; const inB = B.some(b => b.id === p.id);
+  if (k.length > 1) return `<div class="hd">고른 부품<span>${k.length}</span></div>${k.map(i => `<div class="fd">${esc(P(i).def.name)}</div>`).join("")}<div class="p m">첫 부품 ${esc(p.def.name)}의 축을 기준으로 함께 움직입니다.</div>${iMove(p)}`; const inB = B.some(b => b.id === p.id);
   return `<div class="hd">고른 부품</div><div class="p"><b>${esc(p.def.name)}</b><dl><dt>크기</dt><dd>${size3(p.box)}</dd><dt>만든 방법</dt><dd class="${p.src === "guess" ? "guess" : ""}">${SRC[p.src]}</dd>${(r => r && !p.def.live ? `<dt>확신</dt><dd class="${r.conf === "낮음" ? "bad" : ""}">${r.conf}</dd><dt>근거</dt><dd>${esc(sheet(S.u) ? p.def.why : r.why)}</dd>` : `<dt>근거</dt><dd>${esc(p.def.why)}</dd>`)(facts(S.u).find(r => r.id === p.id))}${p.def.no ? `<dt>도면번호</dt><dd>${p.def.no}</dd>` : ""}</dl>${p.def.live ? '<button class="btn" disabled>부품도로 정밀하게 (준비 중)</button> <button class="btn" disabled>보관함에 넣기 (준비 중)</button>' : (p.src === "buy" ? "" : '<button class="btn" data-do="prec">부품도로 정밀하게</button> ') + `<button class="btn" data-do="tolib" ${inB ? "disabled" : ""}>${inB ? "보관함에 있음" : "보관함에 넣기"}</button>`}</div>${iMove(p)}`;
 }
 /* 숫자로 고치기: 모델을 부르지 않고 코드의 숫자만 바꿔 다시 만든다 */
@@ -396,7 +453,11 @@ async function follow(u, kind) {
     if (!s.busy) break; await nap(1200);
   }
   try { await renew(u); } catch (e) { toast(e.message); } if (S.run !== run) return; S.busy = false; u.job = S.fix = null; $("prog").hidden = $("plog").hidden = true; S.err = s.error || ""; if (s.know && !["dims", "name"].includes(kind)) u.know = s.know; const kn = () => { if (s.learn && !KN.some(r => r.t === s.learn)) S.msgs[S.msgs.length - 1].kn = s.learn; };
-  if (kind === "plan" && !s.error && !s.note) toast(`부품 ${u.plan?.parts.length || 0}개의 목록을 만들었습니다`); if (s.note) toast(s.note); if (s.hold && !s.error) { goStep(2); toast("부품 목록을 만들었습니다. 보고 고친 뒤 [이대로 3D 만들기]를 누르세요"); }
+  if (kind === "plan" && !s.error && !s.note) toast(`부품 ${u.plan?.parts.length || 0}개의 목록을 만들었습니다`); if (s.note) toast(s.note); if (u.question?.ids?.length && kind === "fix" && !s.error) {
+    const targets = u.question.ids.map(id => LIVE.ID(u, id)).filter(P);
+    if (targets.length) { S.sel = targets[0]; S.more = targets.slice(1); }
+  }
+  if (s.hold && !s.error) { goStep(2); toast("부품 목록을 만들었습니다. 보고 고친 뒤 [이대로 3D 만들기]를 누르세요"); }
   if (u.rev !== seen0) { S.msgs = u.msgs; if (s.did) { say("ai", s.did); kn(); store(); photo(u); return ui(); } const g = S.parts.filter(p => p.src === "guess").length; say("ai", `부품 ${S.parts.length}개로 만들었습니다.${g ? ` ${g}개는 자료에 없어 추론했습니다.` : ""}${u.miss.length ? ` 만들지 못한 부품이 ${u.miss.length}개 있습니다.` : ""}`); store(); photo(u); } else if (part(kind)) { say("ai", s.did || s.error || s.note || "바뀐 것이 없습니다."); kn(); store(); }
   ui();
 }
@@ -441,10 +502,127 @@ const EXS = { A: ["a1", "a2", "a3", "a4", "a5", "a6"], C: ["a8"] };
 
 /* ---------- 레이아웃 ---------- */
 const uOf = s => s.unit && U.find(u => u.id === s.unit), slot = () => S.lay.slots.find(s => s.id === S.slot), LG = new Map();
+function lineMachines(u,program,nodes){
+  const {axes,points}=program;
+  const total=points.slice(1).reduce((s,p)=>s+p.seconds,0);
+  function sample(t){
+    for(let i=1;i<points.length;i++){
+      const p=points[i];if(t>p.seconds){t-=p.seconds;continue;}
+      let f=t/p.seconds;
+      if(program.mode==="smooth")f=f*f*(3-2*f);
+      const list=p.samples?.length>1?p.samples:[points[i-1].values,p.values];
+      const v=f*(list.length-1),j=Math.min(list.length-2,Math.floor(v));
+      return list[j].map((x,k)=>x+(list[j+1][k]-x)*(v-j));
+    }
+    return points.at(-1).values;
+  }
+  const scale=u.k||1;
+  const groups=[4,8].map(i=>{
+    const parent=new T.Group(),moving=axes.map(()=>new T.Group());
+    parent.position.set(nodes[i][0]*1000,nodes[i][1]*1000+2200,0);
+    parent.scale.setScalar(scale);LR.add(parent);parent.add(...moving);
+    for(const id of u.ids){
+      const e=edOf(u,id);if(e.off||u.todo?.includes(id))continue;
+      const {g}=cached(id,e.v),obj=new T.Group();fixUp(obj,{gb:g.boundingBox},e);
+      obj.add(new T.Mesh(g,new T.MeshStandardMaterial({color:e.col??DEF(id).color,roughness:.6})));
+      const j=axes.findIndex(a=>a.members.some(pid=>LIVE.ID(u,pid)===id));
+      (moving[j]||parent).add(obj);
+    }
+    return moving;
+  });
+  return gates=>groups.forEach((moving,i)=>{
+    const q=sample(gates[i]?total-gates[i].wait:0),mats=[];
+    axes.forEach((a,j)=>{
+      const dir=V3(...a.dir).normalize(),m=new T.Matrix4();
+      if(a.kind==="rot"){
+        const pivot=V3(...a.pivot).add(V3(...(u.shift||[0,0,0])));
+        m.makeRotationAxis(dir,q[j]*Math.PI/180);
+        m.setPosition(pivot.clone().sub(pivot.clone().applyMatrix4(m)));
+      }else m.makeTranslation(...dir.multiplyScalar(q[j]/scale).toArray());
+      if(a.parent>=0)m.premultiply(mats[a.parent]);mats.push(m);
+      const g=moving[j];m.decompose(g.position,g.quaternion,g.scale);
+    });
+  });
+}
+const factory=factoryLine({T,root:LR,refresh:()=>{dirty=true;},units:U,esc,toast:(...a)=>toast(...a),loadRig:lineMachines,
+  rebuild:dim=>{
+    if(!S.lay?.factory||S.step!==3)return;
+    if(dim)setDim(dim,true);
+    ui();if(dim){size();Object.assign(orb,home3());}dirty=true;
+  }});
+function agingPhotos(groups,shots,title){
+  if(!groups)return (async()=>{
+    const files=[];
+    for(const [i,src] of shots.entries()){
+      const blob=await (await fetch(src)).blob();
+      const name=encodeURIComponent(title+"_"+(i+1)+".png");
+      const f=LIVE.file(await LIVE.call("POST","/api/files?name="+name,blob,true));
+      F[f.id]=f;files.push(f.id);
+    }
+    await newLive({name:title+" 사진 복원",dir:"에이징 시험",files},u=>openUnit(u,1));
+  })();
+  if(!gl)throw Error("3D 렌더러를 확인하세요.");
+  const stage=new T.Scene(),light=new T.DirectionalLight(0xffffff,2.2);
+  stage.background=new T.Color(0xeaf0f3);light.position.set(-6,-8,12);
+  stage.add(light,new T.HemisphereLight(0xffffff,0x8f979e,1.85));
+  const pr=R.getPixelRatio(),w=1440,h=960;
+  try{
+    stage.add(...groups);
+    const b=new T.Box3().setFromObject(stage);
+    R.setPixelRatio(1);R.setSize(w,h,false);
+    return [[-1.18,1.19],[-2.27,1.31],[.97,.62]].map(([th,ph])=>{
+      const f=fitBox(b,1,th,ph,w/h,false,1.12),c=new T.PerspectiveCamera(28,w/h,1,1000000);
+      c.position.copy(f.c).addScaledVector(dirV(th,ph),f.r);c.up.copy(upV(ph));c.lookAt(f.c);
+      R.render(stage,c);return R.domElement.toDataURL("image/png");
+    });
+  }finally{
+    LR.add(...groups);R.setPixelRatio(pr);size();dirty=true;
+  }
+}
+function agingSubstitute(g,swap,station){
+  const {u,offset}=swap;swap.faces=[];
+  g.updateWorldMatrix(true,true);
+  const b=new T.Box3().setFromObject(g),p=g.worldToLocal(b.getCenter(V3()).setZ(b.min.z));
+  g.children.forEach(o=>o.visible=false);
+  const a=new T.Group(),inner=new T.Group();
+  for(const id of u.ids){
+    const e=edOf(u,id);if(e.off||u.todo?.includes(id))continue;
+    const data=cached(id,e.v),obj=new T.Group();fixUp(obj,{gb:data.g.boundingBox},e);
+    obj.userData.def=DEF(id);
+    obj.add(new T.Mesh(data.g,new T.MeshStandardMaterial({color:e.col??DEF(id).color,roughness:.6})));inner.add(obj);
+  }
+  const bb=new T.Box3().setFromObject(inner);
+  if(bb.isEmpty()){g.children.forEach(o=>o.visible=true);return;}
+  const centre=bb.getCenter(V3()).setZ(bb.min.z);
+  inner.position.copy(centre).negate();
+  if(station===4||station===5){
+    const target=V3(station===4?3600:7700,-4020,1000);
+    for(const obj of inner.children){
+      const box=new T.Box3().setFromObject(obj),part=obj.userData.def;
+      const top=box.getCenter(V3()).setZ(box.max.z).sub(centre);
+      if(top.z<=.01)continue;
+      const scale=target.z/top.z;
+      const delta=target.clone().sub(p).sub(top.clone().multiplyScalar(scale));
+      const placed=top.clone().multiplyScalar((u.k||1)*offset[4]).applyAxisAngle(V3(0,0,1),offset[3]*Math.PI/180).add(p).add(V3(...offset)).sub(target);
+      swap.faces.push({id:part.pid,name:part.name,offset:[delta.x,delta.y,-p.z,0,scale/(u.k||1)],error:placed.length()});
+    }
+  }
+  a.add(inner);a.position.copy(p).add(V3(...offset.slice(0,3)));
+  a.scale.setScalar((u.k||1)*offset[4]);a.rotation.z=offset[3]*Math.PI/180;g.add(a);
+}
+const aging=agingCell({T,root:LR,units:U,photos:agingPhotos,substitute:agingSubstitute,esc,
+  toast:(...args)=>toast(...args),dirty:()=>{dirty=true;},refresh:fit=>{
+    if(!S.lay?.aging)return;
+    ui();if(fit){size();Object.assign(orb,home3());}dirty=true;
+  }});
+const flow=trayFlow(T,LR,()=>{dirty=true;});
 function layMesh() { // 바닥에 깔린 배치도, 자리, 놓은 설비
-  LR.traverse(o => { o.material?.dispose(); if (o.userData.own) o.geometry.dispose(); }); LR.clear(); LG.clear(); const l = S.lay; if (!C.ink) return;
+  LR.traverse(o => { if(o.isInstancedMesh)o.dispose(); o.material?.dispose(); if (o.userData.own) o.geometry.dispose(); }); LR.clear(); LG.clear(); const l = S.lay; if (!C.ink) return;
   const own = o => { o.userData.own = 1; return o; }, fl = own(new T.Mesh(new T.PlaneGeometry(l.W + 240, l.D + 240), new T.MeshBasicMaterial({ color: css("--bg") }))); fl.position.z = -2; LR.add(fl); const sh = own(new T.Mesh(new T.PlaneGeometry(l.W + 240, l.D + 240), new T.ShadowMaterial({ opacity: .18 }))); sh.receiveShadow = true; sh.position.z = 1; LR.add(sh);
   const seg = (a, col, o = 1) => { const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(a, 3)); return own(new T.LineSegments(g, new T.LineBasicMaterial({ color: col, transparent: true, opacity: o }))); }; LR.add(seg(planSegs(l).flatMap(s => [s[0], s[1], 3, s[2], s[3], 3]), C.ink, .8));
+  if(l.aging)aging.build();
+  else if(l.factory&&S.step===3)factory.build();
+  else if(l.flow&&S.step===3)flow.build();
   for (const s of l.slots) { const G = new T.Group(), on = S.slot === s.id, u = uOf(s); if (u?.live && u.rev && !u.shape) getShape(u); const w = s.w / 2, d = s.d / 2; G.position.set(s.x, s.y, 0); G.rotation.z = s.r * Math.PI / 2; G.userData.slot = s.id; G.add(seg([-w, -d, 5, w, -d, 5, w, -d, 5, w, d, 5, w, d, 5, -w, d, 5, -w, d, 5, -w, -d, 5], on ? C.acc : C.ink)); const f = own(new T.Mesh(new T.PlaneGeometry(s.w, s.d), new T.MeshBasicMaterial({ color: C.acc, transparent: true, opacity: on ? .2 : .001, depthWrite: false }))); f.position.z = 4; G.add(f);
     const up = new T.Group(); up.name = "up"; up.scale.z = Math.max(.002, S.h); G.add(up); if (u?.ids.length) { const I = new T.Group(); I.scale.setScalar((u.k || 1) * (s.z || 1)); I.position.z = 6; up.add(I); for (const id of u.ids) { const e = edOf(u, id); if (e.off || u.todo?.includes(id)) continue; const { g, e: E } = cached(id, e.v), X = new T.Group(); fixUp(X, { gb: g.boundingBox }, e); const m = new T.Mesh(g, new T.MeshStandardMaterial({ color: e.col ?? DEF(id).color, roughness: .6, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: e.op * (DEF(id).op ?? 1) < 1, opacity: e.op * (DEF(id).op ?? 1) })); m.castShadow = m.receiveShadow = true; X.add(m, new T.LineSegments(E, new T.LineBasicMaterial({ color: C.ink, transparent: true, opacity: .3 }))); I.add(X); } }
     else if (S.h > .01) { const g = UNIT.box(s.w, s.d, 420, 0, 0, 5); up.add(own(new T.Mesh(g, new T.MeshBasicMaterial({ color: C.acc, transparent: true, opacity: .1, depthWrite: false }))), own(new T.LineSegments(new T.EdgesGeometry(g), new T.LineBasicMaterial({ color: C.acc, transparent: true, opacity: .6 })))); } LR.add(G); LG.set(s.id, G); } dirty = true;
@@ -465,20 +643,22 @@ function iLay(l) {
 }
 /* 이름표 */
 function setPins() {
-  let h = ""; if ($("stage").hidden || !$("empty").hidden) return $("pins").innerHTML = "";
-  if (S.lay) h = S.lay.slots.filter(s => S.dim === "2d" || !uOf(s) || s.id === S.slot || s.z !== 1).map(s => `<button class="pin ${s.id === S.slot ? "on" : ""}" data-slot="${s.id}" data-z="${S.dim === "2d" ? 0 : uOf(s) ? 330 : 430}">${esc(s.name)}${s.z !== 1 ? ` ${Math.round(s.z * 100)}%` : ""}${!uOf(s) && S.step === 3 ? " (빈 자리)" : ""}</button>`).join("");
+  let h = ""; if (S.step === 7 || $("stage").hidden || !$("empty").hidden) return $("pins").innerHTML = "";
+  if(S.lay?.aging)h=aging.pins();
+  else if(S.lay?.factory)h=factory.pins();
+  else if (S.lay) h = S.lay.slots.filter(s => S.dim === "2d" || !uOf(s) || s.id === S.slot || s.z !== 1).map(s => `<button class="pin ${s.id === S.slot ? "on" : ""}" data-slot="${s.id}" data-z="${S.dim === "2d" ? 0 : uOf(s) ? 330 : 430}">${esc(s.name)}${s.z !== 1 ? ` ${Math.round(s.z * 100)}%` : ""}${!uOf(s) && S.step === 3 ? " (빈 자리)" : ""}</button>`).join("");
   else if (cmp()) h = [...new Set(S.parts.flatMap(p => diffs(p)).filter(d => !d.keep).map(d => d.id))].map(i => `<button class="pin bad" data-id="${i}">${esc(P(i).def.name)}</button>`).join("");
   else if (S.busy && S.fix) h = S.fix.filter(P).map(i => `<span class="pin on"><i class="spin"></i>${esc(P(i).def.name)} 고치는 중</span>`.replace("<span ", `<span data-id="${i}" `)).join("");
   else if (S.sel && !S.busy) h = picked().map(i => `<span class="pin on" data-id="${i}">${esc(P(i).def.name)}</span>`).join(""); if (S.u && !S.lay && !cmp()) h += S.g3.map((m, i) => `<span class="pin g3" data-at="${m.z || m.a}">${i + 1}</span>`).join(""); $("pins").innerHTML = h; pins();
 }
 function pins() {
-  const w = $("stage").clientWidth, H = $("stage").clientHeight, used = []; for (const e of $("pins").children) { let v, two = false; if (e.dataset.at) v = toS(e.dataset.at.split(",").map(Number)).multiplyScalar(S.k); else if (e.dataset.slot) { const s = S.lay.slots.find(x => x.id === e.dataset.slot); if (!s) continue; two = S.dim === "2d"; v = V3(s.x, two ? rectOf(s)[3] : s.y, +e.dataset.z).multiplyScalar(LK); } else { const b = P(e.dataset.id)?.box; if (!b) continue; v = V3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.max.z).multiplyScalar(S.k); }
+  const w = $("stage").clientWidth, H = $("stage").clientHeight, used = []; for (const e of $("pins").children) { let v, two = false; if(e.dataset.floor)v=V3(...e.dataset.floor.split(",").map(Number)).multiplyScalar(LK); else if (e.dataset.at) v = toS(e.dataset.at.split(",").map(Number)).multiplyScalar(S.k); else if (e.dataset.slot) { const s = S.lay.slots.find(x => x.id === e.dataset.slot); if (!s) continue; two = S.dim === "2d"; v = V3(s.x, two ? rectOf(s)[3] : s.y, +e.dataset.z).multiplyScalar(LK); } else { const b = P(e.dataset.id)?.box; if (!b) continue; v = V3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.max.z).multiplyScalar(S.k); }
     v.project(live()); const half = (e.offsetWidth || 80) / 2, x = Math.round(Math.min(w - half - 6, Math.max(half + 6, (v.x + 1) / 2 * w))); let y = Math.round(Math.max(46, Math.min(H - 60, (1 - v.y) / 2 * H - (two ? 25 : 34)))); while (used.some(([a, b, c]) => Math.abs(a - x) < c + half + 4 && Math.abs(b - y) < 24)) y -= 26; used.push([x, y, half]); e.style.transform = `translate(calc(${x}px - 50%),${y}px)`; }
 }
 
 /* ---------- 대화 ---------- */
 const say = (who, t, un1) => { S.msgs.forEach(m => m.un = false); S.msgs.push({ who, t, un: un1 }); };
-const log = () => { $("log").innerHTML = S.msgs.map(m => `<div class="${m.who}"><p>${esc(m.t)}</p>${m.un ? '<button class="lk" data-do="undo" style="padding:0">되돌리기</button>' : ""}${m.kn ? `<button class="lk" data-do="learn" data-t="${esc(m.kn)}" style="padding:0">다른 설비에도 기억하기: ${esc(m.kn)}</button>` : ""}</div>`).join("") || `<div class="m">${S.u?.live ? "그림과 3D를 보며 편하게 말하세요. 부품을 누르거나 그림의 자리를 눌러 짚을 수 있습니다." : "크기를 묻거나, 부품을 고르고 고칠 내용을 쓰세요."}</div>`; $("log").scrollTop = 1e6; };
+const log = () => { $("log").innerHTML = S.msgs.map(m => `<div class="${m.who}"><p>${esc(m.t)}</p>${(Array.isArray(m.photos) ? m.photos : []).filter(id => /^f-[a-f0-9]{8}$/.test(id) && F[id]).map(id => `<img alt="첨부 사진" src="/api/files/${id}/view">`).join("")}${m.un ? '<button class="lk" data-do="undo" style="padding:0">되돌리기</button>' : ""}${m.kn ? `<button class="lk" data-do="learn" data-t="${esc(m.kn)}" style="padding:0">다른 설비에도 기억하기: ${esc(m.kn)}</button>` : ""}</div>`).join("") || `<div class="m">${S.u?.live ? "그림과 3D를 보며 편하게 말하세요. 부품을 누르거나 그림의 자리를 눌러 짚을 수 있습니다." : "크기를 묻거나, 부품을 고르고 고칠 내용을 쓰세요."}</div>`; $("log").scrollTop = 1e6; };
 const COL = { 빨간: 0xc93a30, 빨강: 0xc93a30, 파란: 0x2f66c4, 파랑: 0x2f66c4, 노란: 0xe8b92e, 노랑: 0xe8b92e, 초록: 0x3f9562, 녹색: 0x3f9562, 검은: 0x24272a, 검정: 0x24272a, 흰: 0xf4f5f5, 하얀: 0xf4f5f5, 회색: 0x9aa0a6, 주황: 0xe07b2c };
 const whoIs = t => { let b = null, n = 0; for (const p of S.parts) for (const w of p.def.words) if (t.includes(w) && w.length > n) { b = p; n = w.length; } return b; };
 const size3 = b => ["x", "y", "z"].map(a => Math.round((b.max[a] - b.min[a]) * S.k)).join(" × ") + " mm";
@@ -499,8 +679,8 @@ function talk(t) { // 이해한 내용을 바로 적용하고 한 줄로 답한�
   else if (/빼|지워|없애|삭제|숨/.test(t)) { N.forEach(e => e.off = true); r = `${n} 뺐습니다.`; } else if (dir) { N.forEach(e => e.d[dir[1]] += dir[2] * (mm || 20) / S.k); r = `${n} ${dir[3]} ${mm || 20} mm 옮겼습니다.`; sz = true; } else if (S.u.live) return fixLive(t); else return ai("예시는 크기, 두께, 위치, 색, 투명, 빼기만 알아듣습니다.");
   S.undo.push({ e: ps.map(p => [p.id, p.ed]) }); ps.forEach((p, i) => { p.ed = N[i]; if (sz && p.src === "draw") p.ed.me = true; setEd(p); }); if (N[0].off) S.sel = null; if (sz && !S.u.live && ps.some(p => p.src === "draw")) r += "\n도면 치수와 달라졌습니다. 도면과 비교에 표시됩니다."; did(r); S.tok.push([(one ? ps[0].def.name : `부품 ${ps.length}개`) + " 고치기", 1840]);
 }
-function fixLive(t) { // 모델과 말한다. 고치라는 말이면 그 부품이 든 함수만 다시 쓴다
-  const u = S.u, pts = S.pts.map(p => [p.f, p.x, p.y]); const marks = g3Text(); S.pts = []; S.g3 = []; S.g0 = null; store(); start(u, "fix", { text: t, ids: picked().map(i => P(i).def.pid), pts, marks });
+function fixLive(t, photos) { // 모델과 말한다. 고치라는 말이면 그 부품이 든 함수만 다시 쓴다
+  const u = S.u, pts = S.pts.map(p => [p.f, p.x, p.y]); const marks = g3Text(); S.pts = []; S.g3 = []; S.g0 = null; store(); start(u, "fix", { text: t, photos, ids: picked().map(i => P(i).def.pid), pts, marks });
 }
 function backLive() { restore(1); say("ai", "앞의 판으로 되돌렸습니다."); LIVE.save(S.u); }
 /* 넣은 그림을 3D 옆에 놓는다. 누른 자리는 번호로 표시해 말과 함께 보낸다 */
@@ -513,13 +693,91 @@ function ref(on) {
 $("ref").addEventListener("click", e => { if (e.target.tagName !== "IMG" || S.busy) return; const r = e.target.getBoundingClientRect(); if (S.pts.length < 9) S.pts.push({ f: S.rf, x: +((e.clientX - r.left) / r.width).toFixed(3), y: +((e.clientY - r.top) / r.height).toFixed(3) }); if (S.step !== 5) goStep(5); else ui(); $("text").focus({ preventScroll: true }); });
 $("ref").addEventListener("change", e => { if (e.target.id === "rf") { S.rf = e.target.value; ui(); } });
 function undo() { const u = S.undo.pop(); if (!u) return say("ai", "되돌릴 것이 없습니다."); for (const [i, e] of u.e) { const p = P(i); p.ed = e; mesh(p); } if (u.k) { S.k = u.k; S.u.rough = u.r; root.scale.setScalar(S.k); Object.assign(orb, home3()); } say("ai", "되돌렸습니다."); ver("되돌림"); ui(); }
-async function send() { const t = $("text").value.trim(); if (!t || S.busy) return; $("text").value = ""; say("me", t); S.busy = true; ui(); await wait(500); S.busy = false; talk(t); if (!S.busy) store(); ui(); $("text").focus({ preventScroll: true }); }
+function chatTools() {
+  const u = S.u, q = u?.question;
+  $("photoAdd").hidden = !u?.live;
+  $("photoAdd").disabled = S.busy;
+  const panel = $("chatTools");
+  panel.replaceChildren();
+  if (!u?.live) return;
+  const button = (label, fn) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn"; b.textContent = label;
+    b.disabled = S.busy; b.onclick = fn; panel.append(b); return b;
+  };
+  if (q && !S.busy) {
+    const title = document.createElement("div");
+    title.textContent = q.reply;
+    if (S.msgs.at(-1)?.t !== q.reply) panel.append(title);
+    for (const a of q.choices) button(a, () => { $("text").value = a; $("text").focus(); });
+    const help = document.createElement("div");
+    help.className = "m";
+    help.textContent = "설명이나 예시로 답해 주세요. 필요하면 사진도 첨부할 수 있어요.";
+    panel.append(help);
+    button("질문 닫기", async () => {
+      try {
+        await LIVE.call("DELETE", LIVE.unitUrl(u, "/question"));
+        u.question = null; delete u.draftPhotos;
+        if (S.u === u) ui();
+      } catch (e) { toast(e.message); }
+    });
+  }
+  for (const id of u.draftPhotos ?? q?.photos ?? []) {
+    const b = button("×", () => {
+      u.draftPhotos = (u.draftPhotos ?? q.photos).filter(f => f !== id);
+      chatTools();
+    });
+    const im = document.createElement("img"); im.src = "/api/files/" + id + "/view";
+    im.alt = "참고 사진 빼기"; b.prepend(im);
+  }
+}
+async function attachPhotos(list) {
+  const u = S.u;
+  if (!u?.live || S.busy || u.uploading) return;
+  u.draftPhotos ??= [...(u.question?.photos || [])];
+  if (list.length + u.draftPhotos.length > 3) return toast("대화 사진은 3장까지 넣을 수 있습니다");
+  u.uploading = true;
+  try {
+    for (const f of list) {
+      if (!/\.(png|jpe?g)$/i.test(f.name)) { toast("PNG, JPG 사진을 넣어 주세요"); continue; }
+      const row = LIVE.file(await LIVE.call("POST", "/api/files?name=" + encodeURIComponent(f.name), f, true));
+      F[row.id] = row; u.draftPhotos.push(row.id);
+    }
+  } catch (e) { toast(e.message); }
+  finally { u.uploading = false; if (S.u === u) chatTools(); }
+}
+$("photoAdd").onclick = () => $("chatPick").click();
+$("chatPick").onchange = e => { attachPhotos([...e.target.files]); e.target.value = ""; };
+$("chat").addEventListener("paste", e => {
+  if (e.clipboardData.files.length && S.u?.live) { e.preventDefault(); attachPhotos([...e.clipboardData.files]); }
+});
+$("chat").addEventListener("drop", e => {
+  if (S.u?.live && e.dataTransfer.files.length) {
+    e.preventDefault(); e.stopPropagation(); attachPhotos([...e.dataTransfer.files]);
+  }
+});
+async function send() {
+  const u = S.u;
+  if (!u || S.busy || u.uploading) return;
+  const photos = u.draftPhotos ?? u.question?.photos ?? [];
+  const t = $("text").value.trim() || (photos.length ? "첨부한 사진을 참고해 주세요" : "");
+  if (!t) return;
+  $("text").value = ""; say("me", t);
+  if (photos.length || u.question || u.draftPhotos) {
+    S.msgs[S.msgs.length - 1].photos = photos;
+    delete u.draftPhotos;
+    fixLive(t, photos);
+  } else talk(t);
+  if (!S.busy) store();
+  ui(); $("text").focus({ preventScroll: true });
+}
+
 
 /* ---------- 누르고 끌기 ---------- */
 const ray = new T.Raycaster(), aimR = e => { place(); const r = $("cv").getBoundingClientRect(); ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), live()); }, floor = new T.Plane(V3(0, 0, 1), 0), aim = e => { aimR(e); const q = ray.ray.intersectPlane(floor, V3()); return q ? [q.x / LK, q.y / LK] : null; };
 const hit = e => { aimR(e); return ray.intersectObjects(S.parts.filter(seen).map(p => M3.get(p.id)?.face).filter(Boolean), false).find(h => !S.cut.ax || cmp() || plane.distanceToPoint(h.point) >= 0)?.object.userData.id; };
 function layHit(e) { const at = aim(e); let o = ray.intersectObjects([...LG.values()], true).find(x => x.object.isMesh)?.object; while (o && !o.userData.slot) o = o.parent; return { id: o?.userData.slot, at }; }
-function layTap({ id, at }) { const l = S.lay; if (S.tool === "add" && at) { const s = { id: "s" + ++un + "n", name: `자리 ${l.slots.length + 1}`, x: Math.round(at[0] / 20) * 20, y: Math.round(at[1] / 20) * 20, w: 700, d: 400, r: 0, unit: null, z: 1, desc: "" }; l.slots.push(s); S.tool = ""; S.slot = s.id; ver(`${s.name}을 더함`); return ui(); } S.pick = false; S.slot = id || null; if (S.hold && id) return drop2(id); ui(); }
+function layTap({ id, at }) { if(S.lay?.aging)return; if(S.lay?.factory&&S.step===3)return factory.tap(at); const l = S.lay; if (S.tool === "add" && at) { const s = { id: "s" + ++un + "n", name: `자리 ${l.slots.length + 1}`, x: Math.round(at[0] / 20) * 20, y: Math.round(at[1] / 20) * 20, w: 700, d: 400, r: 0, unit: null, z: 1, desc: "" }; l.slots.push(s); S.tool = ""; S.slot = s.id; ver(`${s.name}을 더함`); return ui(); } S.pick = false; S.slot = id || null; if (S.hold && id) return drop2(id); ui(); }
 function drop2(id) { const s = S.lay.slots.find(x => x.id === id); s.unit = S.hold; S.hold = null; S.slot = id; ver(`${s.name}에 설비를 놓음`); ui(); }
 function tap(id, add) { if (S.busy) return; if (add && id && S.sel) { if (id === S.sel) { const r = S.more; S.sel = r[0] || null; S.more = r.slice(1); } else { const i = S.more.indexOf(id); i < 0 ? S.more.push(id) : S.more.splice(i, 1); } return ui(); } S.sel = id || null; if (cmp()) S.df = id && diffs(P(id)).length ? id : S.df; ui(); }
 { const pt = new Map(), cv = $("cv"); let mv = 0, grab = null; const pan = (dx, dy) => { const c = live(), s = (c === oc ? .5 : 2 * Math.tan(cam.fov * Math.PI / 360)) * orb.r / $("stage").clientHeight; orb.c.addScaledVector(V3().setFromMatrixColumn(c.matrixWorld, 0), -dx * s).addScaledVector(V3().setFromMatrixColumn(c.matrixWorld, 1), dy * s); }, zoom = k => { orb.r = Math.min(11.4 * SZ, Math.max(.11 * SZ, orb.r * k)); };
@@ -528,7 +786,7 @@ function tap(id, add) { if (S.busy) return; if (add && id && S.sel) { if (id ===
     if (grab && pt.size === 1) { if (mv > 4) grab(e); } else if (pt.size === 2) { const gap = () => { const [a, b] = [...pt.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; }, a = gap(); pt.set(e.pointerId, [e.clientX, e.clientY]); zoom(a / gap()); pan(dx / 2, dy / 2); }
     else if (e.buttons & 6 || e.shiftKey || (S.lay && S.dim === "2d")) pan(dx, dy); else if (mv > 4) { orb.th -= dx * .007; orb.ph = Math.min(3, Math.max(.001, orb.ph - dy * .007)); if (S.view) { S.view = ""; vbar(); } }
     pt.set(e.pointerId, [e.clientX, e.clientY]); dirty = true; });
-  const up = e => { const g = grab; grab = null; if (g && mv > 5) { ver(`${slot()?.name || "자리"} 위치를 옮김`); ui(); } if (pt.delete(e.pointerId) && mv < 6 && e.type === "pointerup" && !pt.size) S.lay ? layTap(layHit(e)) : S.t3 && !S.busy ? point3(e) : tap(hit(e), e.shiftKey || e.ctrlKey); };
+  const up = e => { const g = grab; grab = null; if (g && mv > 5) { ver(`${slot()?.name || "자리"} 위치를 옮김`); ui(); } if (pt.delete(e.pointerId) && mv < 6 && e.type === "pointerup" && !pt.size) S.lay ? layTap(layHit(e)) : (motion.pointMode() || S.t3) && !S.busy ? point3(e) : tap(hit(e), e.shiftKey || e.ctrlKey); };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); cv.addEventListener("contextmenu", e => e.preventDefault()); cv.addEventListener("wheel", e => { e.preventDefault(); tw++; zoom(Math.exp(e.deltaY * .0011)); dirty = true; }, { passive: false }); }
 
 /* ---------- 단추 연결 ---------- */
@@ -575,18 +833,25 @@ function commit() { const v = $("ren")?.value.trim(), id = S.ren; S.ren = null; 
 $("dlg").addEventListener("cancel", () => { if (S.mf) setTimeout(mkEnd); });
 document.addEventListener("keydown", e => { const i = e.target.dataset?.anst; if (i && e.key === "Enter" && e.target.value.trim()) fillAsk(i, e.target.value.trim()); });
 document.addEventListener("submit", e => { e.preventDefault(); send(); });
-document.addEventListener("change", e => { const t = e.target, d = t.dataset; if (t.id === "pick") { const n = [...t.files]; t.value = ""; if (n.length) addFiles(n); } else if (t.id === "nm") { const o = S.lay || S.u; o.name = t.value.trim() || o.name; if (o.live) LIVE.save(o); ui(); } else if (t.id === "ren") commit(); else if (t.id === "mvdir") { (S.lay || S.u).dir = t.value; if (S.u?.live) LIVE.save(S.u); toast(`${t.value} 폴더로 옮겼습니다`); } else if (d.mkt) { mkSave(); mkOf(S.mf).s[+d.mkt].t = t.value.trim(); } else if (d.mko) { mkSave(); mkOf(S.mf).s[+d.mko].o = t.value; markUi(S.mf); } else if (d.dv) { const v = parseFloat(t.value), c = S.u.dims.find(x => x.name === d.dv); if (isFinite(v) && v !== c.value) S.dv[d.dv] = v; else delete S.dv[d.dv]; ui(); } else if (d.g3) { const v = parseFloat(t.value); if (isFinite(v)) S.g3[+d.g3][d.f][+d.k] = v; ui(); } else if (d.mat) { const p = P(S.sel), o = moOf(S.sel), a = [...axAt(p, o)], v = parseFloat(t.value); if (isFinite(v)) { a[+d.mat] = v; const c = !o.dir && cylOf(p, o); setMo(S.sel, { ...o, at: a, ...(c ? { dir: c.d } : {}) }, "축을 옮김"); } ui(); } else if (d.mo) { const u = S.u, o = { ...moOf(S.sel), [d.mo]: t.value, me: true }; if (d.mo === "ax" || d.mo === "k") { delete o.dir; delete o.at; } (u.mo ||= {})[S.sel] = o; ver(`${P(S.sel).def.name}의 움직임을 고침`); ui(); } else if (d.note) { F[d.note].note = t.value; const u = S.u; if (F[d.note].live) LIVE.saveFile(d.note, { note: t.value }).then(() => { if (u?.live) { if (u.plan) u.oldPlan = true; if (u.ids.length) u.stale = true; if (S.u === u) steps(); } }); } else if (t.id === "real") { S.u.real = +t.value.replace(/,/g, "") || 0; if (S.u.live) { S.u.oldPlan = !!S.u.plan; LIVE.save(S.u); } ui(); } else if (d.fk) { const r = facts(S.u).find(r => r.id === d.fi); r[d.fk] = ["dw", "stp", "see"].includes(d.fk) ? t.value === "true" : t.value.trim(); if (d.fk === "dw" && r.dw) r.dim = "있음"; if (r.p) { const { see, dw, view, dim, len } = r; Object.assign(r.p, { seen: see, dw, view, dim, len }); S.u.facts = null; keepPlan(S.u); } S.u.stale = S.u.ids.length > 0; ui(); } else if (d.ls) { const s = slot(), k = d.ls, v = +t.value.replace?.(/,/g, ""); if (k === "name") s.name = t.value.trim() || s.name; else if (k === "desc") s.desc = t.value; else if (k === "z") s.z = v; else if (v || v === 0) s[k] = k === "x" ? v - S.lay.W / 2 : k === "y" ? v - S.lay.D / 2 : Math.max(50, v); ver(`${s.name}을 고침`); ui(); } });
+document.addEventListener("change", e => { const t = e.target, d = t.dataset; if (t.id === "pick") { const n = [...t.files]; t.value = ""; if (n.length) addFiles(n); } else if (t.id === "nm") { const o = S.lay || S.u; o.name = t.value.trim() || o.name; if (o.live) LIVE.save(o); ui(); } else if (t.id === "ren") commit(); else if (t.id === "mvdir") { (S.lay || S.u).dir = t.value; if (S.u?.live) LIVE.save(S.u); toast(`${t.value} 폴더로 옮겼습니다`); } else if (d.mkt) { mkSave(); mkOf(S.mf).s[+d.mkt].t = t.value.trim(); } else if (d.mko) { mkSave(); mkOf(S.mf).s[+d.mko].o = t.value; markUi(S.mf); } else if (d.dv) { const v = parseFloat(t.value), c = S.u.dims.find(x => x.name === d.dv); if (isFinite(v) && v !== c.value) S.dv[d.dv] = v; else delete S.dv[d.dv]; ui(); } else if (d.g3) { const v = parseFloat(t.value); if (isFinite(v)) S.g3[+d.g3][d.f][+d.k] = v; ui(); } else if (d.mat) { const p = P(S.sel), o = teaching.display(p), a = [...axAt(p, o)], v = parseFloat(t.value); if (isFinite(v)) { a[+d.mat] = v; const c = !o.dir && cylOf(p, o); setMo(S.sel, { ...o, at: a, ...(c ? { dir: c.d } : {}) }, "축을 옮김"); } ui(); } else if (d.mo) { const u = S.u, o = { ...moOf(S.sel), [d.mo]: t.value, me: true }; if (d.mo === "ax" || d.mo === "k") { delete o.role; delete o.dir; delete o.at; } (u.mo ||= {})[S.sel] = o; ver(`${P(S.sel).def.name}의 움직임을 고침`); ui(); } else if (d.note) { F[d.note].note = t.value; const u = S.u; if (F[d.note].live) LIVE.saveFile(d.note, { note: t.value }).then(() => { if (u?.live) { if (u.plan) u.oldPlan = true; if (u.ids.length) u.stale = true; if (S.u === u) steps(); } }); } else if (t.id === "real") { S.u.real = +t.value.replace(/,/g, "") || 0; if (S.u.live) { S.u.oldPlan = !!S.u.plan; LIVE.save(S.u); } ui(); } else if (d.fk) { const r = facts(S.u).find(r => r.id === d.fi); r[d.fk] = ["dw", "stp", "see"].includes(d.fk) ? t.value === "true" : t.value.trim(); if (d.fk === "dw" && r.dw) r.dim = "있음"; if (r.p) { const { see, dw, view, dim, len } = r; Object.assign(r.p, { seen: see, dw, view, dim, len }); S.u.facts = null; keepPlan(S.u); } S.u.stale = S.u.ids.length > 0; ui(); } else if (d.ls) { const s = slot(), k = d.ls, v = +t.value.replace?.(/,/g, ""); if (k === "name") s.name = t.value.trim() || s.name; else if (k === "desc") s.desc = t.value; else if (k === "z") s.z = v; else if (v || v === 0) s[k] = k === "x" ? v - S.lay.W / 2 : k === "y" ? v - S.lay.D / 2 : Math.max(50, v); ver(`${s.name}을 고침`); ui(); } });
 document.addEventListener("input", e => { const t = e.target; if (t.id === "q") { S.q = t.value; if (e.isComposing) return; const p = t.selectionStart; ui(); $("q").focus(); $("q").setSelectionRange?.(p, p); } if (t.id === "cutr") { S.cut.at = +t.value; setCut(); } if (t.dataset.ls === "z") { slot().z = +t.value; layMesh(); } });
 document.addEventListener("compositionend", e => { if (e.target.id === "q") { S.q = e.target.value; ui(); $("q").focus(); } });
 document.addEventListener("keydown", e => { if (e.target.id === "ren" && e.key === "Enter") { e.preventDefault(); commit(); } if (e.key !== "Escape" || $("dlg").open) return; if (S.ren) { S.ren = null; ui(); } else if (S.sel || S.slot || S.tool) { S.sel = S.slot = null; S.tool = ""; S.pick = false; ui(); } });
 { const f = e => [...(e.dataTransfer?.types || [])].includes("Files"), z = () => !$("lib").hidden ? $("lib") : !$("page").hidden ? $("page") : null; document.addEventListener("dragover", e => { if (f(e)) { e.preventDefault(); z()?.classList.add("over"); } }); document.addEventListener("dragleave", e => { if (!e.relatedTarget) z()?.classList.remove("over"); }); document.addEventListener("drop", e => { if (!f(e)) return; e.preventDefault(); z()?.classList.remove("over"); const n = [...e.dataTransfer.files]; if (n.length) addFiles(n); }); }
 
 const keep = () => { try { history.replaceState(null, "", "#" + (S.u || S.lay ? `${(S.lay || S.u).id}/${S.step}` : S.tab)); } catch {} };
+newLay({id:"aging-cell",name:"화성 · 에이징 랙과 OCV 검사",factory:true,aging:true,flow:true,W:26000,D:12500,step:3,blank:true});
+newLay({id:"factory-line",name:"파우치 셀 · 검사 및 AGV 이송",factory:true,flow:true,W:60000,D:35000,step:3,blank:true});
+newLay({id:"tray-flow",name:"파우치 셀 · 순환 물류 시험",flow:true,W:16800,D:9200,step:3,blank:true});
 LIVE.onFail(m => toast(`저장하지 못했습니다. ${m}`)); init3d(); if (gl) sun.shadow.camera.far = 2600; const [h0, h1] = location.hash.slice(1).split("/"); pal(); { const u = U.find(x => x.id === h0), l = L.find(x => x.id === h0); if (u) openUnit(u, +h1 || 0); else if (l) openLay(l, +h1 || 0); else openTab(["units", "parts", "files", "layouts"].includes(h0) ? h0 : "units"); }
 if (!gl) $("stage").insertAdjacentHTML("beforeend", '<p style="position:absolute;inset:auto 16px 60px;text-align:center">이 브라우저에서는 3D를 켤 수 없습니다.</p>');
 new ResizeObserver(() => { size(); draw(); }).observe($("stage")); const re = () => { IM.clear(); pal(); ui(); }; new MutationObserver(re).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme:dark)").addEventListener?.("change", re);
-(function loop() { requestAnimationFrame(loop); draw(); })();
+if(S.lay?.aging){
+  const params=new URLSearchParams(location.search);
+  if(params.has("ocv"))aging.preview(params.get("ocv"),params.get("surface"));
+}
+(function loop() { requestAnimationFrame(loop); if(S.lay?.flow&&S.step===3)(S.lay.aging?aging:S.lay.factory?factory:flow).tick(performance.now());draw(); })();
 watch();
-window.__t = { S, U, L, F, B, orb, P, M3, size, paint, draw, home3, tap, layTap, setDim, goStep, openUnit, openLay, openTab, badN, level, addFiles, bounds, toast, follow };
+window.__t = { teaching, S, U, L, F, B, orb, P, M3, size, paint, draw, home3, tap, layTap, setDim, goStep, openUnit, openLay, openTab, badN, level, addFiles, bounds, toast, follow };
 };
 LIVE.load().then(() => null, e => e.message).then(err => { startApp(); if (err) window.__t.toast(err); });

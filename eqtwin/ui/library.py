@@ -254,6 +254,8 @@ class Library:
             sig = _hash(self._source(u))
             mats = materials()
             out = {k: v for k, v in u.items() if k not in ("plan_sig", "made_sig", "made_plan")}
+            pending = _read(d / "question.json", {})
+            out["question"] = pending if pending.get("rev") == u["rev"] else None
             calls = [json.loads(r) for r in (d / "calls.jsonl").read_text(encoding="utf-8").splitlines()] if (d / "calls.jsonl").exists() else []
             t = summarize_calls(calls)["total"]
             out |= {"tok": [t["in_tokens"], t["out_tokens"], t["calls"]], "plan": plan, "old_plan": bool(plan) and u.get("plan_sig") != sig, "busy": self._busy(i),
@@ -393,8 +395,10 @@ class Library:
             raise UiError(f"사내 모델에 연결할 수 없습니다: {e}") from e
 
     def start(self, i: str, kind: str, text: str = "", ids: Optional[List[str]] = None, pts: Optional[list] = None,
-              marks: Optional[list] = None, values: Optional[dict] = None) -> dict:
+              marks: Optional[list] = None, values: Optional[dict] = None, photos=None, max_calls: Optional[int] = None) -> dict:
         """kind: plan(부품 목록만) | build(목록이 있으면 3D까지, 없으면 목록에서 멈춤) | fix(말 한마디. 물음이면 답하고, 고치라는 말이면 그 부품만 고침)."""
+        if max_calls is not None and (type(max_calls) is not int or max_calls < 1):
+            raise UiError("호출 상한은 1 이상의 정수로 지정하세요")
         with self.lock:
             d = self._dir("units", i)
             if self._busy(i):
@@ -403,7 +407,20 @@ class Library:
                 raise UiError("다른 설비를 만드는 중입니다. 끝난 뒤에 다시 눌러 주세요")
             if kind not in ("dims", "name", "fix") and not _read(d / "unit.json")["files"]:
                 raise UiError("먼저 자료를 넣어 주세요")
+            pending = {}
             if kind == "fix":
+                pending = self.unit(i).get("question") or {}
+                if photos is None:
+                    photos = pending.get("photos", [])
+                if not isinstance(photos, list) or len(photos) > 3 or not all(isinstance(f, str) for f in photos):
+                    raise UiError("대화 사진은 3장까지 넣을 수 있습니다")
+                for f in photos:
+                    if _read(self._dir("files", f) / "file.json")["kind"] != "photo":
+                        raise UiError("대화에는 사진만 넣어 주세요")
+                if pending:
+                    ids = ids or pending["ids"]
+                    pts = pts or pending.get("pts")
+                    marks = marks or pending.get("marks")
                 have = {p["id"] for p in _read(d / "parts.json", {"parts": []})["parts"]}
                 if not have:
                     raise UiError("먼저 3D를 만들어 주세요")
@@ -416,9 +433,12 @@ class Library:
                 raise UiError("사내 모델 설정이 없습니다. eqtwin.cmd로 켰는지 확인해 주세요")
             job = {"kind": kind, "busy": True, "stop": False, "text": "", "error": "", "note": "", "calls": 0,
                    "start": time.time(), "end": 0.0, "log": [], "ids": list(ids or []), "ask": text.strip()[:1000], "did": "", "hold": False, "pts": list(pts or [])[:9], "marks": list(marks or [])[:9], "values": dict(values or {}), "know": [], "learn": ""}
+            job.update(photos=photos or [], pending=pending)
             _say(job, "자료를 읽는 중")
             self.jobs[i] = job
         most = int((self.cfg.get("make") or {}).get("max_calls", 10))
+        if max_calls is not None:
+            most = min(most, max_calls)
         job["thread"] = threading.Thread(target=self._work, args=(i, d, job, Watched(client, job, most)), daemon=True)
         job["thread"].start()
         return self.state(i)
@@ -537,8 +557,22 @@ class Library:
                 src.text += f"\n사용자가 말하면서 {f['n']}에 짚은 곳(첨부 {len(src.images)}번의 번호): {json.dumps(marks['marks'], ensure_ascii=False)}"
         said = [m for m in _read(d / "unit.json").get("msgs") or [] if m.get("t")][-9:]
         said = said[:-1] if said and said[-1].get("t") == job["ask"] else said[-8:]
+        for f in job["photos"]:
+            src.images.append(facts._png(self._dir("files", f) / "view.png", 1600))
+            src.text += f"\n첨부 {len(src.images)}번은 이번 대화에서 추가한 참고 사진이다."
+        pending = job["pending"]
+        if pending:
+            src.text += "\n답변을 기다리던 요청과 질문 " + pending["context"]
         got = fix.run(client, src, d, run / "make", plan or {"parts": []}, job["ids"], job["ask"], tell=lambda t: _say(job, t),
                       said=said, on_target=lambda ids: job.update(ids=ids))
+        if got.get("question"):
+            context = (pending.get("context", "") + "\n사용자 " + job["ask"] + "\n질문 " + got["reply"]).strip()
+            _write(d / "question.json", got["question"] | {
+                "rev": _read(d / "unit.json")["rev"], "context": context[:1200] + context[1200:][-2000:],
+                "reply": got["reply"], "ids": got["targets"] or job["ids"], "photos": job["photos"],
+                "pts": job["pts"], "marks": job["marks"]})
+        elif got.get("best") or (got.get("reply") and not got["runs"]):
+            _write(d / "question.json", {})
         job["learn"] = got.get("note", "")
         if got["reply"] and not got["runs"]:
             job["did"] = got["reply"]
@@ -613,6 +647,63 @@ class Library:
             "unit": i, "kind": job["kind"], "files": _read(d / "unit.json")["files"], "plan": res.get("plan"),
             "runs": res.get("runs"), "ask": res.get("ask"), "know": job["know"], "match": (best or {}).get("match", {}).get("counts"), "stats": (best or {}).get("stats"),
             "error": job["error"], "note": job["note"], "tokens": summarize_calls(calls)["total"]})
+
+
+def validate_motion(data, ids):
+    """판별 미리보기 경로. 부모는 앞서 정의한 축만 참조할 수 있다."""
+    import math
+
+    def number(x):
+        return type(x) in (int, float) and abs(x) <= 1e7 and math.isfinite(x)
+
+    axes, points = data.get("axes"), data.get("points")
+    if not isinstance(axes, list) or not isinstance(points, list) or len(axes) > 100 or len(points) > 1000:
+        raise UiError("축 또는 경로 목록을 확인해 주세요")
+    assigned = set()
+    for index, a in enumerate(axes):
+        if not isinstance(a, dict) or a.get("kind") not in ("lin", "rot"):
+            raise UiError("축 종류를 확인해 주세요")
+        parent, members = a.get("parent"), a.get("members")
+        if type(parent) is not int or not -1 <= parent < index:
+            raise UiError("상위 축은 앞에 있는 축만 고를 수 있습니다")
+        if (not isinstance(members, list) or not members or
+                not all(isinstance(i, str) and i in ids and i not in assigned for i in members)
+                or len(set(members)) != len(members)):
+            raise UiError("움직일 부품이 없거나 다른 축과 겹칩니다")
+        assigned.update(members)
+        for key in ("pivot", "dir"):
+            v = a.get(key)
+            if not isinstance(v, list) or len(v) != 3 or not all(number(x) for x in v):
+                raise UiError("축 위치와 방향을 확인해 주세요")
+        if not any(a["dir"]) or not all(number(a.get(k)) for k in ("min", "max")) or not a["min"] <= 0 <= a["max"] or a["min"] >= a["max"]:
+            raise UiError("축 방향과 원점 0을 포함한 범위를 확인해 주세요")
+        if not isinstance(a.get("name"), str) or not 1 <= len(a["name"]) <= 80:
+            raise UiError("축 이름을 확인해 주세요")
+    products = data.get("products", [])
+    if not isinstance(products, list) or len(products) > 100 or data.get("gripper", "vac") not in ("vac", "jaw"):
+        raise UiError("제품 목록 또는 그리퍼를 확인해 주세요")
+    def triple(v):
+        return isinstance(v, list) and len(v) == 3 and all(number(x) for x in v)
+    for p in products:
+        if (not isinstance(p, dict) or p.get("kind") not in ("pouch", "cell", "tray", "box", "pallet")
+                or not triple(p.get("at")) or not number(p.get("angle"))
+                or not triple(p.get("size")) or min(p["size"]) <= 0):
+            raise UiError("제품 종류와 위치, 치수를 확인해 주세요")
+    carrying = False
+    for row in points:
+        if not isinstance(row, dict) or not number(row.get("seconds")) or not .1 <= row["seconds"] <= 3600:
+            raise UiError("구간 시간은 0.1~3600초입니다")
+        if "grip" in row:
+            g = row["grip"]
+            if type(g) is not int or not -1 <= g < len(products) or carrying != (g == -1):
+                raise UiError("제품 집기와 놓기 순서를 확인해 주세요")
+            carrying = g >= 0
+        values = row.get("values")
+        if (not axes or not isinstance(values, list) or len(values) != len(axes)
+                or not all(number(x) and a["min"] <= x <= a["max"] for x, a in zip(values, axes))):
+            raise UiError("경로에 축 범위를 벗어난 값이 있습니다")
+    if data.get("mode") not in ("linear", "smooth"):
+        raise UiError("구간 보간 방식을 확인해 주세요")
 
 
 def add_routes(app: FastAPI, lib: Library, page: Path, max_mb: float) -> None:
@@ -699,22 +790,49 @@ def add_routes(app: FastAPI, lib: Library, page: Path, max_mb: float) -> None:
     async def copy_unit(i: str, req: Request):
         return lib.copy_unit(i, (await body(req)).get("name") or "")
 
+    @app.get("/api/units/{i}/motion")
+    def motion(i: str):
+        with lib.lock:
+            d = lib._dir("units", i)
+            rev = _read(d / "unit.json")["rev"]
+            return {"rev": rev, "program": _read(d / "motion" / f"{rev}.json")}
+
+    @app.put("/api/units/{i}/motion")
+    async def save_motion(i: str, req: Request):
+        data = await body(req)
+        with lib.lock:
+            d = lib._dir("units", i)
+            rev = _read(d / "unit.json")["rev"]
+            if lib._busy(i) or not rev or data.get("rev") != rev:
+                raise UiError("설비 판이 바뀌었거나 작업 중입니다. 화면을 다시 열어 주세요")
+            validate_motion(data, {p["id"] for p in _read(d / "parts.json")["parts"]})
+            _write(d / "motion" / f"{rev}.json", {k: data[k] for k in ("axes", "points", "mode", "products", "gripper") if k in data})
+            return {"rev": rev}
+
     @app.put("/api/units/{i}/plan")
     async def set_plan(i: str, req: Request):
         return lib.set_plan(i, await body(req))
 
     @app.post("/api/units/{i}/plan")
-    def make_plan(i: str):
-        return lib.start(i, "plan")
+    def make_plan(i: str, max_calls: Optional[int] = None):
+        return lib.start(i, "plan", max_calls=max_calls)
 
     @app.post("/api/units/{i}/build")
-    def build(i: str):
-        return lib.start(i, "build")
+    def build(i: str, max_calls: Optional[int] = None):
+        return lib.start(i, "build", max_calls=max_calls)
 
     @app.post("/api/units/{i}/fix")
-    async def fix_part(i: str, req: Request):
+    async def fix_part(i: str, req: Request, max_calls: Optional[int] = None):
         b = await body(req)
-        return lib.start(i, "fix", str(b.get("text") or ""), [str(x) for x in b.get("ids") or []], b.get("pts"), b.get("marks"))
+        return lib.start(i, "fix", str(b.get("text") or ""), [str(x) for x in b.get("ids") or []], b.get("pts"), b.get("marks"), photos=b.get("photos"), max_calls=max_calls)
+
+    @app.delete("/api/units/{i}/question")
+    def cancel_question(i: str):
+        with lib.lock:
+            if lib._busy(i):
+                raise UiError("작업이 끝난 뒤에 취소해 주세요")
+            _write(lib._dir("units", i) / "question.json", {})
+            return {"ok": True}
 
     @app.post("/api/units/{i}/dims")
     async def set_dims(i: str, req: Request):

@@ -50,7 +50,9 @@ def answer(req):
         return "```python\n" + NAME(c) + "\n```"
     if '"do": "고침", "reply"' in t:
         said = t.split("[사용자의 말]\n")[1].split("\n")[0]
-        if "?" in said:
+        if said == "시험용 모호한 요청":
+            return json.dumps({"do": "물음", "reply": "어느 쪽인지 구분하기 어렵습니다. 어느 방향인가요?", "choices": ["왼쪽", "오른쪽"]})
+        if "?" in said or said in ("왼쪽", "오른쪽"):
             return '{"do":"답","reply":"그림에는 파란 상자가 있는데 3D에는 없습니다.","ids":[],"note":"이송 롤러 위에는 물건을 받는 상자를 둔다"}'
         pid = t.split("[사용자가 고른 부품]\n")[1].split("\n")[0].split(", ")[0]
         return json.dumps({"do": "고침", "reply": "고른 부품을 20 mm 올리겠습니다.", "ids": [pid], "work": "20 mm 위로"}, ensure_ascii=False)

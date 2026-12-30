@@ -90,8 +90,15 @@ def understand(caller: Caller, src, plan: dict, parts: List[dict], picked: List[
                 and set(got["dims"]) <= {d["name"] for d in nums}:
             return {"do": "치수", "reply": str(got.get("reply") or ""), "ids": [], "work": "", "dims": got["dims"], "note": note(got)}
         if isinstance(got, dict) and got.get("do") in ("답", "고침", "물음"):
+            if got["do"] == "물음" and not str(got.get("reply") or "").strip():
+                continue
             have = {p["id"] for p in parts}
-            ids = [i for i in got.get("ids") or [] if i in have]
+            ids = [i for i in (got.get("ids") or []) if isinstance(i, str) and i in have]
+            if got["do"] == "물음":
+                raw = got.get("choices")
+                choices = [s.strip()[:80] for s in raw if isinstance(s, str) and s.strip()] if isinstance(raw, list) else []
+                return {"do": "물음", "reply": str(got["reply"])[:600], "ids": ids, "note": "",
+                        "question": {"choices": list(dict.fromkeys(choices))[:4], "photo": got.get("photo") is True}}
             return {"do": got["do"], "reply": str(got.get("reply") or ""), "ids": ids, "work": str(got.get("work") or ""), "note": note(got)}
     raise ValueError("모델의 답을 읽지 못함")
 
@@ -164,6 +171,9 @@ def run(client, src, now: Path, out: Path, plan: dict, ids: List[str], text: str
     got = understand(caller, src, plan, parts, ids, text, said or [], pics, dims.find(code))
     if got["do"] == "치수":                       # 숫자만 바꾸면 되는 말은 코드를 다시 쓰지 않는다
         return resize(now, out, plan, got["dims"], tell) | {"reply": got["reply"], "note": got["note"]}
+    if got.get("question"):
+        return {"best": None, "runs": [], "reply": got["reply"], "question": got["question"],
+                "targets": got["ids"], "changed": [], "fns": [], "error": None}
     if got["do"] != "고침":
         return {"best": None, "fns": [], "changed": [], "error": None, "runs": [], "reply": got["reply"], "note": got["note"]}
     if got["ids"] and got["ids"] != ids:
