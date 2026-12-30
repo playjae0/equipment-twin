@@ -66,11 +66,25 @@ def _manifest(root: Path = ROOT) -> Check:
 def _ui() -> Check:
     try:
         from .ui.app import STATIC, create_app  # noqa: F401
-        need = ["index.html", "app.js", "viewer.js", "style.css", "twin.html", "twin.js"]
+        need = [
+            "app/aging.js",
+            "app/cargo.js",
+            "app/direct.js",
+            "app/factory.js",
+            "app/flow.js",
+            "app/motion.js",
+            "app/teaching.js",
+            "app/app.css",
+            "app/app.js",
+            "app/example.js",
+            "app/index.html",
+            "app/live.js",
+            "vendor/three-r159/three.min.js"
+        ]
         miss = [n for n in need if not (STATIC / n).exists()]
         if miss:
             return "FAIL", "작업대 화면 파일", "없음 " + ", ".join(miss)
-        return "OK", "작업대 화면 파일", "index.html·app.js·viewer.js·style.css·twin.html·twin.js"
+        return "OK", "작업대 화면 파일", f"/app 파일 {len(need)}개"
     except Exception as e:  # noqa: BLE001
         return "FAIL", "작업대 화면 파일", f"{type(e).__name__}: {e}"
 

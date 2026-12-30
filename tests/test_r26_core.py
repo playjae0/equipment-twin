@@ -143,80 +143,12 @@ def test_cli_parser_has_only_kept_commands():
                                    "ui"}
 
 
-# ---- 화면 API ----------------------------------------------------------------------------------------
 
-@pytest.fixture()
-def client(testset, tmp_path):
+def test_only_app_routes(tmp_path):
     from fastapi.testclient import TestClient
     from eqtwin.ui.app import create_app
-    cfg = load_config()
-    cfg["ui"].update({"work_dir": str(tmp_path / "work"), "upload_dir": str(tmp_path / "up"),
-                      "drawings_root": str(testset[0].parent), "sheet_px": 512})
-    return TestClient(create_app(cfg)), testset[0]
-
-
-def _wait(c, stem, tries=300):
-    for _ in range(tries):
-        j = c.get("/api/run/state", params={"stem": stem}).json()
-        if j.get("status") in ("ok", "fail"):
-            return j
-        time.sleep(0.2)
-    raise AssertionError("실행이 끝나지 않음")
-
-
-def test_ui_open_sheet_regions_run(client):
-    c, ts = client
-    assert c.get("/").status_code == 200
-    assert c.get("/static/app.js").status_code == 200
-    st = c.post("/api/open", json={"path": str(ts)}).json()
-    stems = [d["stem"] for d in st["drawings"]]
-    assert len(stems) == 27 and all(d["answer"] for d in st["drawings"])
-    stem = "m07_flange"
-    info = c.get("/api/sheet/info", params={"stem": stem}).json()
-    assert len(info["extent"]) == 4
-    png = c.get("/api/sheet.png", params={"stem": stem})
-    assert png.status_code == 200 and png.content[:4] == b"\x89PNG"
-    x0, y0, x1, y1 = info["extent"]
-    reg = [{"box": [x1, y1, x0, y0], "kind": "part", "label": "a" * 60}]
-    saved = c.post("/api/regions", json={"stem": stem, "regions": reg}).json()["regions"]
-    assert saved[0]["box"][0] < saved[0]["box"][2] and len(saved[0]["label"]) == 40
-    bad = c.post("/api/regions", json={"stem": stem, "regions": [{"box": [0, 0, 1], "kind": "part"}]})
-    assert bad.status_code == 400 and "error" in bad.json()
-    bad = c.post("/api/regions", json={"stem": stem, "regions": [{"box": [0, 0, 1, 1], "kind": "frame"}]})
-    assert bad.status_code == 400
-    assert c.get("/api/regions", params={"stem": stem}).json()["regions"] == saved
-    c.post("/api/run", json={"stem": stem})
-    j = _wait(c, stem)
-    assert j["status"] == "ok", j
-    names = [s["name"] for s in j["stages"]]
-    assert names[0] == "도면 열기" and any("정답" in n for n in names)
-    m = c.get("/api/model", params={"stem": stem}).json()
-    assert m["meshes"] and m["instances"]
-    assert any(n.startswith("도면 읽기") for n in names)
-    for name in ("model.step", "model.glb", "s0.json", "run.json", "regions.json", "summary.json", "dwg.json",
-                 "drawing.json", "regions_auto.json"):
-        r = c.get("/api/file", params={"stem": stem, "name": name})
-        assert r.status_code == 200, name
-    assert c.get("/api/file", params={"stem": stem, "name": "../x"}).status_code == 404
-
-
-def test_ui_multi_part_answer(client):
-    c, ts = client
-    c.post("/api/open", json={"path": str(ts)})
-    c.post("/api/run", json={"stem": "v08_multi_border"})
-    assert _wait(c, "v08_multi_border")["status"] == "ok"
-    assert len(c.get("/api/model", params={"stem": "v08_multi_border"}).json()["instances"]) == 3
-
-
-def test_ui_upload_and_folders(client):
-    c, ts = client
-    f = c.post("/api/upload/new", json={"name": "설비 A"}).json()
-    data = (ts / "m01_l_bracket.dxf").read_bytes()
-    r = c.post("/api/upload/file", params={"folder": f["folder"], "name": "m01_l_bracket.dxf"}, content=data)
-    assert r.json()["bytes"] == len(data)
-    rows = c.get("/api/folders").json()["folders"]
-    assert any(x["source"] == "upload" and x["dxf"] == 1 for x in rows)
-    st = c.post("/api/open", json={"path": f["path"]}).json()
-    assert [d["stem"] for d in st["drawings"]] == ["m01_l_bracket"]
-    bad = c.post("/api/upload/file", params={"folder": "../x", "name": "a.dxf"}, content=b"x")
-    assert bad.status_code == 400
+    with TestClient(create_app({"ui": {"library_dir": str(tmp_path)}})) as c:
+        assert c.get("/", follow_redirects=False).headers["location"] == "/app"
+        assert c.get("/").status_code == 200
+        for path in ("/editor", "/twin", "/api/state", "/api/twin/summary", "/api/scene/list"):
+            assert c.get(path).status_code == 404

@@ -391,10 +391,8 @@ def cmd_ui(args) -> int:
     _quiet_ezdxf()
     cfg = load_config(args.config)
     ucfg = cfg.setdefault("ui", {})
-    if args.work:
-        ucfg["work_dir"] = args.work
     serve(cfg, args.host or ucfg.get("host", "127.0.0.1"), int(args.port or ucfg.get("port", 8000)),
-          Path(args.path) if args.path else None, open_browser=not args.no_browser)
+          open_browser=not args.no_browser)
     return 0
 
 
@@ -498,8 +496,6 @@ def build_parser() -> argparse.ArgumentParser:
     ec.add_argument("files", nargs="+")
     ec.set_defaults(fn=cmd_export_check)
     ui = sub.add_parser("ui", help="작업대 화면 (localhost)")
-    ui.add_argument("path", nargs="?", help="시작할 때 열 도면 폴더 (없으면 화면에서 고름)")
-    ui.add_argument("--work", help="작업 폴더 (기본 <run_dir>/ui)")
     ui.add_argument("--host", help="기본 설정 ui.host (127.0.0.1)")
     ui.add_argument("--port", type=int, help="기본 설정 ui.port (8000)")
     ui.add_argument("--no-browser", action="store_true", help="브라우저를 자동으로 열지 않음")
