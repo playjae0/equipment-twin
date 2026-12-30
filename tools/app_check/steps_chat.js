@@ -31,7 +31,7 @@ const give = async list => { const dt = new DataTransfer(); for (const [k, n, t]
     q("#text").value="시험용 모호한 요청"; send();
     await until(()=>S().u.question && !S().busy,"질문",60);
     await ok(q("#chatTools").textContent.includes("설명이나 예시"),"설명 우선");
-    click("#chatTools button"); await ok(q("#text").value==="왼쪽","선택지");
+    click(byText("왼쪽", "#chatTools button")); await ok(q("#text").value==="왼쪽","선택지");
     send(); await until(()=>!S().busy && !S().u.question,"사진 없이 답변",60);
     const dt=new DataTransfer(), canvas=D.createElement("canvas");
     const blob=await new Promise(r=>canvas.toBlob(r));
