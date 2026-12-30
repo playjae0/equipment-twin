@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import re
-from typing import Callable, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 from ..llm.answers import extract_json
-from . import measure, prompt
+from . import prompt
 from .ask import ask
 from .facts import Sources
 
@@ -52,16 +52,9 @@ def unknown_links(plan: dict) -> List[Tuple[str, str]]:
     return [(p["id"], t) for p in plan["parts"] for t in map(str, p.get("links") or []) if t not in ids]
 
 
-def make_plan(caller, src: Sources, pairs: bool = True, retry: int = 1, measuring: bool = False,
-              tell: Callable[[str], None] = lambda t: None) -> Tuple[Optional[dict], List[str]]:
-    """부품 목록과 남은 문제. JSON을 못 읽거나 links의 부품이 목록에 없으면 retry번까지 다시 받는다.
-    measuring: 그림이 있으면 먼저 비율과 개수를 재고(모델 1번) 목록의 measured에 남긴다. 코드를 쓸 때도 쓴다."""
-    seen, record = "", None
-    if measuring and src.images:
-        tell("사진에서 크기와 개수를 재는 중")
-        seen, record = measure.run(lambda *a: ask(caller, "measure", *a, more=1), src)
-        tell("부품 목록을 만드는 중")
-    system, user = prompt.plan_prompt(src.text + seen, pairs, bool(record))
+def make_plan(caller, src: Sources, pairs: bool = True, retry: int = 1) -> Tuple[Optional[dict], List[str]]:
+    """부품 목록과 남은 문제. JSON을 못 읽거나 links의 부품이 목록에 없으면 retry번까지 다시 받는다."""
+    system, user = prompt.plan_prompt(src.text, pairs)
     extra = ""
     for k in range(retry + 1):
         answer = ask(caller, "plan", system, user + extra, src.images, format_retry=k, more=4 if retry else 0)
@@ -75,8 +68,6 @@ def make_plan(caller, src: Sources, pairs: bool = True, retry: int = 1, measurin
                      "필요한 부품이면 목록에 더하고, 아니면 links를 고쳐 JSON 전체를 다시 답한다.")
         else:
             break
-    if isinstance(plan, dict) and record:
-        plan |= {"measured": seen.strip(), "measured_by": record}
     return plan, bad
 
 

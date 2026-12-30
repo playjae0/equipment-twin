@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from ..config import ROOT
 from ..llm import LLMError, make_client
 from ..llm.calls import est_image_tokens, est_text_tokens, image_size, summarize_calls, usage_tokens
-from ..make import dims, facts, fix, loop, knowledge, measure
+from ..make import dims, facts, fix, loop, knowledge
 from ..make.plan import problems
 from ..make.prompt import materials
 from .files import UiError, safe_name
@@ -262,7 +262,7 @@ class Library:
                     "stale": bool(made) and (u.get("made_sig") != sig or u.get("made_plan") != _hash(plan)), "parts": None}
             if made:
                 keep = ("id", "no", "name", "basis", "why", "nodes", "boxes", "cyl")
-                out["parts"] = [{k: p.get(k) for k in keep} | {"color": p.get("color") or mats[p["mat"]]["color"],
+                out["parts"] = [{k: p.get(k) for k in keep} | {"color": mats[p["mat"]]["color"],
                                                                "op": mats[p["mat"]].get("alpha", 1)} for p in made["parts"]]
                 out["bbox"] = made["bbox"]
                 out["dims"] = dims.find((d / "code" / "unit.py").read_text(encoding="utf-8"))
@@ -279,18 +279,12 @@ class Library:
         with self.lock:
             p = self._dir("units", i) / "unit.json"
             u, busy = _read(p), self._busy(i)
-            before, was = _hash(self._source(u)), u.get("real") or 0
             for k in EDITABLE:
                 if k in new and not (busy and k in DURING_JOB):
                     if k in ("name", "files", "dir") and new[k] != u.get(k):
                         u["d"], u["at"] = _now(), time.time()
                     u[k] = new[k]
             u["files"] = [f for f in u["files"] if re.fullmatch(r"f-[0-9a-f]{8}", str(f)) and (self.root / "files" / f).is_dir()]
-            if (u.get("real") or 0) != was and u.get("plan_sig") == before:     # 길이만 바뀌면 목록을 다시 받지 않고 크기를 맞춘다
-                plan = measure.rescale(_read(p.parent / "plan.json"), u.get("real"))
-                if plan and _hash(self._source(u)) != before:
-                    _write(p.parent / "plan.json", plan)
-                    u["plan_sig"] = _hash(self._source(u))
             if new.get("ver") and not busy:
                 self._version(u, str(new["ver"])[:200])
             _write(p, u)
@@ -486,13 +480,10 @@ class Library:
             return self._fix(d, job, client, run, res, src, plan, source)
         if plan is None or u.get("plan_sig") != _hash(source) or job["kind"] == "plan":
             _say(job, "부품 목록을 만드는 중")
-            got = loop.plan_only(client, src, run, echo=None, tell=lambda t: _say(job, t),
-                                 measuring=bool((self.cfg.get("make") or {}).get("measure")))
+            got = loop.plan_only(client, src, run, echo=None)
             plan = got["plan"]
             if not plan:
                 raise UiError("부품 목록을 만들지 못했습니다. 다시 눌러 주세요")
-            if u.get("real"):
-                plan = measure.rescale(plan, u["real"]) or plan
             with self.lock:
                 _write(d / "plan.json", plan)
                 u = _read(d / "unit.json") | {"plan_sig": _hash(source)}

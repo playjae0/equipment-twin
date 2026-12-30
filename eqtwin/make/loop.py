@@ -27,10 +27,9 @@ def _save(path: Path, obj) -> None:
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def plan_only(client, src: Sources, out: Path, pairs: bool = True, retry: int = 1, echo=print, measuring: bool = False,
-              tell: Callable[[str], None] = lambda t: None) -> dict:
+def plan_only(client, src: Sources, out: Path, pairs: bool = True, retry: int = 1, echo=print) -> dict:
     caller = Caller(client, CallLog(Path(out), getattr(client, "name", ""), echo=echo))
-    plan, bad = make_plan(caller, src, pairs, retry, measuring, tell)
+    plan, bad = make_plan(caller, src, pairs, retry)
     if plan:
         _save(Path(out) / "plan.json", plan)
     _save(Path(out) / "plan_check.json", bad)
@@ -47,12 +46,12 @@ def render(folder: Path) -> List[Path]:
 
 def run(client, src: Sources, out: Path, pairs: bool = True, rounds: int = 2, echo=print,
         plan: Optional[dict] = None, tell: Callable[[str], None] = lambda t: None,
-        on_best: Callable[[dict], None] = lambda b: None, measuring: bool = False) -> dict:
+        on_best: Callable[[dict], None] = lambda b: None) -> dict:
     """끝까지 돌린다. plan을 주면 목록을 새로 받지 않고 그것으로 만든다.
     tell: 지금 하는 일 한 줄. on_best: 실행에 성공한 판마다 부른다. rounds: 그림을 보고 고치는 횟수. 고친 판이 실패하면 앞의 성공한 판을 결과로 둔다."""
     out = Path(out)
     caller = Caller(client, CallLog(out, getattr(client, "name", ""), echo=echo))
-    plan, bad = (plan, problems(plan)) if plan else make_plan(caller, src, pairs, measuring=measuring, tell=tell)
+    plan, bad = (plan, problems(plan)) if plan else make_plan(caller, src, pairs)
     _save(out / "plan_check.json", bad)
     best: Optional[dict] = None
     runs: List[dict] = []

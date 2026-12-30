@@ -40,7 +40,7 @@ def load(files: List[Path], note: str = "", width_mm: Optional[float] = None, ma
     if note:
         lines.append(f"사용자의 설명: {note}")
     lines += facts
-    lines.append(f"전체 폭 {width_mm:g} mm (X 방향, 설비 전체의 가로 길이)" if width_mm else "실제 길이를 모름")
+    lines.append(f"전체 폭 {width_mm:g} mm" if width_mm else "실제 길이를 모름")
     return Sources("\n".join(lines), images)
 
 

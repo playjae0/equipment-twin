@@ -19,38 +19,23 @@ def materials() -> dict:
     return json.loads((HERE / "materials.json").read_text(encoding="utf-8"))
 
 
-def _pick(text: str, measured: bool) -> str:
-    """사진을 재었는지에 따라 쓸 줄만 남긴다. 재지 않았으면 기본 지시문 그대로다."""
-    use, drop = ("@측정 ", "@기본 ") if measured else ("@기본 ", "@측정 ")
-    return "\n".join(l.removeprefix(use) for l in text.split("\n") if not l.startswith(drop))
-
-
 def _fill(text: str, /, **values: str) -> str:
     out = re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], text)
     return out.strip()
 
 
-def plan_prompt(sources: str, pairs: bool = True, measured: bool = False) -> Tuple[str, str]:
+def plan_prompt(sources: str, pairs: bool = True) -> Tuple[str, str]:
     """(system, user). 명세 5.9의 1번. pairs면 5.2의 짝 표를 넣는다."""
     s = sections()
-    text = _fill(_pick(s["plan"], measured), sources=sources, pairs=(s["pairs"] + "\n\n") if pairs else "")
+    text = _fill(s["plan"], sources=sources, pairs=(s["pairs"] + "\n\n") if pairs else "")
     assert text.startswith(LEAD)
     return LEAD, text[len(LEAD):].strip()
-
-
-def measure_prompt(sources: str, sizes: List[Tuple[int, int]]) -> Tuple[str, str]:
-    """(system, user). 그림에서 모서리와 점의 자리를 찍게 한다."""
-    return LEAD, _fill(sections()["measure"], sources=sources, count=str(len(sizes)),
-                       sizes=", ".join(f"{i}번 {w}×{h}" for i, (w, h) in enumerate(sizes, 1)))
 
 
 def code_prompt(sources: str, plan: dict) -> Tuple[str, str]:
     """(system, user). 명세 5.9의 2번."""
     mats = ", ".join(f"{k}({v['name']})" for k, v in materials().items())
-    seen = plan.get("measured") or ""                   # 그림에서 잰 것은 자료와 함께 준다
-    text = _pick(sections()["code"], bool(plan.get("measured_by")))
-    plan = {k: v for k, v in plan.items() if k not in ("measured", "measured_by", "guess")}
-    return LEAD, _fill(text, plan=json.dumps(plan, ensure_ascii=False, indent=1), sources=sources + (f"\n{seen}" if seen else ""),
+    return LEAD, _fill(sections()["code"], plan=json.dumps(plan, ensure_ascii=False, indent=1), sources=sources,
                        materials=mats)
 
 
@@ -72,7 +57,7 @@ def part_fix_prompt(text: str, sources: str, names: List[str], functions: str, h
     """(system, user). 사람이 말한 부품이 든 함수만 다시 받는다(명세 5.4)."""
     row = lambda rows: "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) or "없음"      # noqa: E731
     mats = ", ".join(f"{k}({v['name']})" for k, v in materials().items())
-    return LEAD, _fill(_pick(sections()["part_fix"], "color=" in functions), text=text, sources=sources, functions=functions, helpers=helpers,
+    return LEAD, _fill(sections()["part_fix"], text=text, sources=sources, functions=functions, helpers=helpers,
                        target=row(target), picked=", ".join(picked), around=row(around), plan=row(plan), materials=mats,
                        pictures=f"첨부 그림의 뒤쪽 {len(names)}장은 지금 3D다: 전체, 고칠 부품을 가까이서 본 두 방향" if names else "지금 3D의 그림은 없다")
 
