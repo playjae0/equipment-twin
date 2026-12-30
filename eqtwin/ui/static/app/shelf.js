@@ -1,7 +1,7 @@
 // 폴더는 정리 위치, 카테고리는 문장의 의미다. 참고 자료는 열 때만 읽는다.
 function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUnit, onRows }) {
   let data = { rows: [], folders: {}, categories: [], states: [] };
-  let category = "", state = "", selected = "", query = "", current = "", reply = "";
+  let kind = "", category = "", state = "", selected = "", query = "", current = "", reply = "";
   let ticket = 0, available = false;
   const options = (values, value) => values.map(x =>
     `<option ${x === value ? "selected" : ""}>${esc(x)}</option>`).join("");
@@ -30,7 +30,7 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
     const n = ++ticket;
     const result = await LIVE.call(body ? "POST" : "GET", "/api/knowledge?full=true", body);
     if (n !== ticket) return;
-    available = Array.isArray(result.categories);
+    available = Array.isArray(result.kinds);
     if (!available) {
       onRows(result.rows);
       return;
@@ -57,12 +57,18 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
   }
   function matches(r) {
     return within(r.folder,current) && (!category || category === r.category) && (!state || state === r.state)
-      && [r.t,r.category,r.folder,r.src,...r.refs.map(x=>x.name)].join(" ").toLowerCase().includes(query.trim().toLowerCase());
+      && (!kind || kind === r.kind)
+      && [r.t,r.category,r.kind,...r.subjects,r.condition,r.folder,r.src,...r.refs.map(x=>x.name)]
+        .join(" ").toLowerCase().replace(/\s/g,"").includes(query.toLowerCase().replace(/\s/g,""));
   }
   function details(r) {
     if (!r) return '<h2>지식 추가</h2><p class="m">한 문장으로 기계 원리나 설비 구성을 남기세요. 폴더와 분류는 나중에 바꿀 수 있습니다.</p>';
     return `<h2>${esc(r.category)}</h2>${status(r)}<p class="sText">${esc(r.t)}</p>
-      <dl><dt>폴더</dt><dd>${esc(r.folder || "최상위")}</dd><dt>출처</dt><dd>${esc(r.src)}</dd></dl>
+      <dl><dt>대상 종류</dt><dd>${esc(r.kind)}</dd>
+      <dt>대상</dt><dd>${esc(r.subjects.join(", ") || "미확인")}</dd>
+      <dt>적용 조건</dt><dd>${esc(r.condition || "미확인")}</dd>
+      <dt>폴더</dt><dd>${esc(r.folder || "최상위")}</dd><dt>출처</dt><dd>${esc(r.src)}</dd></dl>
+      ${r.original && r.original !== r.t ? `<details><summary>최초 입력 원문</summary><p>${esc(r.original)}</p></details>` : ""}
       <h3>참고 자료</h3>${r.refs.map(x=>`<p>${link(x)}</p>`).join("") || '<p class="m">연결된 항목 없음</p>'}
       <p class="m">${r.state === "확인됨" ? "모델이 참고할 수 있는 문장입니다." : "모델에 전달하지 않습니다."} 연결한 사진과 3D는 자동으로 보내지 않습니다.</p>
       ${r.mine ? `<div class="sActions">${r.state === "검토 대기" ? '<button class="btn main" data-shelf="approve">확인 후 사용</button>' : ""}
@@ -74,7 +80,7 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
     selected = chosen?.id || "";
     $("sRows").innerHTML = rows.map(r => `<button data-choose="${r.id}" aria-current="${r.id === selected}">
       <span>${status(r)} ${esc(r.category)} · ${esc(r.folder || "최상위")}</span><strong>${esc(r.t)}</strong>
-      <small class="m">${esc(r.src)} · 참고 ${r.refs.length}건</small></button>`).join("") ||
+      <small class="m">${esc(r.subjects.join(" · ") || r.kind)} · ${esc(r.src)} · 참고 ${r.refs.length}건</small></button>`).join("") ||
       '<p class="m">표시할 지식이 없습니다. 조건을 바꾸거나 새 문장을 등록하세요.</p>';
     $("sCount").textContent = rows.length+"건";
     $("prev").innerHTML = details(chosen);
@@ -90,11 +96,13 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
       <button class="btn main" data-shelf="new">＋ 지식 추가</button></div>
       <form id="sTalk"><input id="sAsk" aria-label="지식 대화" autocomplete="off" placeholder="기억해: 볼스크류는 회전을 직선 운동으로 바꾼다"><button class="btn">보내기</button></form>
       <p class="m" role="status">${esc(reply || "기억해: 내용 · 롤러 찾아줘 · 선택한 항목은 수정해: 내용 또는 삭제해")}</p>
-      <div class="sTools"><input type="search" id="sSearch" aria-label="지식 검색" placeholder="내용·출처·참고 이름 검색" value="${esc(query)}">
+      <div class="sTools"><input type="search" id="sSearch" aria-label="지식 검색" placeholder="대상·조건·내용 검색" value="${esc(query)}">
       <select id="sCat" aria-label="분류 필터"><option value="">모든 분류</option>${options(data.categories,category)}</select>
+      <select id="sKindFilter" aria-label="대상 종류 필터"><option value="">모든 대상</option>${options(data.kinds,kind)}</select>
       <button class="lk" data-shelf="clear">초기화</button></div><div id="sRows"></div></section>
       <aside id="prev" class="sDetails"></aside>`;
     $("sSearch").oninput = e => {query=e.target.value;list();};
+    $("sKindFilter").onchange = e => {kind=e.target.value;list();};
     $("sCat").onchange = e => {category=e.target.value;list();};
     $("sTalk").onsubmit = e => {e.preventDefault();e.stopPropagation();talk($("sAsk").value.trim());};
     list();
@@ -104,7 +112,7 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
   async function save(body) {
     await sync(body);
     if ($("dlg").open) $("dlg").close();
-    query=category=state="";
+    query=kind=category=state="";
     const row=data.rows.find(x=>x.id===body.id || x.t===body.text?.trim());
     current=row?.folder || "";
     selected=row?.id || "";
@@ -118,6 +126,11 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
     dlg(r ? "지식 수정" : "지식 추가", `<div class="sEdit">
       <label>지식 문장<textarea id="sText" maxlength="200" rows="4" placeholder="한 가지 원리나 구성을 적어 주세요">${esc(text??r?.t??"")}</textarea></label>
       <label>분류<select id="sType"><option value="">내용으로 추천</option>${options(data.categories,r?.category||category)}</select></label>
+      <details id="sMeta" ${r?"open":""}><summary>대상과 적용 조건 (선택)</summary>
+        <label>대상 종류<select id="sKind"><option value="">내용으로 추천</option>${options(data.kinds,r?.kind||kind)}</select></label>
+        <label>대상 이름<input id="sSubjects" value="${esc(r?.subjects.join(", ")||"")}" placeholder="예: 모터, 커플링 (최대 6개)"></label>
+        <label>적용 조건<input id="sCondition" maxlength="100" value="${esc(r?.condition||"")}" placeholder="조건을 모르면 비워 두세요"></label>
+      </details>
       <label>상태<select id="sState">${options(data.states,r?.state||(category==="도메인 지식"?"보관만":"확인됨"))}</select></label>
       <span class="m">확인된 문장만 생성에 참고합니다. 카테고리와 별개로 보관만 할 수 있습니다.</span>
       <label>폴더<input id="sPath" list="sDirs" placeholder="예: 구동부/직선 이송" value="${esc(r?.folder??current)}"></label>
@@ -147,6 +160,8 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
       show();
     };
     $("sSave").onclick=()=>save({op:"save",id:r?.id,text:$("sText").value,folder:$("sPath").value,
+      kind:$("sKind").value||undefined,condition:$("sCondition").value.trim()||null,
+      subjects:$("sSubjects").value.trim()||r ? $("sSubjects").value.split(/[,，]/).map(x=>x.trim()).filter(Boolean) : undefined,
       category:$("sType").value,state:$("sState").value,refs}).catch(error);
     $("sText").focus();
   }
@@ -154,18 +169,18 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
     const m=t.match(/^(기억해(?:줘)?|저장해(?:줘)?|수정해(?:줘)?|바꿔줘)\s*[:： ]\s*(.+)$/);
     if(m) {
       if(/수정|바꿔/.test(m[1])) return chosen()?edit(chosen(),m[2]):toast("수정할 지식을 선택하세요");
-      return save({op:"save",text:m[2],folder:current,category,state:category==="도메인 지식"?"보관만":"확인됨"}).catch(error);
+      return save({op:"save",text:m[2],folder:current,category,kind:kind||undefined,state:category==="도메인 지식"?"보관만":"확인됨"}).catch(error);
     }
     if(/^(삭제해|지워줘|삭제해줘)$/.test(t)) return action("delete");
     query=t.replace(/^(검색|찾아줘)\s*[:： ]\s*/,"").replace(/\s*(찾아줘|보여줘|검색해줘)$/,"");
     if(/^(전체|모두)$/.test(query)) query="";
-    current=category=state="";
+    current=kind=category=state="";
     reply=query ? "‘"+query+"’ 검색 결과입니다." : "전체 지식을 표시합니다.";
     render();
   }
   function action(op) {
     const r=chosen();
-    if(op==="clear"){current=query=category=state=reply="";render();}
+    if(op==="clear"){current=query=kind=category=state=reply="";render();}
     if(op==="new")edit();
     if(op==="edit"&&r)edit(r);
     if(op==="approve"&&r)save({...r,op:"save",text:r.t,state:"확인됨"}).catch(error);

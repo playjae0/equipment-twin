@@ -72,10 +72,10 @@ def merge(code: str, answer: str, names: List[str]) -> Tuple[Optional[str], Opti
     return "\n".join(lines) + "\n", None
 
 
-def note(got: dict) -> str:
-    """다른 설비에도 쓸 지식 한 줄. 사람이 누르기 전에는 저장하지 않는다."""
-    t = got.get("note")
-    return " ".join(t.split())[:200] if isinstance(t, str) and len(t.strip()) > 3 else ""
+def note(got: dict) -> str | dict:
+    """구형 문장과 구조화된 지식 후보를 모두 허용한다."""
+    from ..knowledge_schema import model_note
+    return model_note(got.get("note"))
 
 
 def understand(caller: Caller, src, plan: dict, parts: List[dict], picked: List[str], text: str, said: List[dict],

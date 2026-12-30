@@ -5,10 +5,10 @@ import re
 import secrets
 from pathlib import Path
 
+from ..knowledge_schema import CATEGORIES, KINDS, compact, fields, inferred
 from ..make import knowledge
 from .files import UiError
 
-CATEGORIES = ("기계 원리", "설비 구성", "도메인 지식", "미분류")
 STATES = ("확인됨", "검토 대기", "보관만")
 
 
@@ -41,32 +41,42 @@ class Shelf:
             key = "old-" + hashlib.sha256((row["src"] + "\n" + row["t"]).encode()).hexdigest()[:24]
             if key not in entries and key not in data.get("hidden", []):
                 entries[key] = dict(row, id=key, state="확인됨", category="미분류", folder="", refs=[], legacy=True)
+        for r in entries.values():
+            if "subjects" not in r:
+                r.update(inferred(r["t"]), condition=None)
         return data
 
     def save(self, data):
         # 외부 파일과 편집하지 않은 기억.md 줄은 매번 원본에서 읽는다.
         stored = {k: v for k, v in data["entries"].items() if not v.get("legacy")}
-        self.write(self.path, dict(data, entries=stored))
+        self.write(self.path, dict(data, entries=stored, schema=1))
 
     @staticmethod
     def view(data, full=False):
         rows = list(data["entries"].values())
         if not full:
             return {"rows": [r for r in rows if r["state"] == "확인됨"]}
-        return {"rows": rows, "categories": CATEGORIES, "states": STATES, "folders": data.get("folders", {})}
+        return {"rows": rows, "categories": CATEGORIES, "kinds": KINDS, "states": STATES, "folders": data.get("folders", {})}
 
     def linked(self, item_id):
         return any(ref["id"] == item_id for r in self.load()["entries"].values() for ref in r["refs"])
 
-    def pick(self, about, fill):
+    def select(self, about, fill):
         rows = self.view(self.load())["rows"]
-        selected = knowledge.pick_lines([r["t"] for r in rows], about)
+        # 명시한 대상 이름을 우선하고, 나머지는 기존 문장 검색으로 보충한다.
+        query = compact(about)
+        by_text = {r["t"]: r for r in rows}
+        targets = [r["t"] for r in rows if any(compact(name) in query for name in r["subjects"])]
+        selected = list(dict.fromkeys(targets + knowledge.pick_lines(list(by_text), about)))
         # 최초 생성의 기존 동작은 기존 방식으로 등록한 메모에만 유지한다.
         if fill:
             for r in reversed(rows):
                 if (r.get("legacy") or r.get("fallback")) and r["t"] not in selected:
                     selected.append(r["t"])
-        return selected[:knowledge.LINES]
+        return [by_text[t] for t in selected[:knowledge.LINES]]
+
+    def pick(self, about, fill):
+        return [r["t"] for r in self.select(about, fill)]
 
     def check_refs(self, refs, previous):
         if not isinstance(refs, list):
@@ -159,7 +169,13 @@ class Shelf:
             key = key or "k-" + secrets.token_hex(8)
             if old.get("legacy"):
                 data.setdefault("hidden", []).append(key)
-            entries[key] = dict(id=key, t=text, mine=True, category=cat, state=state,
+            defaults = old if old.get("t") == text else inferred(text)
+            try:
+                attrs = fields({k: body.get(k, defaults.get(k)) for k in ("kind", "subjects", "condition")})
+            except ValueError as e:
+                raise UiError(str(e)) from e
+            original = body.get("original") if suggestion else old.get("original")
+            entries[key] = dict(**attrs, original=original or raw, id=key, t=text, mine=True, category=cat, state=state,
                                 folder=folder(body.get("folder", old.get("folder", ""))),
                                 src=old.get("src", "모델 제안" if suggestion else "직접 입력"),
                                 refs=self.check_refs(body.get("refs", old.get("refs", [])), old.get("refs", [])),

@@ -186,3 +186,10 @@ td select{min-width:78px}
 .sEdit #sPart{width:70%}
 .sDetails a{color:var(--acc)}
 @media(max-width:900px){.sFolders{display:flex;margin:0}.sTools{flex-wrap:wrap}}
+
+.sTools select{width:auto;max-width:32%}
+.sTools{flex-wrap:wrap}
+.sTools #sSearch{min-width:135px}
+#sMeta summary,.sDetails summary{cursor:pointer;color:var(--acc)}
+#sMeta label{margin-top:8px}
+#sMeta[open]{padding:10px;background:var(--pane);border-radius:6px}

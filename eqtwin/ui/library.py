@@ -538,8 +538,10 @@ class Library:
             if plan:
                 about += [str(plan.get("machine") or "")] + [str(p.get("name")) for p in plan.get("parts") or []]
         with self.lock:
-            job["know"] = self.shelf.pick(" ".join(about), fill=job["kind"] == "plan" or not plan)
-        return knowledge.text(job["know"])
+            chosen = self.shelf.select(" ".join(about), fill=job["kind"] == "plan" or not plan)
+        job["know"] = [r["t"] for r in chosen]
+        return knowledge.text([r["t"] + (" (적용 조건: " + r["condition"] + ")" if r["condition"] else "")
+                               for r in chosen])
 
     @staticmethod
     def _axes(u: dict) -> str:
@@ -580,11 +582,14 @@ class Library:
                 "pts": job["pts"], "marks": job["marks"]})
         elif got.get("best") or (got.get("reply") and not got["runs"]):
             _write(d / "question.json", {})
-        job["learn"] = got.get("note", "")
+        note = got.get("note") or ""
+        proposal = note if isinstance(note, dict) else {"text": note}
+        job["learn"] = proposal.get("text", "")
         if isinstance(job["learn"], str) and job["learn"]:
             try:
                 with self.lock:
-                    self.shelf.change({"text": job["learn"], "refs": [{"id": d.name}]}, chat=True, suggestion=True)
+                    self.shelf.change(dict(proposal, original=job["ask"], refs=[{"id": d.name}]),
+                                      chat=True, suggestion=True)
             except (OSError, UiError):
                 job["note"] = "지식 후보를 저장하지 못했습니다. 고치기 결과와 별도로 저장소를 확인해 주세요."
         if got["reply"] and not got["runs"]:

@@ -65,3 +65,40 @@ def test_folder_and_links(client, tmp_path):
     with TestClient(create_app({"ui": {"library_dir": str(tmp_path)}})) as reopened:
         current, = reopened.get(API).json()["rows"]
         assert current["category"] == "도메인 지식" and current["refs"] == row["refs"]
+
+
+def test_structured_knowledge_search_and_legacy(client):
+    from eqtwin.make.fix import note
+    shelf = client.app.state.library.shelf
+    assert note({"note": "회전축의 간섭을 점검한다"}) == "회전축의 간섭을 점검한다"
+    assert not note({"note": {"condition": "미상"}})
+    assert note({"note": {"text": "설치 상태를 확인한다", "kind": "unknown", "category": None,
+                          "subjects": None, "condition": "모름", "id": "forged"}}) == {
+        "text": "설치 상태를 확인한다", "kind": "미분류", "category": "미분류", "subjects": [], "condition": None}
+    data = note({"note": {"id": "other", "state": "확인됨", "category": "설비 구성", "kind": "부품",
+                         "subjects": ["LM 가이드", "LM가이드", "모름"], "condition": "수직 장착 시",
+                         "text": "이동체의 하중 지지를 점검한다"}})
+    shelf.change(dict(data, original="수직 장착 시 하중 지지도 확인해 줘"), chat=True, suggestion=True)
+    row, = client.get(API + "?full=true").json()["rows"]
+    assert row["state"] == "검토 대기" and row["id"].startswith("k-")
+    assert row["subjects"] == ["LM 가이드"] and row["original"].startswith("수직")
+    assert not shelf.pick("LM가이드", True)
+    r = client.post(API, json=dict(row, op="save", text=row["t"], state="확인됨"))
+    assert r.is_success
+    assert shelf.pick("LM가이드", False) == [data["text"]]
+    assert not shelf.pick("벨트", True)
+    job = {"kind": "plan"}
+    lib = client.app.state.library
+    prompt = lib._know(lib.root, job, {"name": "LM가이드"}, [])
+    assert "수직 장착 시" in prompt and row["original"] not in prompt and row["id"] not in prompt
+    assert job["know"] == [row["t"]]
+
+
+def test_direct_subjects(client):
+    row, = client.post(API, json={"op": "save", "text": "서보 모터와 커플링을 연결한다"}).json()["rows"]
+    assert row["kind"] == "부품" and set(row["subjects"]) == {"서보모터", "커플링"}
+    unknown, = [r for r in client.post(API, json={"op": "save", "text": "새 기준을 확인한다"}).json()["rows"]
+                if r["t"].startswith("새 기준")]
+    assert unknown["subjects"] == [] and unknown["kind"] == "미분류"
+    for bad in ({"subjects": "잘못된 형식"}, {"subjects": ["가" * 41]}, {"condition": "가" * 101}, {"kind": "잘못된 형식"}):
+        assert client.post(API, json=dict(op="save", text="새로운 시험 문장", **bad)).status_code == 400

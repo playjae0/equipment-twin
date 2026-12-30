@@ -20,6 +20,9 @@ const give = async list => { const dt = new DataTransfer(); for (const [k, n, t]
     click('[data-shelf="edit"]');
     const change=(s,v)=>{q(s).value=v;q(s).dispatchEvent(new W.Event("change",{bubbles:true}))};
     const id=await (await fetch("/t/unit")).text();
+    await ok(q("#sKind").value==="부품" && q("#sSubjects").value==="볼스크류","대상 자동 분류");
+    q("#sSubjects").value="볼스크류, LM 가이드";
+    q("#sCondition").value="수직 장착 시";
     change("#sSource",id);q("#sPart").selectedIndex=1;click("#sAdd");
     change("#sSource",q("#sSource optgroup:last-child option").value);click("#sAdd");
     change("#sType","설비 구성");q("#sPath").value="공용/장비";click("#sSave");await nap(700);
@@ -31,6 +34,10 @@ const give = async list => { const dt = new DataTransfer(); for (const [k, n, t]
     click('[data-shelf="new"]');q("#sText").value="에이징 도메인 지식 시험";change("#sType","도메인 지식");
     await ok(q("#sState").value==="보관만","도메인 초기 상태");click("#sSave");await nap(500);
     await submit("삭제해");click('[data-do="yes"]');await nap(500);
+    await submit("LM가이드 찾아줘");
+    await ok(q("#sCount").textContent==="1건"&&q("#prev").innerText.includes("수직 장착 시"),"대상으로 조건 찾기");
+    change("#sKindFilter","공정");await ok(q("#sCount").textContent==="0건","종류 필터");
+    click('[data-shelf="clear"]');
     await tab("files");click('[data-movefolder^="f-"]');q("#sDest").value="사진/원본";click("#sMove");await nap(500);
     await open("#files");await until(()=>q('[data-folder="사진/원본"]'),"자료 이동");
     await tab("units");click('[data-movefolder="'+id+'"]');q("#sDest").value="1라인/검사";click("#sMove");await nap(500);

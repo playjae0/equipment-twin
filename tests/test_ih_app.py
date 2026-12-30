@@ -366,3 +366,29 @@ def test_motion_program(app):
                   dict(points=[dict(row, grip=0) for row in points])]:
         assert app.put(url, json=dict(transfer, rev=1) | patch).status_code == 400
     assert app.get(url).json()["program"] == transfer
+
+
+def test_model_knowledge_schema(app, monkeypatch):
+    monkeypatch.setattr(fix, "closeup", lambda folder, parts: [])
+    u, _ = unit(app)
+    finish(app, u)
+    finish(app, u)
+    text = "수직 장착 시 LM 가이드의 하중을 확인해 줘"
+    note = {"text": "하중을 확인한다", "category": "기계 원리", "kind": "부품", "subjects": ["LM 가이드"],
+            "condition": "수직 장착 시", "id": "ignore", "state": "확인됨"}
+    seen = []
+
+    def reply(req):
+        seen.append(req.messages[-1].text)
+        return answer({"do": "답", "reply": "알겠습니다.", "note": note})
+
+    app.lib.client_factory = lambda: ScriptClient(fn=reply)
+    url = f"/api/units/{u['id']}"
+    assert app.post(url + "/fix", json={"text": text}).is_success
+    app.lib.jobs[u["id"]]["thread"].join(60)
+    assert app.get(url + "/state").json()["learn"] == note["text"]
+    assert len(seen) == 1 and '"subjects"' in seen[0]
+    assert app.get("/api/knowledge").json()["rows"] == []
+    row, = app.get("/api/knowledge?full=true").json()["rows"]
+    assert row["original"] == text and row["state"] == "검토 대기" and row["id"].startswith("k-")
+    assert row["refs"][0]["id"] == u["id"] and row["subjects"] == ["LM 가이드"]
