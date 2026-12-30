@@ -47,6 +47,7 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
   }
   const status = r => `<small class="sBadge" data-state="${esc(r.state)}">${esc(r.state)}</small>`;
   function link(r) {
+    if (r.id.startsWith("p-")) return `<a href="/api/parts/${r.id}/glb" download>${esc(r.name)} · 보관 형상 GLB</a>`;
     const unit = U.find(u => u.id === r.id);
     const file = F[r.id];
     const label = esc(r.name);
@@ -140,6 +141,14 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
       <optgroup label="자료함">${files.map(f=>`<option value="${f.id}">${esc(f.n)}</option>`).join("")}</optgroup></select></label>
       <div><select hidden id="sPart" aria-label="관련 부품"></select> <button class="btn" id="sAdd">연결</button></div>
       <div id="sRefs"></div><div id="sError" role="alert" class="bad"></div><button class="btn main" id="sSave">저장</button></div>`);
+    const select=$("sSource");
+    LIVE.call("GET","/api/parts").then(parts=>{
+      if(!select.isConnected || !parts.length)return;
+      const group=document.createElement("optgroup");
+      group.label="부품 보관함";
+      for(const p of parts)group.append(new Option(p.name+" · "+p.kind,p.id));
+      select.append(group);
+    }).catch(error);
     const show = () => {
       $("sRefs").innerHTML=refs.map((v,i)=>`<div>${esc(v.name)} <button class="lk" data-unlink="${i}">연결 해제</button></div>`).join("");
     };

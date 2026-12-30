@@ -177,7 +177,7 @@ function getShape(u) { // 3D 파일을 받아 상자 대신 진짜 모양을 보
   return LIVE.shape(u).then(on => { if (!on) return; GC.clear(); IM.clear(); if (S.u === u && !S.lay) { const s = S.sel, st = snap(), sh = S.parts.length; if (sh) u.st = st; load(u); S.sel = s && P(s) ? s : null; drawLines(); ui(); if (!sh) Object.assign(orb, home3()); } else if (S.lay) layMesh(); }).catch(e => toast(e.message));
 }
 function goStep(n) { if(S.lay?.factory)n=3; S.t3 = ""; S.more = []; const o = S.lay || S.u; S.step = n; if (o.live && n === 2 && o.files.length && !o.plan && !S.busy && !S.err) setTimeout(() => { if (S.u === o && S.step === 2 && !S.busy && !o.plan) start(o, "plan"); }); o.step = Math.max(n, S.lay ? 1 : 1); S.sel = S.df = null; S.cut.ax = ""; S.tool = ""; S.hold = null; S.pick = false; S.slot = S.lay ? S.slot : null; if (!S.lay) { S.view = n === 4 ? "front" : "iso"; } else if (n === 2) setDim("2d", true); drawLines(); ui(); size(); Object.assign(orb, home3()); tw++; if (!S.lay && n === 4 && S.parts.length) { const d = S.parts.flatMap(p => diffs(p)).find(d => !d.keep); if (d) S.df = d.id; ui(); } paint(); keep(); if (o.live) store(); }
-function openTab(t) { if (S.u) store(); S.run++; S.u = S.lay = S.from = null; S.tab = t; S.folder = S.dir = S.q = ""; if(t==="knowledge") shelf.sync().then(()=>{if(S.tab===t&&!S.u&&!S.lay)shelf.render();}).catch(e=>toast(e.message)); S.sort = S.row = S.ren = null; S.busy = false; $("prog").hidden = true; ui(); keep(); }
+function openTab(t) { if (S.u) store(); S.run++; S.u = S.lay = S.from = null; S.tab = t; S.examples=false; if(t==="parts") partStore.load(); S.folder = S.dir = S.q = ""; if(t==="knowledge") shelf.sync().then(()=>{if(S.tab===t&&!S.u&&!S.lay)shelf.render();}).catch(e=>toast(e.message)); S.sort = S.row = S.ren = null; S.busy = false; $("prog").hidden = true; ui(); keep(); }
 
 /* ---------- 관리 표 ---------- */
 const BAR = (u) => { const s = u.slots ? layStepsOf(u) : stepsOf(u); return `<span class="pg" aria-hidden="true">${s.map(x => `<i class="${x[1] ? "f" : ""}"></i>`).join("")}</span>`; };
@@ -188,6 +188,7 @@ const sorted = (l, f) => S.sort ? [...l].sort((a, b) => (f[S.sort[0]](a) > f[S.s
 const img = (s, id) => `<td class="im">${s && id ? `<button data-zoom="${id}" aria-label="크게 보기" title="크게 보기"><img alt="" src="${s}"></button>` : s ? `<img alt="" src="${s}">` : "<i>3D 없음</i>"}</td>`;
 const WHO = l => l.length ? l.join(", ") : '<span class="m">없음</span>';
 function lib() {
+  if(S.tab==="parts"&&!S.examples) return partStore.render();
   if(S.tab==="knowledge") return shelf.render();
   const t = S.tab, q = S.q.trim(), hit = n => n.includes(q); let side = [], rows = [], head, title, btn, pv = "", all;
   if (t === "units" || t === "layouts") {
@@ -211,7 +212,7 @@ function lib() {
   const paths = t==="files" ? Object.values(F).map(x=>x.dir) : (t==="parts"?B:U).map(x=>x.dir);
   const tree = t==="layouts" ? "" : shelf.folders(t,paths,t==="units"?S.dir:S.folder);
   if(t==="units")side=[];
-  $("lib").innerHTML = `<aside id="side">${tree}<h3 ${t==="units"?"hidden":""}>${t === "parts" ? "보기" : t === "files" ? "형식" : "폴더"}</h3>${side.map(([k, n, c]) => k === null ? `<h3>${n}</h3>` : `<button data-dir="${esc(k)}" aria-current="${S.dir === k}">${esc(n)}<span>${c}</span></button>`).join("")}${t === "layouts" ? '<button data-do="newdir" class="m">+ 새 폴더</button>' : ""}</aside><section id="list" class="${pv ? "pv" : ""}"><div class="bar"><h1>${title}</h1>${btn ? `<button class="btn main" data-do="new">+ ${btn}</button>` : ""}<input id="q" type="search" placeholder="${ph}" aria-label="${ph}" value="${esc(S.q)}"><span class="sp">${t === "parts" || t === "layouts" ? "이 화면은 아직 예시입니다. 저장되지 않습니다" : `${rows.length}개`}</span></div><table><thead>${head}</thead><tbody>${rows.join("") || '<tr><td colspan="10" class="m" style="padding:24px 8px">찾는 것이 없습니다</td></tr>'}</tbody></table></section>${pv ? `<aside id="prev">${pv}</aside>` : ""}`;
+  $("lib").innerHTML = `<aside id="side">${tree}<h3 ${t==="units"?"hidden":""}>${t === "parts" ? "보기" : t === "files" ? "형식" : "폴더"}</h3>${side.map(([k, n, c]) => k === null ? `<h3>${n}</h3>` : `<button data-dir="${esc(k)}" aria-current="${S.dir === k}">${esc(n)}<span>${c}</span></button>`).join("")}${t === "layouts" ? '<button data-do="newdir" class="m">+ 새 폴더</button>' : ""}</aside><section id="list" class="${pv ? "pv" : ""}"><div class="bar"><h1>${title}</h1>${t==="parts"?'<button class="btn" data-part="examples">내 보관함</button>':""}${btn ? `<button class="btn main" data-do="new">+ ${btn}</button>` : ""}<input id="q" type="search" placeholder="${ph}" aria-label="${ph}" value="${esc(S.q)}"><span class="sp">${t === "parts" || t === "layouts" ? "이 화면은 아직 예시입니다. 저장되지 않습니다" : `${rows.length}개`}</span></div><table><thead>${head}</thead><tbody>${rows.join("") || '<tr><td colspan="10" class="m" style="padding:24px 8px">찾는 것이 없습니다</td></tr>'}</tbody></table></section>${pv ? `<aside id="prev">${pv}</aside>` : ""}`;
   $("list").scrollTop = y; if (S.ren) { $("ren")?.focus(); $("ren")?.select?.(); }
 }
 const key = b => b.id + "/" + (b.u || "") + (b.c || "");
@@ -232,6 +233,7 @@ function left() {
   $("left").scrollTop = y;
 }
 function ui() {
+  partStore.clear();
   stopPreview();
   if (S.step !== 7 || !S.u || S.lay) motion.leave();
   const u = S.u, l = S.lay, wk = u || l; $("lib").hidden = !!wk; $("work").hidden = $("steps").hidden = !wk; for (const b of $("menu").children) b.setAttribute("aria-current", b.dataset.tab === (l ? "layouts" : u ? "units" : S.tab)); if (!wk) return lib();
@@ -399,9 +401,10 @@ function iDiff(u) {
 }
 /* 5 고치기 */
 function iPart() {
+  const saveButton = '<button class="btn main" data-part="store">보관함에 넣기</button>';
   const k = picked(), p = S.sel && P(S.sel); if (!p) return `<div class="hd">고른 부품</div><div class="p m">3D나 왼쪽 목록에서 부품을 누르면 바로 고칠 수 있습니다. Shift를 누르고 누르면 여러 개를 고릅니다.</div>`;
-  if (k.length > 1) return `<div class="hd">고른 부품<span>${k.length}</span></div>${k.map(i => `<div class="fd">${esc(P(i).def.name)}</div>`).join("")}<div class="p m">첫 부품 ${esc(p.def.name)}의 축을 기준으로 함께 움직입니다.</div>${iMove(p)}`; const inB = B.some(b => b.id === p.id);
-  return `<div class="hd">고른 부품</div><div class="p"><b>${esc(p.def.name)}</b><dl><dt>크기</dt><dd>${size3(p.box)}</dd><dt>만든 방법</dt><dd class="${p.src === "guess" ? "guess" : ""}">${SRC[p.src]}</dd>${(r => r && !p.def.live ? `<dt>확신</dt><dd class="${r.conf === "낮음" ? "bad" : ""}">${r.conf}</dd><dt>근거</dt><dd>${esc(sheet(S.u) ? p.def.why : r.why)}</dd>` : `<dt>근거</dt><dd>${esc(p.def.why)}</dd>`)(facts(S.u).find(r => r.id === p.id))}${p.def.no ? `<dt>도면번호</dt><dd>${p.def.no}</dd>` : ""}</dl>${p.def.live ? '<button class="btn" disabled>부품도로 정밀하게 (준비 중)</button> <button class="btn" disabled>보관함에 넣기 (준비 중)</button>' : (p.src === "buy" ? "" : '<button class="btn" data-do="prec">부품도로 정밀하게</button> ') + `<button class="btn" data-do="tolib" ${inB ? "disabled" : ""}>${inB ? "보관함에 있음" : "보관함에 넣기"}</button>`}</div>${iMove(p)}`;
+  if (k.length > 1) return `<div class="hd">고른 부품<span>${k.length}</span></div>${k.map(i => `<div class="fd">${esc(P(i).def.name)}</div>`).join("")}<div class="p m">첫 부품 ${esc(p.def.name)}의 축을 기준으로 함께 움직입니다.${p.def.live ? saveButton : ""}</div>${iMove(p)}`; const inB = B.some(b => b.id === p.id);
+  return `<div class="hd">고른 부품</div><div class="p"><b>${esc(p.def.name)}</b><dl><dt>크기</dt><dd>${size3(p.box)}</dd><dt>만든 방법</dt><dd class="${p.src === "guess" ? "guess" : ""}">${SRC[p.src]}</dd>${(r => r && !p.def.live ? `<dt>확신</dt><dd class="${r.conf === "낮음" ? "bad" : ""}">${r.conf}</dd><dt>근거</dt><dd>${esc(sheet(S.u) ? p.def.why : r.why)}</dd>` : `<dt>근거</dt><dd>${esc(p.def.why)}</dd>`)(facts(S.u).find(r => r.id === p.id))}${p.def.no ? `<dt>도면번호</dt><dd>${p.def.no}</dd>` : ""}</dl>${p.def.live ? '<button class="btn" disabled>부품도로 정밀하게 (준비 중)</button> '+saveButton : (p.src === "buy" ? "" : '<button class="btn" data-do="prec">부품도로 정밀하게</button> ') + `<button class="btn" data-do="tolib" ${inB ? "disabled" : ""}>${inB ? "보관함에 있음" : "보관함에 넣기"}</button>`}</div>${iMove(p)}`;
 }
 /* 숫자로 고치기: 모델을 부르지 않고 코드의 숫자만 바꿔 다시 만든다 */
 function iDims(u) {
@@ -852,6 +855,7 @@ newLay({id:"aging-cell",name:"화성 · 에이징 랙과 OCV 검사",factory:tru
 newLay({id:"factory-line",name:"파우치 셀 · 검사 및 AGV 이송",factory:true,flow:true,W:60000,D:35000,step:3,blank:true});
 newLay({id:"tray-flow",name:"파우치 셀 · 순환 물류 시험",flow:true,W:16800,D:9200,step:3,blank:true});
 const shelf = createShelf({$,esc,S,U,B,F,DEF,key,ui,toast,ask,dlg,openUnit,onRows: rows=>{KN=rows;}});
+const partStore=createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit});
 if(location.hash!=="#knowledge")shelf.sync().then(()=>{if(S.tab!=="knowledge" || S.u)ui();}).catch(e=>toast(e.message));
 LIVE.onFail(m => toast(`저장하지 못했습니다. ${m}`)); init3d(); if (gl) sun.shadow.camera.far = 2600; const [h0, h1] = location.hash.slice(1).split("/"); pal(); { const u = U.find(x => x.id === h0), l = L.find(x => x.id === h0); if (u) openUnit(u, +h1 || 0); else if (l) openLay(l, +h1 || 0); else openTab(["units", "parts", "files", "knowledge", "layouts"].includes(h0) ? h0 : "units"); }
 if (!gl) $("stage").insertAdjacentHTML("beforeend", '<p style="position:absolute;inset:auto 16px 60px;text-align:center">이 브라우저에서는 3D를 켤 수 없습니다.</p>');

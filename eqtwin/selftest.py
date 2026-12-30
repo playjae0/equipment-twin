@@ -68,6 +68,7 @@ def _ui() -> Check:
         from .ui.app import STATIC, create_app  # noqa: F401
         need = [
             "app/shelf.js",
+            "app/parts.js",
             "app/aging.js",
             "app/cargo.js",
             "app/direct.js",

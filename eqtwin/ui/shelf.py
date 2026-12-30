@@ -89,6 +89,14 @@ class Shelf:
                 result.append(ref)
                 continue
             i = ref.get("id")
+            if isinstance(i, str) and re.fullmatch("p-[0-9a-f]{16}", i):
+                saved = self.root / "parts" / i / "part.json"
+                if not saved.exists():
+                    raise UiError("보관한 부품을 다시 선택해 주세요")
+                item = {"id": i, "name": json.loads(saved.read_text("utf8"))["name"]}
+                if item not in result:
+                    result.append(item)
+                continue
             if not isinstance(i, str) or not re.fullmatch("[uf]-[0-9a-f]{8}", i):
                 raise UiError("참고 항목을 확인해 주세요")
             is_unit = i.startswith("u-")
