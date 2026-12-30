@@ -79,7 +79,13 @@ def _now() -> str:
 
 
 def _read(p: Path, default=None):
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+    for k in range(20):
+        try:
+            return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+        except PermissionError:         # Windows: 다른 요청이 _write로 이름을 바꾸는 중
+            if k == 19:
+                raise
+            time.sleep(0.02)
 
 
 def _write(p: Path, obj) -> None:

@@ -366,3 +366,24 @@ def test_motion_program(app):
                   dict(points=[dict(row, grip=0) for row in points])]:
         assert app.put(url, json=dict(transfer, rev=1) | patch).status_code == 400
     assert app.get(url).json()["program"] == transfer
+
+
+def test_read_while_writing(tmp_path):
+    """저장하는 순간에 읽어도 오류가 나지 않고 온전한 내용이 온다."""
+    import threading
+
+    from eqtwin.ui import library
+    p, stop = tmp_path / "unit.json", time.time() + 3
+    library._write(p, {"rev": 0})
+
+    def write():
+        while time.time() < stop:
+            library._write(p, {"rev": 1})
+    t = threading.Thread(target=write)
+    t.start()
+    n = 0
+    while time.time() < stop:
+        assert library._read(p)["rev"] in (0, 1)
+        n += 1
+    t.join()
+    assert n > 100 and library._read(tmp_path / "no.json", 7) == 7
