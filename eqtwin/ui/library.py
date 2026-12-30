@@ -13,6 +13,7 @@ import copy as _copy
 import hashlib
 import io
 import json
+import math
 import re
 import secrets
 import shutil
@@ -37,8 +38,9 @@ from .shelf import Shelf, folder
 IMAGE = (".png", ".jpg", ".jpeg")
 DRAWING = (".dxf", ".dwg")
 LATER = {".pdf": "PDF", ".pptx": "PPTX", ".step": "STEP", ".stp": "STEP"}
-EDITABLE = ("references", "name", "dir", "step", "files", "real", "st", "k", "mo", "msgs")
-DURING_JOB = ("references", "st", "k", "files", "real")          # 만드는 중에는 화면이 바꾸지 못한다
+SIZES = ("real", "real_y", "real_z")                 # 사람이 정한 전체 가로, 폭, 높이(mm). 0이면 모름
+EDITABLE = ("references", "name", "dir", "step", "files", *SIZES, "st", "k", "mo", "msgs")
+DURING_JOB = ("references", "st", "k", "files", *SIZES)          # 만드는 중에는 화면이 바꾸지 못한다
 OUTPUTS = ("unit.step", "unit.glb", "parts.json", "checks.txt", "plan_match.json", "unit.py")
 KEPT = ("unit.step", "unit.glb", "parts.json", "plan_match.json", "plan.json", "code/unit.py", "thumb.png")
 
@@ -80,7 +82,13 @@ def _now() -> str:
 
 
 def _read(p: Path, default=None):
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+    for k in range(20):
+        try:
+            return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+        except PermissionError:         # Windows: 다른 요청이 _write로 이름을 바꾸는 중
+            if k == 19:
+                raise
+            time.sleep(0.02)
 
 
 def _write(p: Path, obj) -> None:
@@ -250,7 +258,19 @@ class Library:
     def _source(self, u: dict) -> list:
         """만드는 데 쓰는 자료의 상태. 바뀌면 목록과 3D가 옛것이 된다."""
         rows = [_read(self.root / "files" / i / "file.json") for i in u["files"]]
-        return [[f["id"], f.get("note") or "", f.get("mk")] for f in rows if f] + [u.get("real") or 0]
+        return [[f["id"], f.get("note") or "", f.get("mk")] for f in rows if f] + [u.get("real") or 0] + (
+            [[u.get("real_y") or 0, u.get("real_z") or 0]] if u.get("real_y") or u.get("real_z") else [])
+
+    def _want(self, d: Path, u: dict) -> list:
+        """만들 때 맞출 [가로, 폭, 높이]. 사람이 정하지 않은 값은 지금 3D의 비율로 채운다. 3D가 없거나 도면이 있으면 채우지 않는다."""
+        have = [v if type(v) in (int, float) and 10 <= v <= 1e6 else 0 for v in (u.get(k) for k in SIZES)]
+        made = _read(d / "parts.json")
+        if not made or any((_read(self.root / "files" / i / "file.json") or {}).get("kind") == "sheet" for i in u["files"]):
+            return have
+        now = [b - a for a, b in zip(*made["bbox"])]
+        known = [h / n for h, n in zip(have, now) if h and n > 0]
+        k = math.prod(known) ** (1 / len(known)) if known else 1
+        return [h or round(n * k) for h, n in zip(have, now)]
 
     def unit(self, i: str) -> dict:
         """화면에 주는 한 건: unit.json + 부품 목록 + 만든 부품."""
@@ -265,7 +285,7 @@ class Library:
             calls = [json.loads(r) for r in (d / "calls.jsonl").read_text(encoding="utf-8").splitlines()] if (d / "calls.jsonl").exists() else []
             t = summarize_calls(calls)["total"]
             out |= {"tok": [t["in_tokens"], t["out_tokens"], t["calls"]], "plan": plan, "old_plan": bool(plan) and u.get("plan_sig") != sig, "busy": self._busy(i),
-                    "stale": bool(made) and (u.get("made_sig") != sig or u.get("made_plan") != _hash(plan)), "parts": None}
+                    "stale": bool(made) and (u.get("made_sig") != sig or u.get("made_plan") != _hash(plan)), "parts": None, "want": self._want(d, u)}
             if made:
                 keep = ("id", "no", "name", "basis", "why", "nodes", "boxes", "cyl")
                 out["parts"] = [{k: p.get(k) for k in keep} | {"color": mats[p["mat"]]["color"],
@@ -290,12 +310,17 @@ class Library:
                 if busy:
                     raise UiError("생성 중에는 참고 설정을 변경할 수 없습니다")
                 new["references"] = validate(new["references"])
+            before, was = _hash(self._source(u)), [u.get(k) or 0 for k in SIZES]
             for k in EDITABLE:
                 if k in new and not (busy and k in DURING_JOB):
                     if k in ("name", "files", "dir") and new[k] != u.get(k):
                         u["d"], u["at"] = _now(), time.time()
                     u[k] = new[k]
             u["files"] = [f for f in u["files"] if re.fullmatch(r"f-[0-9a-f]{8}", str(f)) and (self.root / "files" / f).is_dir()]
+            if u.get("plan_sig") == before and [u.get(k) or 0 for k in SIZES] != was:    # 크기는 부품 목록을 바꾸지 않는다. 다시 받지 않는다
+                same = u | {k: v for k, v in zip(SIZES, was)}
+                if _hash(self._source(same)) == before:
+                    u["plan_sig"] = _hash(self._source(u))
             if new.get("ver") and not busy:
                 self._version(u, str(new["ver"])[:200])
             _write(p, u)
@@ -481,7 +506,8 @@ class Library:
         if job["kind"] in ("dims", "name"):
             return self._dims(d, job, client, run, res, _read(d / "plan.json", {"parts": []}), source)
         rows = [_read(self.root / "files" / f / "file.json") for f in u["files"]]
-        src = facts.load([self.root / "files" / f["id"] / f["use"] for f in rows], width_mm=u.get("real") or None,
+        want = self._want(d, u) if any(u.get(k) for k in SIZES) else [0, 0, 0]
+        src = facts.load([self.root / "files" / f["id"] / f["use"] for f in rows], width_mm=want[0] or None, depth_mm=want[1] or None, height_mm=want[2] or None,
                          info=[{"name": f["n"], "note": f.get("note") or "", "marks": f.get("mk")} for f in rows])
         src.text += self._axes(u)
         if job["marks"]:

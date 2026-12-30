@@ -24,11 +24,19 @@ const give = async list => { const dt = new DataTransfer(); for (const [k, n, t]
     click('[data-av="부품형"]');await nap(700);
     click('[data-ans][data-av=""]');await nap(700);
     const el=fields()[2];el.value='유닛형';el.dispatchEvent(new W.Event('change',{bubbles:true}));await nap(800);
+    click('#refSetup');await until(()=>q('#saveRefs'),'참고 설정',8);
+    q('#opt_knowledge').value='off';q('#opt_parts').value='off';click('#saveRefs');
+    await until(()=>!q('#dlg').open,'참고 설정 저장',8);
+    const size=q('[data-sz="realY"]');
+    size.value='777';size.dispatchEvent(new W.Event('change',{bubbles:true}));
+    await until(()=>W.__t.S.u.want?.[1]===777,'폭 변경',8);
     const [x,y,z]=await get();
     await ok(x.mode==='부품형'&&!x.group&&!x.ask&&x.why===a.why,'선택 및 근거 보존');
     await ok(y.mode==='일체형'&&y.pass,'모름은 추천 유지');
     await ok(z.mode==='유닛형'&&z.group,'기존 계획 직접 변경');
     await open('#'+id+'/2');
+    await ok(q('[data-sz="realY"]').value==='777'&&q('#refSetup').textContent.includes('지식 끄기 / 부품 끄기'),'폭·참고 설정 유지');
+    click('[data-do="nosize"]');await until(()=>!W.__t.S.u.realY,'크기 지우기',6);
     await ok(fields()[0].value==='부품형'&&!q('[data-ans]'),'다시 열기');
   }catch(e){await R('FAIL',String(e.stack||e))}
   await R('DONE','');
