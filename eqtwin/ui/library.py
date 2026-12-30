@@ -380,7 +380,7 @@ class Library:
         ends = [x[1] for x in log[1:]] + [end]
         return {k: j[k] for k in ("busy", "text", "error", "note", "calls", "kind")} | {
             "log": [[x[0], round(e - x[1]), x[2], x[3]] for x, e in zip(log, ends)],
-            "tok": [sum(x[2] for x in log), sum(x[3] for x in log)], "ids": j["ids"], "did": j["did"], "hold": j["hold"], "references": j.get("references", []), "know": j["know"], "learn": j["learn"],
+            "tok": [sum(x[2] for x in log), sum(x[3] for x in log)], "ids": j["ids"], "did": j["did"], "hold": j["hold"], "references": j.get("references", []), "know": j["know"], "learn": j["learn"], "candidate": j.get("candidate"),
             "seconds": round((time.time() if j["busy"] else j["end"]) - j["start"]), "rev": _read(d / "unit.json")["rev"]}
 
     def working(self) -> dict:
@@ -592,18 +592,9 @@ class Library:
                 "pts": job["pts"], "marks": job["marks"]})
         elif got.get("best") or (got.get("reply") and not got["runs"]):
             _write(d / "question.json", {})
-        note = got.get("note") or ""
-        proposal = note if isinstance(note, dict) else {"text": note}
-        job["learn"] = proposal.get("text", "")
-        if isinstance(job["learn"], str) and job["learn"]:
-            try:
-                with self.lock:
-                    self.shelf.change(dict(proposal, original=job["ask"], refs=[{"id": d.name}]),
-                                      chat=True, suggestion=True)
-            except (OSError, UiError):
-                job["note"] = "지식 후보를 저장하지 못했습니다. 고치기 결과와 별도로 저장소를 확인해 주세요."
         if got["reply"] and not got["runs"]:
             job["did"] = got["reply"]
+            self._suggest(d, job, got)
             return
         res["runs"], res["ask"] = got["runs"], {"text": job["ask"], "ids": job["ids"], "fns": got["fns"]}
         if not got["best"]:
@@ -616,6 +607,28 @@ class Library:
                       f"다른 부품 {same}개는 그대로입니다. 마음에 들지 않으면 되돌리기라고 말해 주세요.")
         job["ids"] = got["changed"]
         self._publish(d, got["best"], plan, source, res, keep=True)
+        self._suggest(d, job, got)
+
+    def _suggest(self, d: Path, job: dict, got: dict) -> None:
+        """완료된 답변 또는 게시된 수정의 근거만 검토 대기에 남긴다."""
+        note = got.get("note")
+        if not note or got.get("question") or got.get("error") or job.get("stop"):
+            return
+        proposal = note if isinstance(note, dict) else {"text": note}
+        prior = (job.get("pending") or {}).get("context")
+        original = (prior + "\n사용자 " if prior else "") + job["ask"]
+        try:
+            with self.lock:
+                parts = _read(d / "parts.json", {"parts": []})["parts"]
+                ids = set(job["ids"])
+                refs = [{"id": d.name, "part": p["id"]} for p in parts if p["id"] in ids]
+                saved = self.shelf.change(dict(proposal, original=original, refs=refs or [{"id": d.name}]),
+                                          chat=True, suggestion=True)
+                if saved:
+                    job["learn"] = saved["t"]
+                    job["candidate"] = saved["id"]
+        except (OSError, UiError, ValueError):
+            job["note"] = "지식 후보를 저장하지 못했습니다. 고치기 결과와 별도로 저장소를 확인해 주세요."
 
     def _publish(self, d: Path, best: dict, plan: dict, source: list, res: dict, keep: bool = False) -> None:
         """실행에 성공한 판을 바로 화면에 보인다."""
@@ -758,10 +771,10 @@ def add_routes(app: FastAPI, lib: Library, page: Path, max_mb: float) -> None:
             return lib.shelf.view(lib.shelf.load(), full)
 
     @app.post("/api/knowledge")
-    async def know(req: Request):
+    async def know(req: Request, full: bool = False):
         b = await body(req)
         with lib.lock:
-            return lib.shelf.change(b, chat="op" not in b)
+            return lib.shelf.change(b, chat="op" not in b or (b.get("op") == "confirm" and not full))
 
     @app.get("/api/library")
     def everything():

@@ -141,6 +141,13 @@ class Shelf:
                     dirs.remove(path)
             self.save(data)
             return self.view(data, True)
+        if op == "confirm":
+            row = entries.get(str(body.get("id")))
+            if not row or row["state"] != "검토 대기" or row["t"] != body.get("text"):
+                raise UiError("후보가 변경되었습니다. 지식 저장소에서 확인해 주세요.")
+            row["state"] = "확인됨"
+            self.save(data)
+            return self.view(data, not chat)
         if op not in ("save", "delete"):
             raise UiError("지원하지 않는 작업입니다")
         raw = body.get("text", "")
@@ -189,4 +196,4 @@ class Shelf:
                                 refs=self.check_refs(body.get("refs", old.get("refs", [])), old.get("refs", [])),
                                 fallback=bool(chat and not suggestion and not old and not body.get("refs")))
         self.save(data)
-        return self.view(data, not chat)
+        return entries[key] if suggestion else self.view(data, not chat)

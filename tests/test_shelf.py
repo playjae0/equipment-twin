@@ -137,3 +137,47 @@ def test_optional_references(client, tmp_path):
     client.post(API, json={"text":"잠수함 해치는 둥글다"})
     unit = client.patch(url, json={"references":{"knowledge":"auto","parts":"auto"}}).json()
     assert not lib._know(d, {"kind":"plan"}, unit, [], planning=True)
+
+
+def test_experience_after_publish_only(client, tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from eqtwin.ui import library
+
+    lib = client.app.state.library
+    uid = client.post("/api/units", json={"name":"시험기"}).json()["id"]
+    d = tmp_path / "units" / uid
+    job = dict(ask="회전축이에요", pending={"context":"사용자 축을 지지해 줘\n질문 어느 축인가요?"},
+               pts=[], marks=[], photos=[], ids=["shaft"], learn="")
+    got = dict(note={"text":"회전축은 베어링으로 지지한다", "subjects":["회전축"]},
+               reply="수정하겠습니다", runs=[{}], best=None, error="실패", fns=[])
+    monkeypatch.setattr(library.fix, "run", lambda *a, **kw: got)
+    def run():
+        lib._fix(d, job, None, tmp_path, {}, SimpleNamespace(text=""), None, [])
+    def all_rows():
+        return client.get(API+"?full=true").json()["rows"]
+
+    with pytest.raises(library.UiError):
+        run()
+    assert not job["learn"] and not all_rows()
+    got.update(question={"choices":[]}, targets=[], error=None, runs=[])
+    run()
+    assert not all_rows()
+    got.pop("question")
+    got.update(best={"folder":str(tmp_path)}, runs=[{}], changed=["shaft"])
+    (tmp_path/"parts.json").write_text(json.dumps({"parts":[dict(id="shaft",name="회전축")]}),"utf8")
+    run()
+    row, = all_rows()
+    assert row["id"] == job["candidate"] and row["state"] == "검토 대기"
+    assert "지지해 줘" in row["original"] and job["ask"] in row["original"]
+    assert row["refs"][0]["part"] == "shaft" and row["refs"][0]["rev"] == 1
+    assert not lib.shelf.pick("회전축", True)
+    dup = dict(job,learn="")
+    lib._suggest(d, dup, got)
+    assert not dup["learn"] and len(all_rows()) == 1
+    confirm = dict(op="confirm",id=row["id"],text=row["t"])
+    assert client.post(API,json=confirm | {"text":"이전 문장"}).status_code == 400
+    saved, = client.post(API,json=confirm).json()["rows"]
+    assert saved == row | {"state":"확인됨"}
+    assert client.post(API,json=confirm).status_code == 400
+    assert lib.shelf.pick("회전축",False) == [row["t"]]

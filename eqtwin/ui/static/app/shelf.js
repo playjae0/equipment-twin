@@ -69,7 +69,7 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
       <dt>대상</dt><dd>${esc(r.subjects.join(", ") || "미확인")}</dd>
       <dt>적용 조건</dt><dd>${esc(r.condition || "미확인")}</dd>
       <dt>폴더</dt><dd>${esc(r.folder || "최상위")}</dd><dt>출처</dt><dd>${esc(r.src)}</dd></dl>
-      ${r.original && r.original !== r.t ? `<details><summary>최초 입력 원문</summary><p>${esc(r.original)}</p></details>` : ""}
+      ${r.original && r.original !== r.t ? `<details><summary>${r.src==="모델 제안"?"제안 근거 · 원래 대화":"최초 입력 원문"}</summary><p style="white-space:pre-wrap">${esc(r.original)}</p></details>` : ""}
       <h3>참고 자료</h3>${r.refs.map(x=>`<p>${link(x)}</p>`).join("") || '<p class="m">연결된 항목 없음</p>'}
       <p class="m">${r.state === "확인됨" ? "모델이 참고할 수 있는 문장입니다." : "모델에 전달하지 않습니다."} 연결한 사진과 3D는 자동으로 보내지 않습니다.</p>
       ${r.mine ? `<div class="sActions">${r.state === "검토 대기" ? '<button class="btn main" data-shelf="approve">확인 후 사용</button>' : ""}
@@ -192,7 +192,7 @@ function createShelf({ $, esc, S, U, B, F, DEF, key, ui, toast, ask, dlg, openUn
     if(op==="clear"){current=query=kind=category=state=reply="";render();}
     if(op==="new")edit();
     if(op==="edit"&&r)edit(r);
-    if(op==="approve"&&r)save({...r,op:"save",text:r.t,state:"확인됨"}).catch(error);
+    if(op==="approve"&&r)save({op:"confirm",id:r.id,text:r.t}).catch(error);
     if(op==="delete"&&r&&!r.mine)return toast("외부 파일에서 가져온 항목입니다");
     if(op==="delete"&&r&&r.mine)ask("선택한 지식을 삭제할까요? "+r.t,"삭제",()=>save({op:"delete",id:r.id}).catch(error));
     if(op==="mkdir"){
