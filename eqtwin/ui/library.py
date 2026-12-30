@@ -37,8 +37,8 @@ from .shelf import Shelf, folder
 IMAGE = (".png", ".jpg", ".jpeg")
 DRAWING = (".dxf", ".dwg")
 LATER = {".pdf": "PDF", ".pptx": "PPTX", ".step": "STEP", ".stp": "STEP"}
-EDITABLE = ("name", "dir", "step", "files", "real", "st", "k", "mo", "msgs")
-DURING_JOB = ("st", "k", "files", "real")          # 만드는 중에는 화면이 바꾸지 못한다
+EDITABLE = ("references", "name", "dir", "step", "files", "real", "st", "k", "mo", "msgs")
+DURING_JOB = ("references", "st", "k", "files", "real")          # 만드는 중에는 화면이 바꾸지 못한다
 OUTPUTS = ("unit.step", "unit.glb", "parts.json", "checks.txt", "plan_match.json", "unit.py")
 KEPT = ("unit.step", "unit.glb", "parts.json", "plan_match.json", "plan.json", "code/unit.py", "thumb.png")
 
@@ -285,6 +285,11 @@ class Library:
         with self.lock:
             p = self._dir("units", i) / "unit.json"
             u, busy = _read(p), self._busy(i)
+            if "references" in new:
+                from .context import validate
+                if busy:
+                    raise UiError("생성 중에는 참고 설정을 변경할 수 없습니다")
+                new["references"] = validate(new["references"])
             for k in EDITABLE:
                 if k in new and not (busy and k in DURING_JOB):
                     if k in ("name", "files", "dir") and new[k] != u.get(k):
@@ -375,7 +380,7 @@ class Library:
         ends = [x[1] for x in log[1:]] + [end]
         return {k: j[k] for k in ("busy", "text", "error", "note", "calls", "kind")} | {
             "log": [[x[0], round(e - x[1]), x[2], x[3]] for x, e in zip(log, ends)],
-            "tok": [sum(x[2] for x in log), sum(x[3] for x in log)], "ids": j["ids"], "did": j["did"], "hold": j["hold"], "know": j["know"], "learn": j["learn"],
+            "tok": [sum(x[2] for x in log), sum(x[3] for x in log)], "ids": j["ids"], "did": j["did"], "hold": j["hold"], "references": j.get("references", []), "know": j["know"], "learn": j["learn"],
             "seconds": round((time.time() if j["busy"] else j["end"]) - j["start"]), "rev": _read(d / "unit.json")["rev"]}
 
     def working(self) -> dict:
@@ -478,13 +483,15 @@ class Library:
         rows = [_read(self.root / "files" / f / "file.json") for f in u["files"]]
         src = facts.load([self.root / "files" / f["id"] / f["use"] for f in rows], width_mm=u.get("real") or None,
                          info=[{"name": f["n"], "note": f.get("note") or "", "marks": f.get("mk")} for f in rows])
-        src.text += self._axes(u) + self._know(d, job, u, rows)
+        src.text += self._axes(u)
         if job["marks"]:
             src.text += "\n사용자가 3D에 표시한 것(번호 n, 부품, 좌표 mm): " + json.dumps(job["marks"], ensure_ascii=False)
         plan = _read(d / "plan.json")
+        planning = plan is None or u.get("plan_sig") != _hash(source) or job["kind"] == "plan"
+        src.text += self._know(d, job, u, rows, planning)
         if job["kind"] == "fix":
             return self._fix(d, job, client, run, res, src, plan, source)
-        if plan is None or u.get("plan_sig") != _hash(source) or job["kind"] == "plan":
+        if planning:
             _say(job, "부품 목록을 만드는 중")
             got = loop.plan_only(client, src, run, echo=None)
             plan = got["plan"]
@@ -527,9 +534,9 @@ class Library:
         job["ids"] = got["changed"]
         self._publish(d, got["best"], plan, source, res, keep=True)
 
-    def _know(self, d: Path, job: dict, u: dict, rows: list) -> str:
+    def _know(self, d: Path, job: dict, u: dict, rows: list, planning=False) -> str:
         """지금 일과 관련된 설비 지식만 고른다. 말로 고칠 때는 말과 고른 부품만 본다."""
-        plan = _read(d / "plan.json") or {}
+        plan = {} if planning else _read(d / "plan.json") or {}
         about = [u["name"]]
         if job["kind"] == "fix":
             about = [job["ask"]] + [p["name"] for p in _read(d / "parts.json", {"parts": []})["parts"] if p["id"] in job["ids"]]
@@ -538,7 +545,10 @@ class Library:
             if plan:
                 about += [str(plan.get("machine") or "")] + [str(p.get("name")) for p in plan.get("parts") or []]
         with self.lock:
-            chosen = self.shelf.select(" ".join(about), fill=job["kind"] == "plan" or not plan)
+            if job["kind"] in ("plan", "build"):
+                from .context import select
+                return select(self.shelf, self.root, _read, u.get("references"), plan, " ".join(about), job)
+            chosen = self.shelf.select(" ".join(about), fill=False)
         job["know"] = [r["t"] for r in chosen]
         return knowledge.text([r["t"] + (" (적용 조건: " + r["condition"] + ")" if r["condition"] else "")
                                for r in chosen])
@@ -663,7 +673,7 @@ class Library:
         calls = [json.loads(r) for r in rows]
         _write(self.root / "records" / f"{time.strftime('%Y%m%d_%H%M%S')}_{i}.json", {   # 명세 9.4. 사내에만 둔다
             "unit": i, "kind": job["kind"], "files": _read(d / "unit.json")["files"], "plan": res.get("plan"),
-            "runs": res.get("runs"), "ask": res.get("ask"), "know": job["know"], "match": (best or {}).get("match", {}).get("counts"), "stats": (best or {}).get("stats"),
+            "runs": res.get("runs"), "ask": res.get("ask"), "references": job.get("references", []), "know": job["know"], "match": (best or {}).get("match", {}).get("counts"), "stats": (best or {}).get("stats"),
             "error": job["error"], "note": job["note"], "tokens": summarize_calls(calls)["total"]})
 
 

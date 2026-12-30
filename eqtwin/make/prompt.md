@@ -39,7 +39,8 @@
 - links에는 닿거나 힘을 주고받는 부품의 id를 쓴다. links에 쓴 id는 목록에 있어야 한다.
 
 [답]
-{"machine": "...", "parts": [{"id": "영문_숫자", "no": 0, "name": "한글 이름", "qty": 1, "seen": true, "conf": "높음", "mode": "부품형", "group": false, "why": "...", "links": ["..."], "motion": null, "ask": null}]}
+추가 참고가 유용하면 lookup에 검색할 대상 이름을 짧게 적는다. 불필요하면 빈 배열로 둔다. 검색 결과 없이도 계획을 완성한다.
+{"machine": "...", "lookup": [], "parts": [{"id": "영문_숫자", "no": 0, "name": "한글 이름", "qty": 1, "seen": true, "conf": "높음", "mode": "부품형", "group": false, "why": "...", "links": ["..."], "motion": null, "ask": null}]}
 JSON만 답한다.
 === pairs
 [짝의 예]

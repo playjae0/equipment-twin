@@ -30,6 +30,13 @@ const give = async list => { const dt = new DataTransfer(); for (const [k, n, t]
     click('#readExcerpt');await until(()=>q('#excerpt')?.textContent.includes('def '),'코드 발췌',6);
     click('#appendSummary');
     await ok(q('#text').value.includes('단독')&&!q('#text').value.includes('def '),'요약만 입력');
+    await open('#'+id+'/2');click('#refSetup');
+    await until(()=>q('#saveRefs'),'참고 설정',8);
+    q('#opt_knowledge').value='off';q('#opt_parts').value='manual';q('#opt_parts').onchange();
+    click('#list_parts input[type="checkbox"]');click('#saveRefs');
+    await until(()=>!q('#dlg').open,'저장',8);
+    await open('#'+id+'/1');
+    await ok(q('#refSetup').textContent.includes('지식 끄기 / 부품 지정 1'),'설비별 참고 저장');
     await open('#parts');
     await until(()=>q('#partView')?.dataset.loaded,'보관 형상',15);
     await ok(D.querySelectorAll('[data-asset]').length===2,'새로 열면 두 항목');

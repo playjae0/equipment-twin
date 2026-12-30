@@ -268,7 +268,7 @@ function vbar() {
 /* 1 자료 넣기 */
 const READ = f => f.live ? f.read : ({ sheet: () => { const n = f.pv[1].reduce((a, i) => a + (DEF(i).dims || 2), 0); return KIND(f.n) === "PDF" ? `그림과 글자 ${n * 3}개` : `선 ${Math.round(60 + f.kb * 1.24)}개, 치수 ${n}개${f.pv[1].length > 4 ? ", 부품표 15줄" : ""}`; }, photo: () => "그림으로 읽음", slide: () => "글 3줄, 그림 1장", solid: () => "구매품 모양 2개", plan: () => "선 214개, 글자 9개" })[f.pv[0]]();
 const dropBox = (t, ex) => `<div class="drop"><p>${t}</p><button class="btn main" data-pick>파일 고르기</button>${ex}</div>`;
-const pFiles = u => `<div class="bar"><h1>자료 넣기</h1></div>${dropBox(u.live ? '<b>여기에 파일을 놓으세요.</b> <span class="m">PNG, JPG, DXF, DWG. PDF, PPTX, STEP은 준비 중입니다</span>' : '<b>예시 설비입니다.</b> <span class="m">실제 자료는 설비 보관함의 [+ 새 설비]에 넣어 주세요</span>', u.live || u.files.length ? "" : '<button class="btn" data-ex="A">예시 도면 6개</button><button class="btn" data-ex="C">예시 사진 1장</button>')}<table><thead><tr><th>파일 이름</th><th>형식</th><th>읽은 결과</th><th>설명 (만들 때 함께 씁니다)</th><th>넣은 날</th><th>관리</th></tr></thead><tbody>${u.files.map(i => [F[i], i]).filter(([f]) => f).map(([f], i) => `<tr data-pf="${u.files[i]}" data-row="1" class="${S.pf === u.files[i] ? "on" : ""}"><td><b>${esc(f.n)}</b></td><td class="nw">${EXT(f.n).toUpperCase()}</td><td>${READ(f)}</td><td><input data-note="${u.files[i]}" aria-label="${esc(f.n)} 설명" value="${esc(f.note)}" placeholder="없음"></td><td class="nw">${f.d}</td><td><button class="lk del" data-fdel="${u.files[i]}">빼기</button></td></tr>`).join("") || '<tr><td colspan="6" class="m" style="padding:20px 8px">아직 넣은 자료가 없습니다</td></tr>'}</tbody></table>${u.files.length ? `<p style="margin-top:14px"><button class="btn" data-st="2">읽은 내용 보기</button> <button class="btn main" data-st="3">${u.ids.length ? "3D 보기" : "3D 만들기"}</button></p>` : ""}`;
+const pFiles = u => `<div class="bar"><h1>자료 넣기</h1>${referenceButton(u)}</div>${dropBox(u.live ? '<b>여기에 파일을 놓으세요.</b> <span class="m">PNG, JPG, DXF, DWG. PDF, PPTX, STEP은 준비 중입니다</span>' : '<b>예시 설비입니다.</b> <span class="m">실제 자료는 설비 보관함의 [+ 새 설비]에 넣어 주세요</span>', u.live || u.files.length ? "" : '<button class="btn" data-ex="A">예시 도면 6개</button><button class="btn" data-ex="C">예시 사진 1장</button>')}<table><thead><tr><th>파일 이름</th><th>형식</th><th>읽은 결과</th><th>설명 (만들 때 함께 씁니다)</th><th>넣은 날</th><th>관리</th></tr></thead><tbody>${u.files.map(i => [F[i], i]).filter(([f]) => f).map(([f], i) => `<tr data-pf="${u.files[i]}" data-row="1" class="${S.pf === u.files[i] ? "on" : ""}"><td><b>${esc(f.n)}</b></td><td class="nw">${EXT(f.n).toUpperCase()}</td><td>${READ(f)}</td><td><input data-note="${u.files[i]}" aria-label="${esc(f.n)} 설명" value="${esc(f.note)}" placeholder="없음"></td><td class="nw">${f.d}</td><td><button class="lk del" data-fdel="${u.files[i]}">빼기</button></td></tr>`).join("") || '<tr><td colspan="6" class="m" style="padding:20px 8px">아직 넣은 자료가 없습니다</td></tr>'}</tbody></table>${u.files.length ? `<p style="margin-top:14px"><button class="btn" data-st="2">읽은 내용 보기</button> <button class="btn main" data-st="3">${u.ids.length ? "3D 보기" : "3D 만들기"}</button></p>` : ""}`;
 /* 그림에 표시하기: 만들 범위와 캐드 기호 */
 const MT = { sel: "고르기", b: "만들 범위", rot: "회전축", lin: "직선 이동", drv: "구동원", lnk: "동력 연결", fix: "고정" }, MO = { drv: ["모터", "실린더"], lnk: ["벨트", "체인", "기어", "직결"] }, mkOf = i => F[i].mk ||= { b: null, s: [] };
 const mkN = i => { const k = F[i]?.mk; return k ? k.s.length + (k.b ? 1 : 0) : 0; }, mkAll = u => u.files.flatMap(i => F[i].mk?.s || []);
@@ -390,9 +390,9 @@ $("info").addEventListener("change",e=>{
 function iMove(p) { const o = teaching.display(p), mk = mkAll(S.u), k = o.k && mk.some(m => m.k === o.k), l = mk.find(m => m.k === "lnk"), d = mk.find(m => m.k === "drv"), s = (n, l, v) => `<select data-mo="${n}" aria-label="${n === "k" ? "움직임" : "방향"}">${l.map(([a, b]) => `<option value="${a}" ${a === v ? "selected" : ""}>${b}</option>`).join("")}</select>`; return `<div class="hd">움직임</div><div class="p"><dl><dt>종류</dt><dd>${s("k", [["", "고정"], ["rot", "회전"], ["lin", "직선"]], o.k)}</dd>${o.k ? `<dt>축의 방향</dt><dd>${s("ax", Object.entries(AXN), o.ax)}</dd>${p.def.live ? (a => `<dt>축의 자리</dt><dd class="g3"><div>${[0, 1, 2].map(k => `<label>${"XYZ"[k]}<input data-mat="${k}" inputmode="decimal" value="${a[k]}"></label>`).join("")}</div><button class="lk" data-t3="ax">3D에서 누르기</button>${o.me ? ' <button class="lk" data-do="axauto">자동으로</button>' : ""}</dd>`)(axAt(p, o)) : ""}<dt>구동원</dt><dd>${d ? d.o : p.def.live ? esc(p.def.mv?.driver || "모름") : P("motor") ? "모터" : "모름"}</dd><dt>연결</dt><dd>${l ? l.o : p.def.live ? esc(p.def.mv?.by || "모름") : sheet(S.u) ? "직결 (커플링)" : "모름"}</dd>` : ""}<dt>근거</dt><dd class="${k || o.me ? "" : "guess"}">${o.me ? "여기서 고침" : k ? "그림에 표시함" : "추론"}</dd></dl>${o.k && !S.busy ? `<button class="btn" id="previewAxis">축 미리보기</button> <button class="btn" id="resetAxis">원위치</button><p class="m">선택한 부품 함께 · ${o.k === "lin" ? "±40 mm" : "±60°"} · 실제 한계 미적용</p>` : ""}</div>`; }
 /* 2 읽은 내용 */
 function pFacts(u) {
-  if (u.live && (S.busy || !u.plan)) return `<div class="bar"><h1>읽은 내용</h1></div>${S.busy ? `<div class="drop"><p><b id="pgt">자료를 읽는 중</b> <span class="m">사내 모델이 보이는 부품과 안 보여도 있어야 하는 부품의 목록을 씁니다. 1분쯤 걸립니다</span></p><button class="btn" data-do="halt">멈춤</button></div>` : !u.files.length ? '<div class="drop"><p>자료를 넣으면 부품 목록이 나옵니다</p><button class="btn main" data-st="1">자료 넣기</button></div>' : `<div class="drop"><p>${S.err ? `<span class="bad">${esc(S.err)}</span>` : "아직 부품 목록이 없습니다"}</p><button class="btn main" data-do="read">부품 목록 만들기</button></div>`}`;
+  if (u.live && (S.busy || !u.plan)) return `<div class="bar"><h1>읽은 내용</h1>${referenceButton(u)}</div>${S.busy ? `<div class="drop"><p><b id="pgt">자료를 읽는 중</b> <span class="m">사내 모델이 보이는 부품과 안 보여도 있어야 하는 부품의 목록을 씁니다. 1분쯤 걸립니다</span></p><button class="btn" data-do="halt">멈춤</button></div>` : !u.files.length ? '<div class="drop"><p>자료를 넣으면 부품 목록이 나옵니다</p><button class="btn main" data-st="1">자료 넣기</button></div>' : `<div class="drop"><p>${S.err ? `<span class="bad">${esc(S.err)}</span>` : "아직 부품 목록이 없습니다"}</p><button class="btn main" data-do="read">부품 목록 만들기</button></div>`}`;
   const f = facts(u), v = level(u), sel = (r, k, o) => `<select data-fk="${k}" data-fi="${r.id}" aria-label="${esc(r.nm || DEF(r.id).name)}">${o.map(x => `<option ${String(r[k]) === x[0] ? "selected" : ""} value="${x[0]}">${x[1]}</option>`).join("")}</select>`, yn = [["true", "있음"], ["false", "없음"]], q = asks(u), low = f.filter(r => r.conf === "낮음").length, pic = u.files.find(i => ["photo", "slide"].includes(F[i].pv[0])), box = u.files.find(i => F[i].mk?.b), pts = mkAll(u).length;
-  return `<div class="bar"><h1>읽은 내용</h1><span class="m">틀린 곳은 표에서 고칠 수 있습니다</span></div>${u.live && u.oldPlan ? '<div class="drop"><p class="guess">자료가 바뀌었습니다. 아래는 바뀌기 전의 목록입니다</p><button class="btn main" data-do="read">부품 목록 다시 만들기</button></div>' : ""}${u.live && u.plan?.machine ? `<p style="margin-bottom:12px"><b>모델이 이해한 설비</b> ${esc(u.plan.machine)}</p>` : ""}<div class="two"><div><h3 style="margin-bottom:6px">정보 수준</h3><div class="lvl">${["낮음", "보통", "높음"].map((n, i) => `<span class="${i === v.i ? "on" : ""}">${n}</span>`).join("")}</div><p style="margin-top:8px">${v.why}</p><p class="m">아래 표의 있고 없음으로 정한 참고 값입니다. 낮아도 만들 수 있습니다.</p>${pic ? `<p style="margin-top:6px"><b>만들 설비</b> ${box ? `${esc(F[box].n)}의 네모 안` : "네모가 없어 가장 크게 보이는 설비로 정했습니다"}${pts ? `, 표시 ${pts}개` : ""} <button class="lk" data-mopen="${box || pic}">그림에 표시하기</button></p>` : ""}</div><div><h3>더 주면 좋아지는 것</h3><ol>${v.tip.map(([a, b, k]) => `<li><b>${esc(a)}</b> <span class="m">${esc(b)}</span>${k ? ` <input class="sh" id="real" inputmode="decimal" placeholder="전체 폭 mm" aria-label="전체 폭 mm" style="width:110px;height:24px">` : ""}</li>`).join("") || "<li>더 필요한 자료가 없습니다</li>"}</ol><p style="margin-top:8px"><button class="btn" data-pick>자료 더 넣기</button> <button class="btn main" data-st="3">${u.ids.length ? "3D 보기" : "이대로 3D 만들기"}</button></p></div></div>
+  return `<div class="bar"><h1>읽은 내용</h1>${referenceButton(u)}<span class="m">틀린 곳은 표에서 고칠 수 있습니다</span></div>${u.live && u.oldPlan ? '<div class="drop"><p class="guess">자료가 바뀌었습니다. 아래는 바뀌기 전의 목록입니다</p><button class="btn main" data-do="read">부품 목록 다시 만들기</button></div>' : ""}${u.live && u.plan?.machine ? `<p style="margin-bottom:12px"><b>모델이 이해한 설비</b> ${esc(u.plan.machine)}</p>` : ""}<div class="two"><div><h3 style="margin-bottom:6px">정보 수준</h3><div class="lvl">${["낮음", "보통", "높음"].map((n, i) => `<span class="${i === v.i ? "on" : ""}">${n}</span>`).join("")}</div><p style="margin-top:8px">${v.why}</p><p class="m">아래 표의 있고 없음으로 정한 참고 값입니다. 낮아도 만들 수 있습니다.</p>${pic ? `<p style="margin-top:6px"><b>만들 설비</b> ${box ? `${esc(F[box].n)}의 네모 안` : "네모가 없어 가장 크게 보이는 설비로 정했습니다"}${pts ? `, 표시 ${pts}개` : ""} <button class="lk" data-mopen="${box || pic}">그림에 표시하기</button></p>` : ""}</div><div><h3>더 주면 좋아지는 것</h3><ol>${v.tip.map(([a, b, k]) => `<li><b>${esc(a)}</b> <span class="m">${esc(b)}</span>${k ? ` <input class="sh" id="real" inputmode="decimal" placeholder="전체 폭 mm" aria-label="전체 폭 mm" style="width:110px;height:24px">` : ""}</li>`).join("") || "<li>더 필요한 자료가 없습니다</li>"}</ol><p style="margin-top:8px"><button class="btn" data-pick>자료 더 넣기</button> <button class="btn main" data-st="3">${u.ids.length ? "3D 보기" : "이대로 3D 만들기"}</button></p></div></div>
   ${q.length ? `<div class="qs"><h3>확인해 주세요 <span class="m">답하지 않아도 추론으로 만듭니다</span></h3>${q.map((r, n) => `<p><span>${n + 1}. ${esc(askOf(r)[0])}${r.nm && r.ask ? ` <span class="m">(${esc(r.nm)})</span>` : ""}</span>${askOf(r)[1].map(v => `<button class="btn" data-ans="${r.id}" data-av="${esc(v)}">${esc(v)}</button>`).join("")}${r.ask && !r.ask.a.length ? `<input data-anst="${r.id}" aria-label="답" placeholder="답을 쓰고 Enter" style="width:200px">` : ""}<button class="lk" data-ans="${r.id}" data-av="">모름</button></p>`).join("")}</div>` : ""}${low ? `<p class="guess" style="margin-bottom:8px">확신이 낮은 부품이 ${low}개 있습니다. 모델이 추론한 것이라 틀릴 수 있습니다.</p>` : ""}
   ${u.live ? '<p class="m">분리 수준은 항목별로 바꿀 수 있습니다. 일체형은 한 형상, 유닛형은 함께 다루는 묶음, 부품형은 개별 선택할 부품으로 만듭니다. 변경은 다음 생성부터 적용됩니다.</p>' : ""}
   <table><thead><tr><th>부품</th>${u.live ? "<th>분리 수준</th>" : ""}<th>수량</th><th>보임/추론</th><th>확신</th><th>근거</th><th>부품도</th><th>보는 방향</th><th>치수</th><th>실제 길이 (mm)</th><th>구매품 STEP</th></tr></thead><tbody>${f.map(r => { const d = DEF(r.id) || { name: r.nm, qty: "" }, mk = u.mo?.[r.id]?.k ?? r.mv?.k ?? MV[r.id]?.[0]; return `<tr><td><b>${esc(r.nm || d.name)}</b>${mk ? ` <span class="m">${{ rot: "회전", lin: "직선" }[mk] || ""}</span>` : ""}</td>${u.live ? `<td>${sel(r, "mode", [...(r.mode ? [] : [["", "기존 계획"]]), ...modes.map(m => [m,m])])}</td>` : ""}<td class="nw">${esc(r.qty || d.qty)}</td><td>${sel(r, "see", [["true", "보임"], ["false", "추론"]])}</td><td class="nw ${r.conf === "낮음" ? "bad" : r.conf === "보통" ? "guess" : ""}">${r.conf}</td><td class="${r.see ? "" : "guess"}">${esc(r.why)}</td><td>${r.buy ? '<span class="m">-</span>' : sel(r, "dw", yn)}</td><td>${sel(r, "view", [...new Set(["정면, 평면", "정면, 측면", "평면, 측면", "정면", "입체 사진", "", r.view])].map(x => [x, x || "없음"]))}</td><td>${sel(r, "dim", [["있음", "있음"], ["일부", "일부"], ["없음", "없음"]])}</td><td><input class="sh" data-fk="len" data-fi="${r.id}" inputmode="decimal" aria-label="${esc(d.name)} 실제 길이" value="${esc(r.len)}" placeholder="모름"></td><td>${r.buy ? sel(r, "stp", yn) : '<span class="m">-</span>'}</td></tr>`; }).join("") || '<tr><td colspan="10" class="m" style="padding:20px 8px">자료를 넣으면 부품마다 읽은 내용이 나옵니다</td></tr>'}</tbody></table>`;
@@ -423,9 +423,59 @@ function iDims(u) {
 /* 설비 지식: 사람이 확인한 한 줄. 관련된 줄만 모델에 간다 */
 let KN = []; const know = async more => { KN = (await LIVE.call(more ? "POST" : "GET", "/api/knowledge", more)).rows; };
 
+function referenceButton(u) {
+  if(!u.live)return "";
+  const label=x=>Array.isArray(x)?"지정 "+x.length:x==="off"?"끄기":"자동";
+  const opts=u.references||{};
+  return `<button class="btn" id="refSetup" ${S.busy?"disabled":""}>생성 참고 · 지식 ${label(opts.knowledge)} / 부품 ${label(opts.parts)}</button>`;
+}
+document.addEventListener("click",async e=>{
+  if(!e.target.closest("#refSetup"))return;
+  const u=S.u;
+  try{
+    const [notes,assets]=await Promise.all([LIVE.call("GET","/api/knowledge"),LIVE.call("GET","/api/parts")]);
+    if(u!==S.u||S.busy)return;
+    const groups=[["knowledge","확인된 지식",notes.rows.map(r=>[r.id,r.t]),6],
+      ["parts","보관 부품",assets.map(r=>[r.id,[r.dir,r.name,r.size.join(" × ")+" mm"].filter(Boolean).join(" · ")]),3]];
+    dlg("생성 참고 설정",`<p class="m">이 설비의 다음 목록 작성과 3D 생성에 적용합니다. 자동은 관련 후보만 찾고, 직접 지정은 선택한 항목만 보냅니다. 부품은 요약만 전달합니다. 고치기 대화는 별도입니다.</p>
+      ${groups.map(([key,title,rows,limit])=>{
+        const value=u.references?.[key]??"auto", ids=Array.isArray(value)?value:[];
+        const missing=ids.filter(id=>!rows.some(r=>r[0]===id));
+        return `<section class="sEdit"><label>${title}<select id="opt_${key}">
+        ${[["auto","자동"],["manual","직접 지정"],["off","끄기"]].map(([k,t])=>`<option value="${k}" ${(ids.length?"manual":value)===k?"selected":""}>${t}</option>`).join("")}</select></label>
+        <div id="list_${key}"><small>최대 ${limit}개</small>
+        ${missing.length?'<p class="bad">이전에 선택한 항목 중 사용할 수 없는 항목이 있습니다.</p>':""}
+        <input type="search" placeholder="목록 검색" aria-label="${title} 검색">
+        <div style="max-height:165px;overflow:auto">${rows.map(([id,t])=>`<label style="display:block"><input style="width:auto" type="checkbox" value="${esc(id)}" ${ids.includes(id)?"checked":""}> ${esc(t)}</label>`).join("")||"선택할 항목이 없습니다."}</div></div></section>`;
+      }).join("")}
+      <div class="bad" role="alert" id="refError"></div><button class="btn main" id="saveRefs">설정 저장</button>`);
+    for(const [k] of groups){
+      const opt=$("opt_"+k),list=$("list_"+k),search=list.querySelector("input");
+      opt.onchange=()=>list.hidden=opt.value!=="manual";opt.onchange();
+      search.oninput=()=>list.querySelectorAll("label").forEach(el=>el.style.display=el.textContent.toLowerCase().includes(search.value.trim().toLowerCase())?"block":"none");
+    }
+    const btn=$("saveRefs"),err=$("refError");
+    btn.onclick=async()=>{
+      const references={};
+      for(const [k,title,,limit] of groups){
+        const v=$("opt_"+k).value;
+        references[k]=v==="manual"?Array.from($("list_"+k).querySelectorAll(":checked"),el=>el.value):v;
+        if(v==="manual"&&(!references[k].length||references[k].length>limit)){
+          err.textContent=title+" 항목을 1~"+limit+"개 선택하세요.";return;
+        }
+      }
+      btn.disabled=true;
+      try{
+        const result=await LIVE.later(()=>LIVE.call("PATCH",LIVE.unitUrl(u),{references}));
+        u.references=result.references;
+        if(u===S.u&&btn.isConnected){$("dlg").close();ui();}
+      }catch(error){err.textContent=error.message;btn.disabled=false;}
+    };
+  }catch(error){toast(error.message);}
+});
 function iKnow(u) {
   if (!u.live) return ""; const on = u.know || [], l = [...KN].sort((a, b) => on.includes(b.t) - on.includes(a.t));
-  return `<div class="hd">설비 지식<span>${KN.length}</span></div><div class="p know">${l.map(r => `<div><span class="${on.includes(r.t) ? "on" : ""}">${esc(r.t)}${on.includes(r.t) ? "<small>방금 모델에 줌</small>" : r.mine ? "" : `<small>${esc(r.src)}</small>`}</span>${r.mine ? `<button class="lk" data-do="kdel" data-t="${esc(r.t)}" aria-label="지우기">지우기</button>` : ""}</div>`).join("") || '<p class="m">다른 설비에도 쓸 것을 한 줄씩 저장합니다. 만들거나 고칠 때 관련된 줄만 모델에 줍니다.</p>'}<p class="m" style="margin-top:6px">대화에 "기억해: 내용"이라고 쓰면 저장됩니다.</p></div>`;
+  return `${u.usedParts?.length?`<div class="hd">전달한 부품 요약</div><div class="p">${u.usedParts.map(p=>esc(p.name)).join(", ")}</div>`:""}<div class="hd">설비 지식<span>${KN.length}</span></div><div class="p know">${l.map(r => `<div><span class="${on.includes(r.t) ? "on" : ""}">${esc(r.t)}${on.includes(r.t) ? "<small>방금 모델에 줌</small>" : r.mine ? "" : `<small>${esc(r.src)}</small>`}</span>${r.mine ? `<button class="lk" data-do="kdel" data-t="${esc(r.t)}" aria-label="지우기">지우기</button>` : ""}</div>`).join("") || '<p class="m">다른 설비에도 쓸 것을 한 줄씩 저장합니다. 만들거나 고칠 때 관련된 줄만 모델에 줍니다.</p>'}<p class="m" style="margin-top:6px">대화에 "기억해: 내용"이라고 쓰면 저장됩니다.</p></div>`;
 }
 const learn = async (t, off) => { try { await know({ text: t, drop: !!off, refs: !off && S.u?.live ? [{id:S.u.id}] : undefined }); toast(off ? "지식을 지웠습니다" : "설비 지식에 저장했습니다"); } catch (e) { toast(e.message); } ui(); };
 /* 6 저장 */
@@ -456,7 +506,12 @@ async function watch() { // 설비 보관함을 보는 동안 만드는 중인 �
 const nap = ms => new Promise(r => setTimeout(r, ms));
 const part = k => ["fix", "dims", "name"].includes(k); // 앞의 3D를 두고 일부만 바꾸는 일
 async function start(u, kind, more) { // 서버에 일을 맡기고 진행을 따라간다
-  if (S.busy) return; S.err = ""; S.busy = true; S.kind = kind; ui(); try { await LIVE.save(u); await LIVE.call("POST", LIVE.unitUrl(u, "/" + kind), more); } catch (e) { S.busy = false; S.err = e.message; if (part(kind)) say("ai", e.message); return ui(); } if (S.u !== u) return; S.busy = false; return follow(u, kind);
+  if (S.busy) return; S.err = ""; S.busy = true; S.kind = kind; ui(); try { await LIVE.save(u);
+    if (!u.references && ["plan","build"].includes(kind)) {
+      const saved=await LIVE.later(()=>LIVE.call("PATCH",LIVE.unitUrl(u),{references:{knowledge:"auto",parts:"auto"}}));
+      u.references=saved.references;
+    }
+    await LIVE.call("POST", LIVE.unitUrl(u, "/" + kind), more); } catch (e) { S.busy = false; S.err = e.message; if (part(kind)) say("ai", e.message); return ui(); } if (S.u !== u) return; S.busy = false; return follow(u, kind);
 }
 async function renew(u) { const s = await LIVE.call("GET", LIVE.unitUrl(u)), st = u.step, had = u.msgs; LIVE.apply(u, s); u.step = st; if (had) u.msgs = had; return s; }
 async function follow(u, kind) {
@@ -467,7 +522,7 @@ async function follow(u, kind) {
     if (s.rev !== rev) { rev = s.rev; await renew(u); await LIVE.shape(u).catch(e => toast(e.message)); if (S.run !== run) return; GC.clear(); IM.clear(); await reveal(u, run, part(kind) ? s.ids.map(i => LIVE.ID(u, i)) : null); if (S.run !== run) return; }
     if (!s.busy) break; await nap(1200);
   }
-  try { await renew(u); } catch (e) { toast(e.message); } if (S.run !== run) return; S.busy = false; u.job = S.fix = null; $("prog").hidden = $("plog").hidden = true; S.err = s.error || ""; if (s.know && !["dims", "name"].includes(kind)) u.know = s.know; const kn = () => { if (s.learn && !KN.some(r => r.t === s.learn)) S.msgs[S.msgs.length - 1].kn = s.learn; };
+  try { await renew(u); } catch (e) { toast(e.message); } if (S.run !== run) return; S.busy = false; u.job = S.fix = null; $("prog").hidden = $("plog").hidden = true; S.err = s.error || ""; if (s.know && !["dims", "name"].includes(kind)) u.know = s.know; if (["plan","build"].includes(kind)) u.usedParts = s.references||[]; const kn = () => { if (s.learn && !KN.some(r => r.t === s.learn)) S.msgs[S.msgs.length - 1].kn = s.learn; };
   if (kind === "plan" && !s.error && !s.note) toast(`부품 ${u.plan?.parts.length || 0}개의 목록을 만들었습니다`); if (s.note) toast(s.note); if (u.question?.ids?.length && kind === "fix" && !s.error) {
     const targets = u.question.ids.map(id => LIVE.ID(u, id)).filter(P);
     if (targets.length) { S.sel = targets[0]; S.more = targets.slice(1); }

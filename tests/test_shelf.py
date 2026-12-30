@@ -102,3 +102,38 @@ def test_direct_subjects(client):
     assert unknown["subjects"] == [] and unknown["kind"] == "미분류"
     for bad in ({"subjects": "잘못된 형식"}, {"subjects": ["가" * 41]}, {"condition": "가" * 101}, {"kind": "잘못된 형식"}):
         assert client.post(API, json=dict(op="save", text="새로운 시험 문장", **bad)).status_code == 400
+
+
+def test_optional_references(client, tmp_path):
+    import json
+    lib = client.app.state.library
+    uid = client.post("/api/units", json={"name": "시험"}).json()["id"]
+    url = "/api/units/" + uid
+    d = tmp_path / "units" / uid
+    part = "p-0123456789abcdef"
+    folder = tmp_path / "parts" / part
+    folder.mkdir(parents=True)
+    (folder / "part.json").write_text(json.dumps(dict(id=part, name="서보모터", size=[1,2,3], count=1,
+        items=[dict(name="모터", nodes=["motor"], mat="steel")], source="비공개")), "utf8")
+    (folder / "excerpt.txt").write_text("비공개", "utf8")
+    client.post(API, json=dict(op="save", text="서보모터 축을 맞춘다", subjects=["서보모터"]))
+    client.post(API, json=dict(op="save", text="서보모터 보관 전용", state="보관만"))
+    note, = client.get(API).json()["rows"]
+    job = {"kind": "build"}
+    def prompt(lookup, opts):
+        (d / "plan.json").write_text(json.dumps(dict(machine="서보모터", lookup=lookup, parts=[])), "utf8")
+        u = client.patch(url, json={"references": opts}).json()
+        return lib._know(d, job, u, [])
+    assert prompt([], {}) == ""
+    text = prompt(["서보모터"], {})
+    assert note["t"] in text and part in text and "비공개" not in text and "보관 전용" not in text
+    assert job["references"][0]["name"] == "서보모터"
+    assert prompt(["서보모터"], {"knowledge":"off", "parts":"off"}) == ""
+    assert not job["references"] and not job["know"]
+    assert part in prompt([], {"knowledge":"off", "parts":[part]}) and not job["know"]
+    assert note["t"] in prompt([], {"knowledge":[note["id"]], "parts":"off"}) and not job["references"]
+    assert client.patch(url, json={"references":{"parts":[]}}).status_code == 400
+
+    client.post(API, json={"text":"잠수함 해치는 둥글다"})
+    unit = client.patch(url, json={"references":{"knowledge":"auto","parts":"auto"}}).json()
+    assert not lib._know(d, {"kind":"plan"}, unit, [], planning=True)
