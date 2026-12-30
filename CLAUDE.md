@@ -1,5 +1,7 @@
 # equipment-twin 작업 규칙 (사내 Claude Code용)
 
+정리 후 검증은 [Claude Code 전체 시험 가이드](docs/handoff/13_정리후_전체시험.md)를 따른다.
+
 "3D 만들기"를 이어서 할 때는 `docs/handoff/12_다음_대화_인계.md`를 먼저 읽는다. 지금 상태와 다음 할 일이 있다.
 
 명세는 `docs/make3d/명세/설비3D_시스템_명세_v2.md`에 있다. 구현 상태는 인계 문서에서 확인한다.
