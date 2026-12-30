@@ -57,8 +57,8 @@ function createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit}) {
     preview?.();
     preview=null;
   }
-  async function show(canvas,id) {
-    const res=await fetch(path(id)+"/glb");
+  async function show(canvas,id,token) {
+    const res=await fetch(token?"/api/part-preview/"+token:path(id)+"/glb");
     if(!res.ok)throw Error("보관 형상을 열 수 없습니다");
     const raw=await res.arrayBuffer();
     if(!canvas.isConnected)return;
@@ -103,10 +103,12 @@ function createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit}) {
     };
     canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.38,Math.min(4,zoom*Math.exp(e.deltaY*.001)));draw();};
     draw();canvas.dataset.loaded=id;
-    preview=()=>{
+    const dispose=()=>{
       for(const m of meshes){m.geometry.dispose();m.material.dispose();}
       renderer.dispose();renderer.forceContextLoss();
     };
+    if(token)return dispose;
+    preview=dispose;
   }
   const searchable=r=>[r.name,r.source,r.dir,...r.items.flatMap(p=>[p.name,p.mat])].join(" ").toLowerCase();
   async function inspect(row, unit=null) {
@@ -170,6 +172,73 @@ function createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit}) {
       input.oninput=find;find();input.focus();input.select();
     }catch(e){fail(e);}
   }
+  async function reuse(row){
+    try {
+      const info=await LIVE.call("GET",path(row.id)+"/reference");
+      if(!visible()||selected!==row.id)return;
+      if(info.missing?.length)return toast("일부 생성 함수가 없어 독립적으로 만들 수 없습니다.");
+      const units=U.filter(u=>u.live&&u.rev&&!u.busy);
+      dlg("부품 배치 · "+row.name,`<div class="sEdit" id="reuseForm">
+        <label>배치 대상<select id="reuseTarget"><option value="">새 설비로 만들기</option>
+        ${units.map(u=>`<option value="${esc(u.id)}">${esc(u.name)} 사본</option>`).join("")}</select></label>
+        <label>저장 이름<input id="reuseName" maxlength="80" value="${esc(row.name)}"></label>
+        <div>원래 좌표에서 이동 (mm)</div>
+        <div style="display:flex;gap:8px">${["X","Y","Z"].map(axis=>`<label style="min-width:0">${axis}<input style="width:100%" type="number" step="any" value="0" data-offset="${axis}"></label>`).join("")}</div>
+        ${info.dimensions.length?"<b>치수 변경</b>":"<small>이름이 붙은 치수가 없어 원래 치수를 사용합니다.</small>"}
+        ${info.dimensions.map((d,i)=>`<label>${esc(d.label)} (${esc(d.unit)})<input type="number" step="any" data-value="${i}" value="${d.value}"></label>`).join("")}
+        <small>생성 코드 기준입니다. 화면에서 조정한 자세와 배율은 적용하지 않습니다. 간섭과 위치는 직접 확인하세요.</small>
+        <button class="btn" id="tryReuse">3D 미리보기</button>
+        <div id="reuseStatus" role="status"></div><div id="reuseView"></div>
+        <button class="btn main" id="keepReuse" disabled>새 설비 저장 후 열기</button></div>`,true);
+      const form=$("reuseForm"),target=$("reuseTarget"),name=$("reuseName"),run=$("tryReuse"),
+            status=$("reuseStatus"),view=$("reuseView"),save=$("keepReuse");
+      let dispose,token="",revision=0;
+      function reset(){
+        revision++;dispose?.();dispose=null;view.replaceChildren();token="";save.disabled=true;status.textContent="";
+      }
+      $("dlg").addEventListener("close",reset,{once:true});
+      form.oninput=e=>{if(e.target!==name)reset();};
+      target.onchange=()=>{
+        reset();
+        name.value=target.value?units.find(u=>u.id===target.value).name+" + "+row.name:row.name;
+      };
+      run.onclick=async()=>{
+        reset();
+        const rev=revision,values={};
+        for(const input of form.querySelectorAll("[data-value]")){
+          const d=info.dimensions[Number(input.dataset.value)];
+          if(input.valueAsNumber!==d.value)values[d.name]=input.valueAsNumber;
+        }
+        const shift=Array.from(form.querySelectorAll("[data-offset]"),x=>x.valueAsNumber);
+        if(![...shift,...Object.values(values)].every(Number.isFinite)){status.textContent="숫자를 입력해 주세요.";return;}
+        run.disabled=true;status.textContent="형상을 다시 만드는 중…";
+        try{
+          const r=await LIVE.call("POST",path(row.id)+"/preview",{unit:target.value,values,shift});
+          if(revision!==rev)return;
+          const canvas=document.createElement("canvas");canvas.className="shot";canvas.style.touchAction="none";
+          view.append(canvas);
+          const release=await show(canvas,row.id,r.token);
+          if(revision!==rev){release?.();return;}
+          dispose=release;token=r.token;status.textContent="추가 형상 "+r.count+"개 · 드래그로 회전, 휠로 확대";
+          save.disabled=false;save.scrollIntoView({block:"nearest"});
+        }catch(e){if(revision===rev)status.textContent=e.message;}
+        finally{run.disabled=false;}
+      };
+      save.onclick=async()=>{
+        if(!token)return;
+        for(const el of form.querySelectorAll("button,input,select"))el.disabled=true;
+        try{
+          const r=await LIVE.call("POST","/api/part-preview/"+token+"/save",{name:name.value});
+          const u=await LIVE.adopt(r.id)||source(r.id);
+          if(!form.isConnected||!$("dlg").open)return;
+          $("dlg").close();if(u)openUnit(u,5);
+        }catch(e){
+          for(const el of form.querySelectorAll("button,input,select"))el.disabled=false;
+          status.textContent=e.message;
+        }
+      };
+    }catch(e){fail(e);}
+  }
   function detail(row) {
     clear();
     const prev=$("prev"), u=source(row.unit);
@@ -178,6 +247,7 @@ function createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit}) {
       <p class="m">드래그로 회전 · 휠로 확대</p>
       <dl><dt>크기</dt><dd>${dims(row)}</dd><dt>출처</dt><dd>${esc(row.source)} · 형상 ${row.rev}판</dd>
       <dt>폴더</dt><dd>${esc(row.dir||"최상위")}</dd></dl>
+      ${row.hasCode?'<button class="btn main" data-part="reuse">그대로 배치 · 치수 변경</button>':""}
       <button class="btn" data-part="reference">생성 정보 보기</button>
       <div class="sActions"><button class="btn" data-part="edit">수정·이동</button>
       <a class="lk" href="${path(row.id)}/glb" download>GLB 저장</a><button class="lk del" data-part="delete">삭제</button></div>
@@ -218,6 +288,7 @@ function createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit}) {
     if("partKind" in d){filter=d.partKind;render();}
     const row=current();
     if(!row)return;
+    if(d.part==="reuse")return reuse(row);
     if(d.part==="reference")return inspect(row);
     if(d.part==="edit")form(row);
     if(d.part==="source")openUnit(source(row.unit),5);

@@ -47,6 +47,31 @@ def test_saved_parts(tmp_path):
         assert c.delete("/api/units/" + uid).is_success
     with TestClient(create_app(cfg)) as c:
         assert len(c.get("/api/parts").json()) == 2
+        assert c.post(path + "/preview", json={"values": {"R": -2}}).status_code == 400
+        assert c.post(path + "/preview", json={"values": {"unknown": 1}}).status_code == 400
+        result = c.post(path + "/preview", json={"shift": [10, 0, 0], "values": {"R": 6}})
+        assert result.is_success, result.text
+        preview = "/api/part-preview/" + result.json()["token"]
+        assert result.json()["count"] == 1
+        glb = c.get(preview).content
+        assert glb.startswith(b"glTF")
+        saved = c.post(preview + "/save", json={"name": "단독"}).json()["id"]
+        assert c.post(preview + "/save", json={}).status_code == 400
+        first = tmp_path / "units" / saved
+        assert (first / "unit.glb").read_bytes() == glb
+        single = json.loads((first / "parts.json").read_text("utf8"))["parts"]
+        assert len(single) == 1 and single[0]["boxes"] == [[[94, -26, 10], [106, -14, 40]]]
+        group_path = "/api/parts/" + group["id"]
+        trial = c.post(group_path + "/preview", json={"shift": [0, 30, 10]})
+        assert trial.is_success and trial.json()["count"] == 5, trial.text
+        result = c.post(path + "/preview", json={"unit": saved})
+        assert result.is_success, result.text
+        preview = "/api/part-preview/" + result.json()["token"]
+        copy = c.post(preview + "/save", json={}).json()["id"]
+        assert copy != saved and (first / "unit.glb").read_bytes() == glb
+        combined = json.loads((tmp_path / "units" / copy / "parts.json").read_text("utf8"))["parts"]
+        assert len(combined) == 2 and combined[0] == single[0]
+        assert combined[1]["boxes"] == [[[86, -24, 10], [94, -16, 40]]]
         ref = c.get(path + "/reference?code=true").json()
         assert "def g_frame" in ref["code"] and "R = 4" in ref["code"]
         assert "g_drive" not in ref["code"] and "def build" not in ref["code"]

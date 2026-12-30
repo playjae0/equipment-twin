@@ -100,6 +100,7 @@ def reference(src, parts, selection):
                            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load))
         lines = code.splitlines()
         nodes = {definitions[k] for k in used}
+        nodes.update(n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom)))
         data["code"] = "\n\n".join("\n".join(lines[n.lineno-1:n.end_lineno])
                                      for n in tree.body if n in nodes)
         data["dimensions"] = [{k: v for k, v in d.items() if k != "fns"}
@@ -177,6 +178,9 @@ def add_part_routes(app, lib):
         if not re.fullmatch("p-[0-9a-f]{16}", pid) or not (root / pid / "part.json").is_file():
             raise HTTPException(404, "저장한 부품을 찾지 못했습니다")
         return root / pid
+
+    from .reuse import add_reuse_routes
+    add_reuse_routes(app, lib, location)
 
     @app.get("/api/parts")
     def listing():

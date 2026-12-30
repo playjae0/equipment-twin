@@ -33,6 +33,16 @@ const give = async list => { const dt = new DataTransfer(); for (const [k, n, t]
     await open('#parts');
     await until(()=>q('#partView')?.dataset.loaded,'보관 형상',15);
     await ok(D.querySelectorAll('[data-asset]').length===2,'새로 열면 두 항목');
+    click(byText('단독','[data-asset]'));click('[data-part="reuse"]');
+    await until(()=>q('#tryReuse'),'배치',8);
+    click('#tryReuse');
+    await until(()=>!q('#keepReuse').disabled,'배치 미리보기',45);
+    const x=q('[data-offset="X"]');x.value='50';x.dispatchEvent(new W.Event('input',{bubbles:true}));
+    await ok(q('#keepReuse').disabled,'좌표 변경 후 이전 미리보기 저장 차단');
+    click('#tryReuse');await until(()=>!q('#keepReuse').disabled,'좌표 변경 미리보기',45);
+    click('#keepReuse');await until(()=>W.__t.S.u?.shape&&W.__t.S.u.id!==id,'새 설비 열기',20);
+    await ok(W.__t.S.parts.length===1,'선택한 부품만 독립 재현');
+    await open('#parts');await until(()=>q('#partView')?.dataset.loaded,'다시 보관함',15);
     click('[data-part="edit"]');await save('변경');
     await until(()=>q('#lib').textContent.includes('변경'),'이름 수정',8);
     click('[data-part="examples"]');await nap(400);
