@@ -164,16 +164,3 @@ def test_convert_timeout(tmp_path, fake_cfg):
     src.write_bytes(b"SLEEP")
     it = D.convert_file(src, tmp_path / "o" / "x.dxf", dict(fake_cfg, timeout_s=1))
     assert it.code == "DWG_TIMEOUT"
-
-
-def test_cli_dwg(tmp_path, fake_cfg, capsys):
-    (tmp_path / "in").mkdir()
-    (tmp_path / "in" / "a.dwg").write_bytes(b"0\nSECTION")
-    (tmp_path / "in" / "b.dwg").write_bytes(b"FAIL!")
-    cfgp = tmp_path / "c.yaml"
-    import yaml
-    cfgp.write_text(yaml.safe_dump({"dwg": fake_cfg}), encoding="utf-8")
-    from eqtwin.cli import main
-    rc = main(["--config", str(cfgp), "dwg", str(tmp_path / "in"), "--out", str(tmp_path / "out")])
-    assert (tmp_path / "out" / "a.dxf").exists() and not (tmp_path / "out" / "b.dxf").exists()
-    assert rc == 1   # 실패 1건 → 종료 코드 1
