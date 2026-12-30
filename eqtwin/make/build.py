@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -17,7 +18,7 @@ from .prompt import materials
 
 RUNNER = Path(__file__).resolve().parent / "_runner.py"
 OUTPUTS = ("unit.step", "unit.glb", "parts.json", "checks.txt", "result.json")
-KEEP = ("id", "no", "name", "mat", "basis", "why", "motion", "fn")
+KEEP = ("id", "no", "name", "mat", "color", "basis", "why", "motion", "fn")
 BASIS = ("자료", "추론")
 
 
@@ -67,6 +68,10 @@ def tidy(items) -> List[str]:
         if isinstance(b, str) and b and b not in BASIS:
             it["basis"] = "추론" if "추론" in b or not any(w in b for w in ("자료", "도면", "그림", "사진")) else "자료"
             said.append(f"{it['id']}: basis {b[:20]} → {it['basis']}")
+        if it.get("color") is None:
+            it.pop("color", None)
+        elif not re.fullmatch(r"#[0-9a-fA-F]{6}", str(it["color"])):
+            said.append(f"{it['id']}: 색 {str(it.pop('color'))[:20]}을 읽지 못해 재질의 색을 씀")
         at = it.get("at")
         if at is None:
             continue
@@ -191,7 +196,9 @@ def export(items: List[dict], out: Path, tol: float = 0.25, ang: float = 0.22) -
     said = tidy(items)
     validate(items)
     mats, used = materials(), {it["id"] for it in items if len(it.get("at") or [0]) == 1}
-    order = {k: i for i, k in enumerate(mats)}
+    looks = [(k, None) for k in mats]                   # glb의 재질: 재질표 + 부품이 따로 정한 색
+    looks += dict.fromkeys((it["mat"], it["color"].lower()) for it in items if it.get("color"))
+    order = {k: i for i, k in enumerate(looks)}
     buf, acc, views, meshes, nodes, parts, warn = bytearray(), [], [], [], [], [], []
     asm, lo, hi, tris = cq.Assembly(name="UNIT"), np.full(3, 1e9), np.full(3, -1e9), 0
 
@@ -206,7 +213,7 @@ def export(items: List[dict], out: Path, tol: float = 0.25, ang: float = 0.22) -
         return len(acc) - 1
 
     for it in items:
-        i, mat = it["id"], mats[it["mat"]]
+        i, mat, tint = it["id"], mats[it["mat"]], (it.get("color") or "").lower() or None
         try:
             sh = to_shape(it["shape"], cq)
         except (TypeError, ValueError) as e:
@@ -221,7 +228,7 @@ def export(items: List[dict], out: Path, tol: float = 0.25, ang: float = 0.22) -
         idx = t.reshape(-1).astype("u2") if len(p) < 65535 else t.reshape(-1)
         meshes.append({"name": i, "primitives": [{
             "attributes": {"POSITION": push(p, 5126, "VEC3", 34962), "NORMAL": push(n, 5126, "VEC3", 34962)},
-            "indices": push(idx, 5123 if idx.dtype == np.uint16 else 5125, "SCALAR", 34963), "material": order[it["mat"]]}]})
+            "indices": push(idx, 5123 if idx.dtype == np.uint16 else 5125, "SCALAR", 34963), "material": order[it["mat"], tint]}]})
         names, boxes, cyl, own = [], [], [], cylinders(sh)
         for q, loc in enumerate(at, 1):
             name = i if len(at) == 1 else f"{i}__{q:02d}"
@@ -234,7 +241,7 @@ def export(items: List[dict], out: Path, tol: float = 0.25, ang: float = 0.22) -
             if not np.allclose(m, np.eye(4)):
                 node["matrix"] = [float(x) for x in m.T.reshape(-1)]
             nodes.append(node)
-            asm.add(sh, name=name, loc=loc, color=cq.Color(*_rgb(mat["color"]), mat.get("alpha", 1)))
+            asm.add(sh, name=name, loc=loc, color=cq.Color(*_rgb(tint or mat["color"]), mat.get("alpha", 1)))
             w = (np.c_[p, np.ones(len(p))] @ m.T)[:, :3]
             lo, hi = np.minimum(lo, w.min(0)), np.maximum(hi, w.max(0))
             names.append(name)
@@ -246,9 +253,9 @@ def export(items: List[dict], out: Path, tol: float = 0.25, ang: float = 0.22) -
     gl = {"asset": {"version": "2.0", "generator": "eqtwin.make"}, "scene": 0, "scenes": [{"nodes": [0]}],
           "nodes": [{"name": "UNIT", "children": list(range(1, len(nodes) + 1)), "extras": {"unit": "mm", "up": "Z"}}] + nodes,
           "meshes": meshes, "accessors": acc, "bufferViews": views, "buffers": [{"byteLength": len(buf) + (-len(buf) % 4)}],
-          "materials": [{"name": k, "pbrMetallicRoughness": {"baseColorFactor": _rgb(v["color"]) + [v.get("alpha", 1)],
+          "materials": [{"name": k + (c or ""), "pbrMetallicRoughness": {"baseColorFactor": _rgb(c or v["color"]) + [v.get("alpha", 1)],
                                                              "metallicFactor": v["metal"], "roughnessFactor": v["rough"]},
-                         **({"alphaMode": "BLEND"} if "alpha" in v else {})} for k, v in mats.items()]}
+                         **({"alphaMode": "BLEND"} if "alpha" in v else {})} for k, c in looks for v in [mats[k]]]}
     j = json.dumps(gl, ensure_ascii=False, separators=(",", ":")).encode()
     j += b" " * (-len(j) % 4)
     buf.extend(b"\0" * (-len(buf) % 4))

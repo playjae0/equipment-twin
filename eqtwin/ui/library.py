@@ -262,7 +262,7 @@ class Library:
                     "stale": bool(made) and (u.get("made_sig") != sig or u.get("made_plan") != _hash(plan)), "parts": None}
             if made:
                 keep = ("id", "no", "name", "basis", "why", "nodes", "boxes", "cyl")
-                out["parts"] = [{k: p.get(k) for k in keep} | {"color": mats[p["mat"]]["color"],
+                out["parts"] = [{k: p.get(k) for k in keep} | {"color": p.get("color") or mats[p["mat"]]["color"],
                                                                "op": mats[p["mat"]].get("alpha", 1)} for p in made["parts"]]
                 out["bbox"] = made["bbox"]
                 out["dims"] = dims.find((d / "code" / "unit.py").read_text(encoding="utf-8"))
@@ -480,7 +480,8 @@ class Library:
             return self._fix(d, job, client, run, res, src, plan, source)
         if plan is None or u.get("plan_sig") != _hash(source) or job["kind"] == "plan":
             _say(job, "부품 목록을 만드는 중")
-            got = loop.plan_only(client, src, run, echo=None)
+            got = loop.plan_only(client, src, run, echo=None, tell=lambda t: _say(job, t),
+                                 measuring=bool((self.cfg.get("make") or {}).get("measure")))
             plan = got["plan"]
             if not plan:
                 raise UiError("부품 목록을 만들지 못했습니다. 다시 눌러 주세요")

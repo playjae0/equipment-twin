@@ -250,3 +250,27 @@ def build():
     bad = run_unit(src.replace('mat="steel"', 'mat="gold"'), tmp_path)                 # 틀린 것은 한 번에 모두 알림
     assert not bad.ok and bad.error["message"].count("gold") == 3
     assert "at은 cq.Location" in run_unit(src.replace("(40, 0, 0)", '"왼쪽"'), tmp_path).error["message"]
+
+
+def test_part_color(tmp_path):
+    """부품이 정한 색은 glb와 parts.json에 남고, 못 읽는 색이면 재질의 색으로 돌아간다."""
+    from eqtwin.make.build import run_unit
+    src = '''
+import cadquery as cq
+def g_a():
+    s = cq.Workplane("XY").box(9, 9, 9)
+    row = lambda i, **k: dict(id=i, name=i, mat="plastic_gray", shape=s, basis="자료", why="-", **k)
+    return [row("own", color="#0A8C90"), row("plain"), row("none", color=None), row("odd", color="청록")]
+def build():
+    return g_a()
+'''
+    r = run_unit(src, tmp_path)
+    assert r.ok, r.error
+    parts = {p["id"]: p for p in json.loads((tmp_path / "parts.json").read_text(encoding="utf-8"))["parts"]}
+    assert parts["own"]["color"] == "#0A8C90" and all("color" not in parts[i] for i in ("plain", "none", "odd"))
+    b = (tmp_path / "unit.glb").read_bytes()
+    g = json.loads(b[20:20 + int.from_bytes(b[12:16], "little")])
+    look = {m["name"]: g["materials"][m["primitives"][0]["material"]] for m in g["meshes"]}
+    assert look["own"]["pbrMetallicRoughness"]["baseColorFactor"][:3] == pytest.approx([10 / 255, 140 / 255, 144 / 255])
+    assert look["plain"] == look["none"] == look["odd"] and look["plain"]["name"] == "plastic_gray"
+    assert "청록" in (tmp_path / "checks.txt").read_text(encoding="utf-8")
