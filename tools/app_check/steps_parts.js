@@ -22,6 +22,14 @@ const give = async list => { const dt = new DataTransfer(); for (const [k, n, t]
     }
     W.__t.tap(a.id);await nap(300);click('[data-part="store"]');await save('단독');
     W.__t.tap(b.id,true);await nap(300);click('[data-part="store"]');await save('묶음');
+    click(byText("부품 참고"));
+    await until(()=>q('#findPart'),'참고 검색',6);
+    await ok(q('#foundParts button').textContent.includes('같은 이름'),'선택한 부품과 같은 이름 우선');
+    q('#findPart').value='단독';q('#findPart').dispatchEvent(new W.Event('input'));
+    click('#foundParts button');await until(()=>q('#appendSummary'),'요약',6);
+    click('#readExcerpt');await until(()=>q('#excerpt')?.textContent.includes('def '),'코드 발췌',6);
+    click('#appendSummary');
+    await ok(q('#text').value.includes('단독')&&!q('#text').value.includes('def '),'요약만 입력');
     await open('#parts');
     await until(()=>q('#partView')?.dataset.loaded,'보관 형상',15);
     await ok(D.querySelectorAll('[data-asset]').length===2,'새로 열면 두 항목');

@@ -1,4 +1,6 @@
 """설비에서 선택한 형상만 별도 GLB로 보관한다. 생성 코드는 실행하지 않는다."""
+import ast
+import tokenize
 import json
 import re
 import secrets
@@ -11,6 +13,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
 
+from ..make import dims
 from .files import UiError
 from .library import _read, _write
 from .shelf import folder
@@ -67,6 +70,48 @@ def extract(raw, chosen):
             struct.pack("<2I", len(binary), 0x004E4942) + binary)
 
 
+def reference(src, parts, selection):
+    """생성 당시 파일만 읽는다. 수정 중인 계획이나 원본 코드 전체는 보관하지 않는다."""
+    selected = [parts[i] for i in selection]
+    data = {"items": [{k: p[k] for k in ("id", "name", "why", "motion", "fn") if k in p}
+                      | {"instance": selection[p["id"]]} for p in selected],
+            "dimensions": [], "shared": [], "missing": [], "code": ""}
+    functions = {p["fn"] for p in selected if p.get("fn")}
+    data["shared"] = sorted({p["fn"] for p in parts.values()
+                             if p.get("fn") in functions and p["id"] not in selection})
+    file = src / "code" / "unit.py"
+    definitions = {}
+    try:
+        code = file.read_text("utf-8")
+        tree = ast.parse(code)
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name != "build":
+                definitions[node.name] = node
+            elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                definitions[node.targets[0].id] = node
+        pending = list(functions)
+        used = set()
+        while pending:
+            key = pending.pop()
+            if key in used or key not in definitions:
+                continue
+            used.add(key)
+            pending.extend(n.id for n in ast.walk(definitions[key])
+                           if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load))
+        lines = code.splitlines()
+        nodes = {definitions[k] for k in used}
+        data["code"] = "\n\n".join("\n".join(lines[n.lineno-1:n.end_lineno])
+                                     for n in tree.body if n in nodes)
+        data["dimensions"] = [{k: v for k, v in d.items() if k != "fns"}
+                              for d in dims.find(code) if functions.intersection(d["fns"])]
+    except (OSError, SyntaxError, ValueError, RecursionError, tokenize.TokenError):
+        definitions = {}
+        data["code"] = ""
+    data["missing"] = [p["name"] for p in selected
+                       if not isinstance(definitions.get(p.get("fn")), ast.FunctionDef)]
+    return data
+
+
 def snapshot(lib, request):
     uid = request.get("unit")
     if not isinstance(uid, str):
@@ -103,6 +148,13 @@ def snapshot(lib, request):
     temp = Path(tempfile.mkdtemp(dir=root, prefix=".saving-"))
     try:
         (temp / "part.glb").write_bytes(glb)
+        ref = reference(src, parts, selection)
+        asset["hasCode"] = bool(ref["code"])
+        asset["dimCount"] = len(ref["dimensions"])
+        snippet = ref.pop("code")
+        if snippet:
+            (temp / "excerpt.txt").write_text(snippet, encoding="utf-8")
+        _write(temp / "reference.json", ref)
         _write(temp / "part.json", asset)
         temp.rename(root / asset["id"])
     finally:
@@ -136,6 +188,18 @@ def add_part_routes(app, lib):
     def create(body: dict):
         with lib.lock:
             return snapshot(lib, body)
+
+    @app.get("/api/parts/{pid}/reference")
+    def get_reference(pid: str, code: bool = False):
+        with lib.lock:
+            file = location(pid) / "reference.json"
+            if not file.exists():
+                return {}
+            data = _read(file)
+            excerpt = file.with_name("excerpt.txt")
+            if code and excerpt.exists():
+                data["code"] = excerpt.read_text("utf-8")
+            return data
 
     @app.get("/api/parts/{pid}/glb")
     def shape(pid: str):

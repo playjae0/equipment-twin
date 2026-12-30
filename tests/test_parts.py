@@ -18,6 +18,8 @@ def test_saved_parts(tmp_path):
         assert run_unit(CODE, d).ok
         meta = d / "unit.json"
         meta.write_text(json.dumps(dict(json.loads(meta.read_text("utf8")), rev=1)), "utf8")
+        (d / "code").mkdir(exist_ok=True)
+        (d / "code/unit.py").write_text("R = 4  # 반지름 (mm)\n" + CODE.replace("circle(4)", "circle(R)"), "utf8")
         raw = (d / "unit.glb").read_bytes()
         body = dict(name="지지대", unit=uid, rev=1, selection={"post": 2}, dir="검사/지지")
         for changes in [{"rev": 2}, {"selection": {"post": 4}}, {"selection": {"missing": "all"}}, {"dir": "../x"}]:
@@ -26,6 +28,10 @@ def test_saved_parts(tmp_path):
         assert part["kind"] == "부품" and part["count"] == 1 and part["items"][0]["nodes"] == ["post__03"]
         pid = part["id"]
         path = "/api/parts/" + pid
+        assert part["hasCode"] and part["dimCount"] == 1 and "code" not in part
+        info = c.get(path + "/reference").json()
+        assert info["shared"] == ["g_frame"] and "code" not in info
+        assert info["items"][0]["instance"] == 2 and info["dimensions"][0]["value"] == 4
         binary = c.get(path + "/glb").content
         assert len(binary) < len(raw)
         n = struct.unpack_from("<I", binary, 12)[0]
@@ -41,6 +47,10 @@ def test_saved_parts(tmp_path):
         assert c.delete("/api/units/" + uid).is_success
     with TestClient(create_app(cfg)) as c:
         assert len(c.get("/api/parts").json()) == 2
+        ref = c.get(path + "/reference?code=true").json()
+        assert "def g_frame" in ref["code"] and "R = 4" in ref["code"]
+        assert "g_drive" not in ref["code"] and "def build" not in ref["code"]
+        assert c.get("/api/parts/" + group["id"] + "/reference").json()["shared"] == []
         assert c.get(path + "/glb").content == binary
         data = {"op": "save", "text": "지지 기둥 연결 예시", "refs": [{"id": pid}]}
         row, = c.post("/api/knowledge", json=data).json()["rows"]

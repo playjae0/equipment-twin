@@ -108,6 +108,68 @@ function createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit}) {
       renderer.dispose();renderer.forceContextLoss();
     };
   }
+  const searchable=r=>[r.name,r.source,r.dir,...r.items.flatMap(p=>[p.name,p.mat])].join(" ").toLowerCase();
+  async function inspect(row, unit=null) {
+    try {
+      const ref=await LIVE.call("GET",path(row.id)+"/reference");
+      if(unit && unit!==S.u)return;
+      const summary=[row.name+" · "+dims(row), ...row.items.map(p=>{
+        const info=ref.items?.find(r=>r.id===p.id);
+        return [p.name+" × "+p.nodes.length,p.mat,p.basis,info?.why,
+          info?.motion && JSON.stringify(info.motion)].filter(Boolean).join(" · ");
+      }),...(ref.dimensions||[]).map(d=>d.label+" "+d.value+" "+d.unit)].join("\n");
+      dlg("부품 참고 · "+row.name,`<div class="sEdit">
+        <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(summary)}</pre>
+        <p class="m">크기는 저장 당시 배치 기준입니다. 치수는 생성 함수에서 쓰는 값이며 다른 부품과 공유할 수 있습니다.</p>
+        ${ref.shared?.length?'<p class="guess">공유 함수가 선택하지 않은 다른 부품도 만듭니다.</p>':""}
+        ${ref.missing?.length?`<p>생성 함수 없음 · ${esc(ref.missing.join(", "))}</p>`:""}
+        ${row.hasCode?'<button class="btn" id="readExcerpt">생성 코드 발췌 보기</button><pre id="excerpt" style="max-height:35vh;overflow:auto" hidden></pre><small>원본 함수에는 반복 배치가 포함될 수 있습니다. 독립 실행용 코드가 아닙니다.</small>':'<p>저장된 생성 코드가 없습니다.</p>'}
+        ${unit?'<button class="btn main" id="appendSummary">요약만 대화에 넣기</button><small>코드와 파일은 첨부되지 않습니다. 내용을 확인하고 직접 보내세요.</small>':""}
+      </div>`,true);
+      const button=$("readExcerpt"), out=$("excerpt");
+      if(button)button.onclick=async()=>{
+        try{
+          button.disabled=true;
+          out.textContent=(await LIVE.call("GET",path(row.id)+"/reference?code=true")).code;
+          out.hidden=false;button.hidden=true;
+        }catch(e){button.disabled=false;fail(e);}
+      };
+      if(unit)$("appendSummary").onclick=()=>{
+        if(S.u!==unit||S.busy)return;
+        const input=$("text");
+        input.value+=(input.value?" ":"")+"[참고 부품 정보] "+summary.replaceAll("\n"," / ");
+        $("dlg").close();input.focus();
+      };
+    }catch(e){fail(e);}
+  }
+  async function choose(unit) {
+    try {
+      const options=await LIVE.call("GET",api);
+      if(unit!==S.u)return;
+      dlg("참고 부품 선택",'<input id="findPart" type="search" aria-label="참고 부품 검색" placeholder="이름·구성·재질·출처 검색"><div id="foundParts" class="sEdit"></div>');
+      const input=$("findPart"), list=$("foundParts");
+      const names=new Set(picked().map(id=>P(id)?.def.name).filter(Boolean));
+      const similar=r=>r.items.some(p=>names.has(p.name));
+      if(options.some(similar)){
+        const hint=document.createElement("p");
+        hint.className="m";hint.textContent="선택한 부품과 이름이 같은 구성품을 먼저 표시합니다. 크기와 용도를 확인하세요.";
+        input.after(hint);
+      }
+      function find(){
+        const words=input.value.toLowerCase().split(/\s+/).filter(Boolean);
+        const rank=r=>words.reduce((n,w)=>n+(searchable(r).includes(w)?1:0),0);
+        const matches=options.map(r=>[r,rank(r)]).filter(([,n])=>!words.length||n).sort((a,b)=>b[1]-a[1]||Number(similar(b[0]))-Number(similar(a[0])));
+        list.replaceChildren();
+        if(!matches.length)list.textContent=options.length?"검색어를 줄이거나 지워 보세요.":"먼저 부품을 보관해 주세요.";
+        for(const [r] of matches){
+          const b=document.createElement("button");b.className="btn";
+          b.textContent=[similar(r)?"같은 이름":"",r.dir,r.name,dims(r)].filter(Boolean).join(" · ");
+          b.onclick=()=>inspect(r,unit);list.append(b);
+        }
+      }
+      input.oninput=find;find();input.focus();input.select();
+    }catch(e){fail(e);}
+  }
   function detail(row) {
     clear();
     const prev=$("prev"), u=source(row.unit);
@@ -116,6 +178,7 @@ function createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit}) {
       <p class="m">드래그로 회전 · 휠로 확대</p>
       <dl><dt>크기</dt><dd>${dims(row)}</dd><dt>출처</dt><dd>${esc(row.source)} · 형상 ${row.rev}판</dd>
       <dt>폴더</dt><dd>${esc(row.dir||"최상위")}</dd></dl>
+      <button class="btn" data-part="reference">생성 정보 보기</button>
       <div class="sActions"><button class="btn" data-part="edit">수정·이동</button>
       <a class="lk" href="${path(row.id)}/glb" download>GLB 저장</a><button class="lk del" data-part="delete">삭제</button></div>
       <h3>구성 · ${row.items.length}종 ${row.count}개</h3>
@@ -128,7 +191,7 @@ function createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit}) {
     clear();
     const q=S.q.trim().toLowerCase();
     const list=rows.filter(r=>shelf.within(r.dir,S.folder)&&(!filter||r.kind===filter)&&
-      [r.name,r.source,r.dir,...r.items.map(p=>p.name)].join(" ").toLowerCase().includes(q));
+      searchable(r).includes(q));
     const row=list.find(x=>x.id===selected)||list[0];
     if(row)selected=row.id;
     $("lib").innerHTML=`<aside id="side">${shelf.folders("parts",rows.map(x=>x.dir),S.folder)}
@@ -155,11 +218,12 @@ function createParts({$,S,esc,U,dlg,ask,toast,ui,picked,P,shelf,openUnit}) {
     if("partKind" in d){filter=d.partKind;render();}
     const row=current();
     if(!row)return;
+    if(d.part==="reference")return inspect(row);
     if(d.part==="edit")form(row);
     if(d.part==="source")openUnit(source(row.unit),5);
     if(d.part==="delete")ask(row.name+" 보관본을 삭제할까요? 원본 설비는 유지됩니다.","삭제",async()=>{
       try{await LIVE.call("DELETE",path(row.id));$("dlg").close();await load();}catch(e){$("dlg").close();fail(e);}
     });
   });
-  return {render,load,clear};
+  return {render,load,clear,choose};
 }

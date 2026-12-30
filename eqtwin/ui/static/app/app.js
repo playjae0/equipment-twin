@@ -724,6 +724,7 @@ function chatTools() {
     b.type = "button"; b.className = "btn"; b.textContent = label;
     b.disabled = S.busy; b.onclick = fn; panel.append(b); return b;
   };
+  button("부품 참고", () => partStore.choose(u));
   if (q && !S.busy) {
     const title = document.createElement("div");
     title.textContent = q.reply;
