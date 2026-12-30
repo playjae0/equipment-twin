@@ -366,3 +366,30 @@ def test_motion_program(app):
                   dict(points=[dict(row, grip=0) for row in points])]:
         assert app.put(url, json=dict(transfer, rev=1) | patch).status_code == 400
     assert app.get(url).json()["program"] == transfer
+
+
+def test_recommended_length(app):
+    """전체 가로 길이는 추천값으로 시작하고, 고치면 모델을 다시 부르지 않고 목록의 크기만 바뀐다."""
+    seen, want = [], {"n": 1200}
+    mark = {"what": "몸체", "x_mm": 1000, "x_from": "추정", "x_why": "버튼을 40 mm로 봄", "box": [], "points": [], "rows": []}
+    plan = PLAN | {"size": [1200, 600, 900], "parts": [p | {"size": [120, 60, 30]} for p in PLAN["parts"]]}
+
+    def reply(r):
+        t = r.messages[-1].text
+        seen.append(t)
+        return code(CODE) if "CadQuery 2.x" in t else answer(mark) if "x_mm" in t else answer(plan)
+    app.lib.cfg["make"]["measure"] = True
+    app.lib.client_factory = lambda: ScriptClient(fn=reply)
+    u, _ = unit(app)
+    assert finish(app, u)["calls"] == 2
+    url = f"/api/units/{u['id']}"
+    s = app.get(url).json()
+    assert s["real"] == 0 and s["plan"]["size"][0] == want["n"] and not s["old_plan"]
+    s = app.patch(url, json={"real": 2400}).json()
+    assert s["plan"]["size"] == [2400, 1200, 1800] and s["plan"]["parts"][0]["size"] == [240, 120, 60] and not s["old_plan"]
+    s = app.patch(url, json={"real": 0}).json()
+    assert s["plan"]["size"] == [1200, 600, 900] and not s["old_plan"]
+    app.patch(url, json={"real": 2400})
+    assert finish(app, u)["calls"] == 1 and len(seen) == 3                              # 목록을 다시 받지 않는다
+    assert "전체 폭 2400 mm" in seen[-1] and "2400" in seen[-1] and '"guess"' not in seen[-1] and "1200 mm" not in seen[-1]
+    assert app.patch(url, json={"real": 3000}).json()["stale"]                          # 만든 뒤에 바꾸면 다시 만들라고 알린다

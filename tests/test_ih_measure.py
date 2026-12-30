@@ -82,3 +82,19 @@ def test_base_prompt_is_kept():
     assert "[개수와 크기를 재는 법]" in on and "잰 글" in on and '"measured_by"' not in on
     assert "[개수와 크기를 재는 법]" not in off and "#rrggbb" not in off and "그림에서 잰 것" not in off
     assert "@측정" not in on + off and "@기본" not in on + off
+
+
+def test_rescale():
+    """전체 가로 길이를 정하면 모든 크기가 같은 비율로 바뀌고, 지우면 추천값으로 돌아온다."""
+    by = {"what": "랙", "found": {"size": [1000, 100, 440], "sure": [5, 6], "points": []}, "rows": [],
+          "real": {"mm": 6000, "from": "추정", "why": "칸 간격"}}
+    plan = {"size": [11000, 3300, 3000], "scale": "칸 간격으로 추정", "measured_by": by, "measured": measure.text("랙", by["found"], [], by["real"]).strip(),
+            "parts": [{"id": "a", "size": [1100, None, 50]}, {"id": "b", "size": None}]}
+    got = measure.rescale(plan, 22000)
+    assert got["size"] == [22000, 6600, 6000] and got["parts"][0]["size"] == [2200, None, 100] and got["parts"][1]["size"] is None
+    assert "12000:1200:5280" in got["measured"] and "칸 간격" not in got["measured"] and got["guess"]["mm"] == 11000
+    back = measure.rescale(measure.rescale(got, 5000), 0)
+    assert back["size"] == plan["size"] and back["measured"] == plan["measured"] and back["scale"] == plan["scale"]
+    for bad in (None, {}, plan | {"measured_by": None}, plan | {"size": None}, plan | {"size": [0, 1, 1]}):
+        assert measure.rescale(bad, 100) is None
+    assert measure.rescale(plan, 3) is None and measure.rescale(plan, "10") is None

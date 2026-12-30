@@ -190,6 +190,33 @@ def text(what: str, got: Optional[dict], rows: List[dict], real: Optional[dict] 
     return "\n[그림에서 잰 것] 눈어림보다 먼저 쓴다.\n" + "\n".join(f"- {t}" for t in out) if out else ""
 
 
+def _mm(v) -> bool:
+    return type(v) in (int, float) and 10 <= v <= 1e6
+
+
+def rescale(plan, mm: Optional[float]) -> Optional[dict]:
+    """전체 가로 길이를 mm로 맞춘 목록. 모델은 부르지 않는다. mm가 없으면 추천값(모델의 추정)으로 되돌린다.
+    크기를 재지 않은 목록이거나 mm가 이상하면 None."""
+    size = plan.get("size") if isinstance(plan, dict) else None
+    if not plan or not plan.get("measured_by") or not isinstance(size, list) or len(size) != 3 or not _mm(size[0]) or (mm and not _mm(mm)):
+        return None
+    by = plan["measured_by"]
+    guess = plan.get("guess") or {"mm": size[0], "scale": plan.get("scale"), "size": size, "real": by.get("real"),
+                                  "parts": {p["id"]: p.get("size") for p in plan["parts"]}}
+    want = float(mm or guess["mm"])
+    k = want / guess["mm"]                              # 늘 처음 추정에서 계산해 반올림이 쌓이지 않게 한다
+    grow = lambda s: [round(v * k, 1) if type(v) in (int, float) else v for v in s] if isinstance(s, list) else s     # noqa: E731
+    out = plan | {"size": [round(want, 1), *grow(guess["size"])[1:]], "guess": guess,
+                  "scale": f"사용자가 전체 가로(X)를 {want:g} mm로 정했다. 모든 크기를 여기에 맞췄다." if mm else guess["scale"],
+                  "parts": [p | {"size": grow(guess["parts"][p["id"]])} if guess["parts"].get(p["id"]) else p for p in plan["parts"]]}
+    first = guess["real"]                               # 모델이 처음 추정한 잣대
+    if first:
+        real = {"mm": first["mm"] * k, "from": "사용자가 정한 전체 가로에 맞춤", "why": ""} if mm else first
+        out["measured_by"] = by | {"real": real}
+        out["measured"] = text(by.get("what") or "", by.get("found"), by.get("rows") or [], real).strip()
+    return out
+
+
 def run(ask, src) -> Tuple[str, dict]:
     """모델에 한 번 물어 (지시문에 넣을 글, 기록)을 돌려준다. ask(system, user, images) → 답."""
     from ..llm.answers import extract_json

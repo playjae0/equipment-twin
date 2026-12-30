@@ -49,7 +49,7 @@ def code_prompt(sources: str, plan: dict) -> Tuple[str, str]:
     mats = ", ".join(f"{k}({v['name']})" for k, v in materials().items())
     seen = plan.get("measured") or ""                   # 그림에서 잰 것은 자료와 함께 준다
     text = _pick(sections()["code"], bool(plan.get("measured_by")))
-    plan = {k: v for k, v in plan.items() if k not in ("measured", "measured_by")}
+    plan = {k: v for k, v in plan.items() if k not in ("measured", "measured_by", "guess")}
     return LEAD, _fill(text, plan=json.dumps(plan, ensure_ascii=False, indent=1), sources=sources + (f"\n{seen}" if seen else ""),
                        materials=mats)
 
