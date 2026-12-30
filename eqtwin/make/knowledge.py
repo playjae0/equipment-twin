@@ -58,7 +58,12 @@ def _words(t: str) -> List[str]:
 def pick(root: Path, about: str, most: int = LINES, fill: bool = False) -> List[str]:
     """about에 나온 말이 든 줄을 많이 맞는 것부터. 조사가 붙어도 앞부분이 같으면 맞는 것으로 본다.
     fill: 사진만 있어 견줄 말이 없는 첫 단계에서는 남는 자리를 최근에 저장한 줄로 채운다. 맞는지는 모델이 그림을 보고 정한다."""
-    text, all_ = " ".join(_words(about)), [r["t"] for r in rows(root)]
+    return pick_lines([r["t"] for r in rows(root)], about, most, fill)
+
+
+def pick_lines(all_: List[str], about: str, most: int = LINES, fill: bool = False) -> List[str]:
+    """이미 읽은 확인된 문장에 같은 검색 기준을 적용한다."""
+    text = " ".join(_words(about))
 
     def hit(w: str) -> str:
         if not re.match("[가-힣]", w):

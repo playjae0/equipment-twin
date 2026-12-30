@@ -13,6 +13,7 @@ import copy as _copy
 import hashlib
 import io
 import json
+import math
 import re
 import secrets
 import shutil
@@ -32,12 +33,14 @@ from ..make import dims, facts, fix, loop, knowledge
 from ..make.plan import problems
 from ..make.prompt import materials
 from .files import UiError, safe_name
+from .shelf import Shelf, folder
 
 IMAGE = (".png", ".jpg", ".jpeg")
 DRAWING = (".dxf", ".dwg")
 LATER = {".pdf": "PDF", ".pptx": "PPTX", ".step": "STEP", ".stp": "STEP"}
-EDITABLE = ("name", "dir", "step", "files", "real", "st", "k", "mo", "msgs")
-DURING_JOB = ("st", "k", "files", "real")          # 만드는 중에는 화면이 바꾸지 못한다
+SIZES = ("real", "real_y", "real_z")                 # 사람이 정한 전체 가로, 폭, 높이(mm). 0이면 모름
+EDITABLE = ("references", "name", "dir", "step", "files", *SIZES, "st", "k", "mo", "msgs")
+DURING_JOB = ("references", "st", "k", "files", *SIZES)          # 만드는 중에는 화면이 바꾸지 못한다
 OUTPUTS = ("unit.step", "unit.glb", "parts.json", "checks.txt", "plan_match.json", "unit.py")
 KEPT = ("unit.step", "unit.glb", "parts.json", "plan_match.json", "plan.json", "code/unit.py", "thumb.png")
 
@@ -79,7 +82,13 @@ def _now() -> str:
 
 
 def _read(p: Path, default=None):
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+    for k in range(20):
+        try:
+            return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+        except PermissionError:         # Windows: 다른 요청이 _write로 이름을 바꾸는 중
+            if k == 19:
+                raise
+            time.sleep(0.02)
 
 
 def _write(p: Path, obj) -> None:
@@ -107,6 +116,7 @@ class Library:
         self.cfg, self.root = cfg, Path(r) if r else ROOT / "library"
         self.client_factory = client_factory
         self.lock = threading.RLock()
+        self.shelf = Shelf(self.root, _write)
         self.jobs: Dict[str, dict] = {}
 
     # ---- 공통 ------------------------------------------------------------------------------------------
@@ -198,6 +208,8 @@ class Library:
                 ext = Path(row["n"]).suffix
                 n = safe_name(new["n"], row["n"])
                 row["n"] = n if Path(n).suffix.lower() == ext.lower() else n + ext
+            if "dir" in new:
+                row["dir"] = folder(new["dir"])
             row |= {k: new[k] for k in ("note", "mk") if k in new}
             _write(p, row)
             return row
@@ -210,6 +222,8 @@ class Library:
         """휴지통으로 옮긴다."""
         with self.lock:
             src = self._dir(kind, i)
+            if self.shelf.linked(i):
+                raise UiError("지식 저장소에서 참고 연결을 먼저 해제해 주세요.")
             if kind == "units" and self._busy(i):
                 raise UiError("만드는 중인 설비입니다. 멈춘 뒤에 지워 주세요")
             if kind == "files":
@@ -236,7 +250,7 @@ class Library:
         for f in files:
             self._dir("files", f)
         d = self._new("units")
-        _write(d / "unit.json", {"id": d.name, "name": str(name).strip()[:80] or "새 설비", "dir": str(folder)[:40],
+        _write(d / "unit.json", {"id": d.name, "name": str(name).strip()[:80] or "새 설비", "dir": str(folder)[:160],
                                  "files": files, "step": 1, "d": _now(), "at": time.time(), "real": real, "rev": 0,
                                  "vers": [], "st": None, "k": 1, "mo": {}, "msgs": []})
         return self.unit(d.name)
@@ -244,7 +258,19 @@ class Library:
     def _source(self, u: dict) -> list:
         """만드는 데 쓰는 자료의 상태. 바뀌면 목록과 3D가 옛것이 된다."""
         rows = [_read(self.root / "files" / i / "file.json") for i in u["files"]]
-        return [[f["id"], f.get("note") or "", f.get("mk")] for f in rows if f] + [u.get("real") or 0]
+        return [[f["id"], f.get("note") or "", f.get("mk")] for f in rows if f] + [u.get("real") or 0] + (
+            [[u.get("real_y") or 0, u.get("real_z") or 0]] if u.get("real_y") or u.get("real_z") else [])
+
+    def _want(self, d: Path, u: dict) -> list:
+        """만들 때 맞출 [가로, 폭, 높이]. 사람이 정하지 않은 값은 지금 3D의 비율로 채운다. 3D가 없거나 도면이 있으면 채우지 않는다."""
+        have = [v if type(v) in (int, float) and 10 <= v <= 1e6 else 0 for v in (u.get(k) for k in SIZES)]
+        made = _read(d / "parts.json")
+        if not made or any((_read(self.root / "files" / i / "file.json") or {}).get("kind") == "sheet" for i in u["files"]):
+            return have
+        now = [b - a for a, b in zip(*made["bbox"])]
+        known = [h / n for h, n in zip(have, now) if h and n > 0]
+        k = math.prod(known) ** (1 / len(known)) if known else 1
+        return [h or round(n * k) for h, n in zip(have, now)]
 
     def unit(self, i: str) -> dict:
         """화면에 주는 한 건: unit.json + 부품 목록 + 만든 부품."""
@@ -259,7 +285,7 @@ class Library:
             calls = [json.loads(r) for r in (d / "calls.jsonl").read_text(encoding="utf-8").splitlines()] if (d / "calls.jsonl").exists() else []
             t = summarize_calls(calls)["total"]
             out |= {"tok": [t["in_tokens"], t["out_tokens"], t["calls"]], "plan": plan, "old_plan": bool(plan) and u.get("plan_sig") != sig, "busy": self._busy(i),
-                    "stale": bool(made) and (u.get("made_sig") != sig or u.get("made_plan") != _hash(plan)), "parts": None}
+                    "stale": bool(made) and (u.get("made_sig") != sig or u.get("made_plan") != _hash(plan)), "parts": None, "want": self._want(d, u)}
             if made:
                 keep = ("id", "no", "name", "basis", "why", "nodes", "boxes", "cyl")
                 out["parts"] = [{k: p.get(k) for k in keep} | {"color": mats[p["mat"]]["color"],
@@ -279,12 +305,22 @@ class Library:
         with self.lock:
             p = self._dir("units", i) / "unit.json"
             u, busy = _read(p), self._busy(i)
+            if "references" in new:
+                from .context import validate
+                if busy:
+                    raise UiError("생성 중에는 참고 설정을 변경할 수 없습니다")
+                new["references"] = validate(new["references"])
+            before, was = _hash(self._source(u)), [u.get(k) or 0 for k in SIZES]
             for k in EDITABLE:
                 if k in new and not (busy and k in DURING_JOB):
                     if k in ("name", "files", "dir") and new[k] != u.get(k):
                         u["d"], u["at"] = _now(), time.time()
                     u[k] = new[k]
             u["files"] = [f for f in u["files"] if re.fullmatch(r"f-[0-9a-f]{8}", str(f)) and (self.root / "files" / f).is_dir()]
+            if u.get("plan_sig") == before and [u.get(k) or 0 for k in SIZES] != was:    # 크기는 부품 목록을 바꾸지 않는다. 다시 받지 않는다
+                same = u | {k: v for k, v in zip(SIZES, was)}
+                if _hash(self._source(same)) == before:
+                    u["plan_sig"] = _hash(self._source(u))
             if new.get("ver") and not busy:
                 self._version(u, str(new["ver"])[:200])
             _write(p, u)
@@ -369,7 +405,7 @@ class Library:
         ends = [x[1] for x in log[1:]] + [end]
         return {k: j[k] for k in ("busy", "text", "error", "note", "calls", "kind")} | {
             "log": [[x[0], round(e - x[1]), x[2], x[3]] for x, e in zip(log, ends)],
-            "tok": [sum(x[2] for x in log), sum(x[3] for x in log)], "ids": j["ids"], "did": j["did"], "hold": j["hold"], "know": j["know"], "learn": j["learn"],
+            "tok": [sum(x[2] for x in log), sum(x[3] for x in log)], "ids": j["ids"], "did": j["did"], "hold": j["hold"], "references": j.get("references", []), "know": j["know"], "learn": j["learn"], "candidate": j.get("candidate"),
             "seconds": round((time.time() if j["busy"] else j["end"]) - j["start"]), "rev": _read(d / "unit.json")["rev"]}
 
     def working(self) -> dict:
@@ -470,15 +506,18 @@ class Library:
         if job["kind"] in ("dims", "name"):
             return self._dims(d, job, client, run, res, _read(d / "plan.json", {"parts": []}), source)
         rows = [_read(self.root / "files" / f / "file.json") for f in u["files"]]
-        src = facts.load([self.root / "files" / f["id"] / f["use"] for f in rows], width_mm=u.get("real") or None,
+        want = self._want(d, u) if any(u.get(k) for k in SIZES) else [0, 0, 0]
+        src = facts.load([self.root / "files" / f["id"] / f["use"] for f in rows], width_mm=want[0] or None, depth_mm=want[1] or None, height_mm=want[2] or None,
                          info=[{"name": f["n"], "note": f.get("note") or "", "marks": f.get("mk")} for f in rows])
-        src.text += self._axes(u) + self._know(d, job, u, rows)
+        src.text += self._axes(u)
         if job["marks"]:
             src.text += "\n사용자가 3D에 표시한 것(번호 n, 부품, 좌표 mm): " + json.dumps(job["marks"], ensure_ascii=False)
         plan = _read(d / "plan.json")
+        planning = plan is None or u.get("plan_sig") != _hash(source) or job["kind"] == "plan"
+        src.text += self._know(d, job, u, rows, planning)
         if job["kind"] == "fix":
             return self._fix(d, job, client, run, res, src, plan, source)
-        if plan is None or u.get("plan_sig") != _hash(source) or job["kind"] == "plan":
+        if planning:
             _say(job, "부품 목록을 만드는 중")
             got = loop.plan_only(client, src, run, echo=None)
             plan = got["plan"]
@@ -521,9 +560,9 @@ class Library:
         job["ids"] = got["changed"]
         self._publish(d, got["best"], plan, source, res, keep=True)
 
-    def _know(self, d: Path, job: dict, u: dict, rows: list) -> str:
+    def _know(self, d: Path, job: dict, u: dict, rows: list, planning=False) -> str:
         """지금 일과 관련된 설비 지식만 고른다. 말로 고칠 때는 말과 고른 부품만 본다."""
-        plan = _read(d / "plan.json") or {}
+        plan = {} if planning else _read(d / "plan.json") or {}
         about = [u["name"]]
         if job["kind"] == "fix":
             about = [job["ask"]] + [p["name"] for p in _read(d / "parts.json", {"parts": []})["parts"] if p["id"] in job["ids"]]
@@ -531,8 +570,14 @@ class Library:
             about += [f"{Path(f['n']).stem} {f.get('note') or ''}" for f in rows]
             if plan:
                 about += [str(plan.get("machine") or "")] + [str(p.get("name")) for p in plan.get("parts") or []]
-        job["know"] = knowledge.pick(self.root / "knowledge", " ".join(about), fill=job["kind"] == "plan" or not plan)
-        return knowledge.text(job["know"])
+        with self.lock:
+            if job["kind"] in ("plan", "build"):
+                from .context import select
+                return select(self.shelf, self.root, _read, u.get("references"), plan, " ".join(about), job)
+            chosen = self.shelf.select(" ".join(about), fill=False)
+        job["know"] = [r["t"] for r in chosen]
+        return knowledge.text([r["t"] + (" (적용 조건: " + r["condition"] + ")" if r["condition"] else "")
+                               for r in chosen])
 
     @staticmethod
     def _axes(u: dict) -> str:
@@ -573,9 +618,9 @@ class Library:
                 "pts": job["pts"], "marks": job["marks"]})
         elif got.get("best") or (got.get("reply") and not got["runs"]):
             _write(d / "question.json", {})
-        job["learn"] = got.get("note", "")
         if got["reply"] and not got["runs"]:
             job["did"] = got["reply"]
+            self._suggest(d, job, got)
             return
         res["runs"], res["ask"] = got["runs"], {"text": job["ask"], "ids": job["ids"], "fns": got["fns"]}
         if not got["best"]:
@@ -588,6 +633,28 @@ class Library:
                       f"다른 부품 {same}개는 그대로입니다. 마음에 들지 않으면 되돌리기라고 말해 주세요.")
         job["ids"] = got["changed"]
         self._publish(d, got["best"], plan, source, res, keep=True)
+        self._suggest(d, job, got)
+
+    def _suggest(self, d: Path, job: dict, got: dict) -> None:
+        """완료된 답변 또는 게시된 수정의 근거만 검토 대기에 남긴다."""
+        note = got.get("note")
+        if not note or got.get("question") or got.get("error") or job.get("stop"):
+            return
+        proposal = note if isinstance(note, dict) else {"text": note}
+        prior = (job.get("pending") or {}).get("context")
+        original = (prior + "\n사용자 " if prior else "") + job["ask"]
+        try:
+            with self.lock:
+                parts = _read(d / "parts.json", {"parts": []})["parts"]
+                ids = set(job["ids"])
+                refs = [{"id": d.name, "part": p["id"]} for p in parts if p["id"] in ids]
+                saved = self.shelf.change(dict(proposal, original=original, refs=refs or [{"id": d.name}]),
+                                          chat=True, suggestion=True)
+                if saved:
+                    job["learn"] = saved["t"]
+                    job["candidate"] = saved["id"]
+        except (OSError, UiError, ValueError):
+            job["note"] = "지식 후보를 저장하지 못했습니다. 고치기 결과와 별도로 저장소를 확인해 주세요."
 
     def _publish(self, d: Path, best: dict, plan: dict, source: list, res: dict, keep: bool = False) -> None:
         """실행에 성공한 판을 바로 화면에 보인다."""
@@ -645,7 +712,7 @@ class Library:
         calls = [json.loads(r) for r in rows]
         _write(self.root / "records" / f"{time.strftime('%Y%m%d_%H%M%S')}_{i}.json", {   # 명세 9.4. 사내에만 둔다
             "unit": i, "kind": job["kind"], "files": _read(d / "unit.json")["files"], "plan": res.get("plan"),
-            "runs": res.get("runs"), "ask": res.get("ask"), "know": job["know"], "match": (best or {}).get("match", {}).get("counts"), "stats": (best or {}).get("stats"),
+            "runs": res.get("runs"), "ask": res.get("ask"), "references": job.get("references", []), "know": job["know"], "match": (best or {}).get("match", {}).get("counts"), "stats": (best or {}).get("stats"),
             "error": job["error"], "note": job["note"], "tokens": summarize_calls(calls)["total"]})
 
 
@@ -725,18 +792,15 @@ def add_routes(app: FastAPI, lib: Library, page: Path, max_mb: float) -> None:
         return lib.working()
 
     @app.get("/api/knowledge")
-    def known():
-        return {"rows": knowledge.rows(lib.root / "knowledge")}
+    def known(full: bool = False):
+        with lib.lock:
+            return lib.shelf.view(lib.shelf.load(), full)
 
     @app.post("/api/knowledge")
-    async def know(req: Request):
+    async def know(req: Request, full: bool = False):
         b = await body(req)
         with lib.lock:
-            try:
-                (knowledge.drop if b.get("drop") else knowledge.add)(lib.root / "knowledge", str(b.get("text") or ""))
-            except ValueError as e:
-                raise UiError(str(e)) from e
-        return known()
+            return lib.shelf.change(b, chat="op" not in b or (b.get("op") == "confirm" and not full))
 
     @app.get("/api/library")
     def everything():

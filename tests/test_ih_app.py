@@ -366,3 +366,78 @@ def test_motion_program(app):
                   dict(points=[dict(row, grip=0) for row in points])]:
         assert app.put(url, json=dict(transfer, rev=1) | patch).status_code == 400
     assert app.get(url).json()["program"] == transfer
+
+
+def test_model_knowledge_schema(app, monkeypatch):
+    monkeypatch.setattr(fix, "closeup", lambda folder, parts: [])
+    u, _ = unit(app)
+    finish(app, u)
+    finish(app, u)
+    text = "수직 장착 시 LM 가이드의 하중을 확인해 줘"
+    note = {"text": "하중을 확인한다", "category": "기계 원리", "kind": "부품", "subjects": ["LM 가이드"],
+            "condition": "수직 장착 시", "id": "ignore", "state": "확인됨"}
+    seen = []
+
+    def reply(req):
+        seen.append(req.messages[-1].text)
+        return answer({"do": "답", "reply": "알겠습니다.", "note": note})
+
+    app.lib.client_factory = lambda: ScriptClient(fn=reply)
+    url = f"/api/units/{u['id']}"
+    assert app.post(url + "/fix", json={"text": text}).is_success
+    app.lib.jobs[u["id"]]["thread"].join(60)
+    assert app.get(url + "/state").json()["learn"] == note["text"]
+    assert len(seen) == 1 and '"subjects"' in seen[0]
+    assert app.get("/api/knowledge").json()["rows"] == []
+    row, = app.get("/api/knowledge?full=true").json()["rows"]
+    assert row["original"] == text and row["state"] == "검토 대기" and row["id"].startswith("k-")
+    assert row["refs"][0]["id"] == u["id"] and row["subjects"] == ["LM 가이드"]
+
+
+def test_read_while_writing(tmp_path):
+    """저장하는 순간에 읽어도 오류가 나지 않고 온전한 내용이 온다."""
+    import threading
+
+    from eqtwin.ui import library
+    p, stop = tmp_path / "unit.json", time.time() + 3
+    library._write(p, {"rev": 0})
+
+    def write():
+        while time.time() < stop:
+            library._write(p, {"rev": 1})
+    t = threading.Thread(target=write)
+    t.start()
+    n = 0
+    while time.time() < stop:
+        assert library._read(p)["rev"] in (0, 1)
+        n += 1
+    t.join()
+    assert n > 100 and library._read(tmp_path / "no.json", 7) == 7
+
+
+def test_size_guide(app):
+    """전체 크기는 선택이다. 넣으면 부품 목록을 다시 받지 않고, 빠진 값은 지금 3D의 비율로 채워 모델에 준다."""
+    seen = []
+
+    def reply(r):
+        seen.append(r.messages[-1].text)
+        return code(CODE) if "CadQuery 2.x" in seen[-1] else answer(PLAN)
+    app.lib.client_factory = lambda: ScriptClient(fn=reply)
+    u, _ = unit(app)
+    url = f"/api/units/{u['id']}"
+    assert u["want"] == [0, 0, 0]
+    finish(app, u)
+    s = app.patch(url, json={"real_z": 500}).json()                                     # 3D가 없으면 아는 값만 준다
+    assert s["want"] == [0, 0, 500] and not s["old_plan"]
+    app.patch(url, json={"real_z": 0})
+    finish(app, u)
+    assert "실제 길이를 모름" in seen[-1] and len(seen) == 2
+    s = app.get(url).json()
+    now = [b - a for a, b in zip(*s["bbox"])]
+    assert s["want"] == [round(n) for n in now] and not s["stale"]                       # 추천값은 지금 3D의 크기
+    s = app.patch(url, json={"real": now[0] * 2}).json()
+    assert s["want"][1:] == [round(n * 2) for n in now[1:]] and s["stale"] and not s["old_plan"]
+    assert finish(app, u)["calls"] == 1 and len(seen) == 3
+    assert f"설비 전체의 크기: 가로(X) {now[0] * 2:g} mm, 폭(Y) {round(now[1] * 2)} mm, 높이(Z) {round(now[2] * 2)} mm" in seen[-1]
+    s = app.patch(url, json={"real_y": 77, "real": "이상한 값"}).json()
+    assert s["want"][1] == 77 and all(type(v) in (int, float) for v in s["want"])

@@ -38,7 +38,10 @@ def problems(plan) -> List[str]:
         if not p.get("why"):
             out.append(f"{i}: 근거(why)가 없음")
         a = p.get("ask")
-        if a and not (isinstance(a, dict) and a.get("q") and isinstance(a.get("a"), list)):
+        if isinstance(a, dict) and a.get("kind") == "mode":
+            if not a.get("q") or p.get("mode") not in ("일체형", "유닛형", "부품형"):
+                out.append(f"{i}: 분리 수준 질문에는 물음(q)과 추천 mode가 필요함")
+        elif a and not (isinstance(a, dict) and a.get("q") and isinstance(a.get("a"), list)):
             out.append(f"{i}: ask가 물음(q)과 고를 답(a)으로 나뉘지 않음")
     out += [f"{i}: links의 {t}가 목록에 없음" for i, t in unknown_links(plan)]
     n = sum(1 for p in rows if p.get("ask"))
@@ -82,6 +85,8 @@ def table(plan: dict) -> str:
         return cell(", ".join(f"{k} {m[k]}" for k in ("type", "axis", "through", "driver", "by") if m.get(k)))
 
     def asked(a) -> str:
+        if isinstance(a, dict) and a.get("kind") == "mode":
+            return cell(a.get("q", ""))
         if not isinstance(a, dict):
             return cell(a or "")
         return cell(f"{a.get('q', '')} ({' / '.join(map(str, a.get('a') or []))})")
@@ -89,6 +94,8 @@ def table(plan: dict) -> str:
     for p in plan["parts"]:
         qty = "모름" if p.get("qty") is None else p["qty"]
         name = f"{p.get('name', '')}{' [묶음]' if p.get('group') else ''}"
+        if p.get("mode") in ("일체형", "유닛형", "부품형"):
+            name = f"{p.get('name', '')} [{p['mode']}]"
         out.append(f"| {cell(p['id'])} | {cell(name)} | {qty} | {'보임' if p.get('seen') else '추론'} | "
                    f"{cell(p.get('conf', ''))} | {cell(p.get('why', ''))} | {motion(p.get('motion'))} | {asked(p.get('ask'))} |")
     return "\n".join(out)

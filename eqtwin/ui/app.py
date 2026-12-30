@@ -9,6 +9,8 @@ from fastapi.staticfiles import StaticFiles
 from .. import __version__
 from .files import UiError
 from .library import Library, add_routes
+from .assembly import add_assembly_routes
+from .parts import add_part_routes
 
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -27,6 +29,8 @@ def create_app(cfg: dict) -> FastAPI:
 
     app.state.library = Library(cfg)
     add_routes(app, app.state.library, STATIC / "app" / "index.html", max_mb)
+    add_part_routes(app, app.state.library)
+    add_assembly_routes(app, app.state.library)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
 

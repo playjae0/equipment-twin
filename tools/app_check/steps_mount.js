@@ -1,0 +1,51 @@
+const f = document.getElementById("f"), R = (k, v) => fetch("/report", { method: "POST", body: JSON.stringify({ k, v }) });
+const nap = ms => new Promise(r => setTimeout(r, ms));
+let W, D;
+const until = async (c, what, s = 40) => { for (let i = 0; i < s * 5; i++) { try { if (c()) return true; } catch {} await nap(200); } await R("FAIL", "기다림 끝: " + what); throw Error("멈춤"); };
+const ok = (c, t) => R(c ? "ok" : "FAIL", t);
+const q = s => D.querySelector(s), click = s => { const e = typeof s === "string" ? q(s) : s; if (!e) { R("FAIL", "없음 " + s); return; } e.click(); };
+const byText = (t, sel = "button") => [...D.querySelectorAll(sel)].find(e => e.offsetParent && e.textContent.trim().includes(t));
+const open = async h => { f.src = "about:blank"; await nap(200); f.src = "/t/app" + (h || ""); await until(() => { W = f.contentWindow; D = f.contentDocument; return W.__t; }, "화면 시작", 30); await nap(500); };
+const give = async list => { const dt = new DataTransfer(); for (const [k, n, t] of list) dt.items.add(new File([await (await fetch("/t/file?k=" + k)).blob()], n, { type: t })); const p = q("#pick"); p.files = dt.files; p.dispatchEvent(new Event("change", { bubbles: true })); };
+(async () => {
+  try {
+    await open("#assemblies");
+    const rows=()=>D.querySelectorAll('[data-row-index]');
+    const change=(sel,v,ev="change")=>{const t=q(sel);t.value=v;t.dispatchEvent(new W.Event(ev,{bubbles:true}));};
+    const seek=v=>change('#asTime',v,'input');
+    const xyz=()=>q('#asWorld').textContent.split(' · ').map(Number);
+    const near=(a,b)=>a.every((v,k)=>Math.abs(v-b[k])<0.05);
+    const save=async()=>{click('#asSave');await until(()=>q('#asState').textContent==='저장됨','저장',8);};
+    await until(()=>q('#asDetach'),'장착된 예시',12);
+    const start=xyz();seek(500);
+    await ok(near(xyz(),[start[0]+72,start[1],start[2]]),'이송판에 장착한 유닛이 가동부를 따라 이동');
+    click('#asFit');await R("shot",["mounted",q("#asCanvas").toDataURL()]);
+    seek(0);click('#asSave');await until(()=>q('#asState').textContent==='저장됨','예시 저장',8);
+    await open("#assemblies");await until(()=>q('#asDetach'),'연결 복원',10);
+    await ok(near(start,xyz()),'장착점 복원');
+    click(rows()[1]);change('[data-axis-index="5"]',90);click(rows()[4]);
+    const rotated=xyz();seek(500);const moved=xyz();
+    await ok(near(moved,[rotated[0],rotated[1]+72,rotated[2]]),'상위 유닛 회전 후 축 방향 유지');
+    click('#asDetach');seek(0);
+    await ok(near(moved,xyz()),'해제 시 현재 위치 유지');
+    click('#asMount');click('#asCancel');await ok(near(moved,xyz()),'취소 시 위치 유지');
+    await save();click('#asNew');await until(()=>!q('#assembly').inert&&!rows().length,'새 배치',5);
+    const add=async()=>{const n=rows().length;change('#asSource','u3');click('#asAdd');await until(()=>rows().length===n+1,'유닛 추가',5);};
+    await add();await add();
+    click('[data-align-unit="center"]');click('#asFit');
+    const tap=(dx=0)=>{
+      const c=q('#asCanvas'),b=c.getBoundingClientRect();
+      for(const type of ['pointerdown','pointerup'])c.dispatchEvent(new W.PointerEvent(type,{bubbles:true,clientX:b.left+b.width/2+dx*b.height,clientY:b.top+b.height/2}));
+    };
+    change('#asFace','pick');click('#asMount');tap();
+    const opt=[...q('#asTarget').options].find(o=>o.text.includes('이송 판'));
+    change('#asTarget',opt.value);
+    tap(.08);
+    await ok(q('#asDetach')&&q('#asPanel').textContent.includes('이송 판'),'직접 지정한 두 표면 연결');
+    await save();
+    const [doc]=await(await fetch('/api/assemblies')).json();
+    await ok(doc.items[1].mount.part==='table'&&doc.items[1].mount.parent===0,'선택한 부품과 연결 저장');
+    click(rows()[0]);click('#asRemove');await ok(rows().length===2,'하위 연결이 있는 유닛 제거 차단');
+  }catch(e){await R("FAIL",String(e.stack||e))}
+  await R("DONE","");
+})();

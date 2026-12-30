@@ -24,7 +24,13 @@ const give = async list => { const dt = new DataTransfer(); for (const [k, n, t]
     const send = async t => { const i = q("#text"); i.value = t; q("#say").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await nap(1500); await until(() => !S().busy, "답", 60); await nap(400); };
     const n = () => D.querySelectorAll(".know>div").length;
     await ok(n() === 0, "처음에는 비어 있음"); await send("기억해: 롤러 끝에는 베어링 하우징을 둔다"); await ok(n() === 1, "말로 저장"); await send("롤러 위가 비어 보이지 않아?"); await ok(q(".know .on"), "쓴 줄 표시"); await ok(q('[data-do="learn"]'), "기억하기 단추"); await shot("k1_권함");
-    click('[data-do="learn"]'); await nap(700); await ok(n() === 2 && !q('[data-do="learn"]'), "눌러서 저장"); const p = q(".know"); p.scrollIntoView(); await nap(300); await shot("k2_저장"); click('[data-do="kdel"]'); await nap(700); await ok(n() === 1, "지우기");
+    const key=q('[data-do="learn"]').dataset.candidate;
+    const candidate=async()=> (await (await fetch('/api/knowledge?full=true')).json()).rows.find(r=>r.id===key);
+    const pending=await candidate();
+    await ok(pending?.state==="검토 대기"&&pending.refs[0].id===id,"원본과 연결된 자동 후보");
+    click('[data-do="learn"]'); await nap(700); await ok(n() === 2 && !q('[data-do="learn"]'), "눌러서 저장"); const confirmed=await candidate();
+    await ok(confirmed?.state==="확인됨"&&confirmed.original===pending.original,"후보 원문 유지");
+    const p = q(".know"); p.scrollIntoView(); await nap(300); await shot("k2_저장"); click('[data-do="kdel"]'); await nap(700); await ok(n() === 1, "지우기");
   } catch (e) { await R("FAIL", String(e && e.stack || e)); }
   await R("DONE", "");
 })();

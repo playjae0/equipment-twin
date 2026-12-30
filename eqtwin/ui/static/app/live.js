@@ -13,7 +13,7 @@ const LIVE = (() => {
   const unitUrl = (u, tail = "") => `/api/units/${u.id}${tail}`;
 
   /* ---------- 받은 것을 화면의 모양으로 ---------- */
-  const file = f => ({ live: true, id: f.id, n: f.n, kb: f.kb, d: f.d, note: f.note || "", mk: f.mk || undefined, pv: [f.kind, []], read: f.read, w: f.w, h: f.h });
+  const file = f => ({ live: true, id: f.id, dir: f.dir || "", n: f.n, kb: f.kb, d: f.d, note: f.note || "", mk: f.mk || undefined, pv: [f.kind, []], read: f.read, w: f.w, h: f.h });
   const ID = (u, pid) => `${u.id}:${String(pid).replace(/[^\w-]/g, "_")}`;
   const words = n => [n, ...n.split(/[\s,()·/]+/).filter(w => w.length > 1)];
   const motion = m => { if (!m || typeof m !== "object") return null; const k = /회전/.test(m.type) ? "rot" : /직선/.test(m.type) ? "lin" : "", ax = (String(m.axis || "").match(/[XYZ]/i) || ["X"])[0].toLowerCase(); return k ? { k, ax, driver: m.driver || "", by: m.by || "" } : null; };
@@ -24,7 +24,7 @@ const LIVE = (() => {
   const base = d => ({ live: true, dims: 0, view: "", len: 0, qty: "", no: "", op: 1, color: 0x9aa0a6, ...d, geo: () => d.g || (d.g = boxes(d)) });
   const mine = (o, id) => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [id + ":" + k.slice(k.indexOf(":") + 1), v])); // 사본은 원본의 이름표를 달고 온다
   function apply(u, s) { // 서버의 한 건을 화면의 설비에 옮긴다
-    const old = u.rev; Object.assign(u, { live: true, id: s.id, name: s.name, dir: s.dir, files: s.files, step: s.step || 1, d: s.d, vers: s.vers, st: mine(s.st, s.id), k: s.k || 1, mo: mine(s.mo, s.id) || {}, msgs: s.msgs || [], question: s.question, real: s.real || 0, rev: s.rev, plan: s.plan, oldPlan: s.old_plan, stale: s.stale, busy: s.busy, tok: s.tok, dims: s.dims || [], miss: s.miss || [], off: s.off || [], facts: null, bad: null, todo: null, srcs: null, nm: null });
+    const old = u.rev; Object.assign(u, { live: true, id: s.id, references: s.references, name: s.name, dir: s.dir, files: s.files, step: s.step || 1, d: s.d, vers: s.vers, st: mine(s.st, s.id), k: s.k || 1, mo: mine(s.mo, s.id) || {}, msgs: s.msgs || [], question: s.question, real: s.real || 0, realY: s.real_y || 0, realZ: s.real_z || 0, want: s.want || [0, 0, 0], rev: s.rev, plan: s.plan, oldPlan: s.old_plan, stale: s.stale, busy: s.busy, tok: s.tok, dims: s.dims || [], miss: s.miss || [], off: s.off || [], facts: null, bad: null, todo: null, srcs: null, nm: null });
     const drawn = s.files.some(i => MODEL.files[i]?.pv[0] === "sheet"), plan = s.plan?.parts || [], mv = {};
     for (const p of plan) { mv[p.id] = motion(p.motion); if (!s.parts) define(base({ id: ID(u, p.id), pid: p.id, name: String(p.name || p.id), src: p.seen ? (drawn ? "draw" : "pic") : "guess", why: String(p.why || ""), words: words(String(p.name || p.id)), mv: mv[p.id] })); }
     if (s.parts) {
@@ -61,10 +61,10 @@ const LIVE = (() => {
   }
 
   /* ---------- 저장: 바뀐 것이 있을 때만 보낸다 ---------- */
-  const sent = u => ({ name: u.name, dir: u.dir, step: u.step, files: u.files, real: +u.real || 0, st: u.st || null, k: u.k || 1, mo: u.mo || {}, msgs: (u.msgs || []).slice(-200).map(({ who, t, photos }) => ({ who, t, photos })) });
+  const sent = u => ({ name: u.name, dir: u.dir, step: u.step, files: u.files, real: +u.real || 0, real_y: +u.realY || 0, real_z: +u.realZ || 0, st: u.st || null, k: u.k || 1, mo: u.mo || {}, msgs: (u.msgs || []).slice(-200).map(({ who, t, photos }) => ({ who, t, photos })) });
   let fail = () => {}, chain = Promise.resolve();
   const later = f => { const p = chain.then(f); chain = p.catch(() => {}); return p; };       // 저장은 누른 순서대로
-  function save(u, ver) { const b = sent(u), k = JSON.stringify(b); if (!ver && k === u.key) return chain; u.key = k; return later(() => call("PATCH", unitUrl(u), ver ? { ...b, ver } : b)).then(s => { u.stale = s.stale; u.oldPlan = s.old_plan; return s; }).catch(e => { u.key = ""; fail(e.message); }); }
+  function save(u, ver) { const b = sent(u), k = JSON.stringify(b); if (!ver && k === u.key) return chain; u.key = k; return later(() => call("PATCH", unitUrl(u), ver ? { ...b, ver } : b)).then(s => { u.stale = s.stale; u.oldPlan = s.old_plan; if (s.want) u.want = s.want; return s; }).catch(e => { u.key = ""; fail(e.message); }); }
   const saveFile = (i, b) => later(() => call("PATCH", `/api/files/${i}`, b)).catch(e => { fail(e.message); });
   const gone = () => { try { return JSON.parse(localStorage.getItem("eqtwin.hidden") || "[]"); } catch { return []; } };
   const hide = (id, on = true) => { try { localStorage.setItem("eqtwin.hidden", JSON.stringify(on ? [...gone(), id] : gone().filter(x => x !== id))); } catch {} }; // 지운 예시는 이 PC의 화면에서만 숨긴다

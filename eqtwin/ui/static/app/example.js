@@ -128,3 +128,17 @@ const MODEL = (() => {
   const lib = [["table", "u1", "12-27"], ["base", "u1", "12-27"], ["supA", "u2", "12-26"], ["rail", "u1", "12-26"], ["block", "u1", "12-26"], ["motor", "u2", "12-22"], ["pnD", "u6", "12-19"], ["pnB", "u6", "12-19"]].map(([id, u, d]) => ({ id, u, d, name: parts.find(p => p.id === id).name }));
   return { parts, files, units, layouts, plan, lib, all };
 })();
+
+// 예시도 일반 배치와 동일한 좌표 및 동작 입력을 사용한다.
+MODEL.units.find(u=>u.id==="u3").demoMotion={
+  axes:[{kind:"lin",dir:[1,0,0],members:["block","table"],parent:-1}],
+  points:[{values:[0]},{seconds:2,values:[120]},{seconds:2,values:[0]}],mode:"smooth"
+};
+MODEL.assemblyExample={name:"예시 · 이송 스테이션",items:[
+  {unit:"u5",pose:[0,0,0,0,0,0,1]},
+  {unit:"u3",pose:[0,285,430,0,0,0,0.6]},
+  {unit:"u6",pose:[-100,285,0,0,0,0,0.5]},
+  {unit:"u6",pose:[100,285,0,0,0,0,0.5]},
+  {unit:"u3",pose:[0,0,0,0,0,90,0.29],mount:{parent:1,part:"table",scale:0.6,
+    point:[5,0,77],normal:[0,0,1],basePoint:[0,0,0],baseNormal:[0,0,-1]}}
+]};

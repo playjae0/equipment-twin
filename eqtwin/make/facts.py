@@ -19,7 +19,7 @@ class Sources:
 
 
 def load(files: List[Path], note: str = "", width_mm: Optional[float] = None, max_px: int = 2000,
-         info: Optional[List[dict]] = None) -> Sources:
+         info: Optional[List[dict]] = None, depth_mm: Optional[float] = None, height_mm: Optional[float] = None) -> Sources:
     """info: 파일마다 name(보일 이름), note(설명), marks(그림에 표시한 것, 명세 4.2)."""
     lines, facts, images = [], [], []
     for k, f in enumerate(map(Path, files)):
@@ -40,7 +40,10 @@ def load(files: List[Path], note: str = "", width_mm: Optional[float] = None, ma
     if note:
         lines.append(f"사용자의 설명: {note}")
     lines += facts
-    lines.append(f"전체 폭 {width_mm:g} mm" if width_mm else "실제 길이를 모름")
+    if depth_mm or height_mm:
+        lines.append("설비 전체의 크기: " + ", ".join(f"{n} {v:g} mm" for n, v in (("가로(X)", width_mm), ("폭(Y)", depth_mm), ("높이(Z)", height_mm)) if v))
+    else:
+        lines.append(f"전체 폭 {width_mm:g} mm" if width_mm else "실제 길이를 모름")
     return Sources("\n".join(lines), images)
 
 
