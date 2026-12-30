@@ -250,3 +250,16 @@ def build():
     bad = run_unit(src.replace('mat="steel"', 'mat="gold"'), tmp_path)                 # 틀린 것은 한 번에 모두 알림
     assert not bad.ok and bad.error["message"].count("gold") == 3
     assert "at은 cq.Location" in run_unit(src.replace("(40, 0, 0)", '"왼쪽"'), tmp_path).error["message"]
+
+
+def test_mode_question_and_generation():
+    row = dict(PLAN["parts"][0], links=[], mode="유닛형", group=True,
+               ask={"kind": "mode", "q": "개별 선택이 필요한가요?"})
+    data = {"machine": "시험", "parts": [row]}
+    assert not plan.problems(data)
+    assert "[유닛형]" in plan.table(data)
+    row.update(mode="일체형", group=False, ask=None)
+    for text in (prompt.code_prompt("", data)[1], prompt.exec_fix_prompt("", data, "", "오류")[1]):
+        assert '"mode": "일체형"' in text and "현재 mode" in text
+    row.update(ask={"kind": "mode", "q": "분리할까요?"}, mode=None)
+    assert plan.problems(data)
