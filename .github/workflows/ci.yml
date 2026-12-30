@@ -26,6 +26,10 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python run.py selftest
       - run: python -m pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node tests/js/smoke_factory.js
       - run: python tools/make_package.py --out dist
       - run: python tools/package_smoke.py dist --work pkg_smoke --report pkg_smoke_report.json
   test:
@@ -47,8 +51,11 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python run.py selftest
       - run: python -m pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node tests/js/smoke_factory.js
   package:
-    # 반입 zip을 만들고, 새 가상환경에 requirements-lock.txt만으로 설치해 selftest·시험 세트·inhouse·반출 누출 검사를 돌린다
     if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     strategy:
       fail-fast: false

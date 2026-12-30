@@ -1,5 +1,4 @@
 # 기본 설정. 사내에서는 config/inhouse.yaml을 만들어 바꿀 값만 적는다 (inhouse.example.yaml 참고).
-run_dir: runs
 
 llm:
   client: none            # none | openai | rawhttp | exchange | replay
@@ -24,10 +23,6 @@ llm:
   replay:
     log_path: ""
 
-cad:
-  timeout_s: 60                # LLM 모델링 코드 한 번 실행 시간 상한(제한 실행기)
-  mesh_tol: 0.1                # 화면·glb 삼각형 허용 오차(mm)
-
 dwg:
   converter: accoreconsole     # accoreconsole | oda | command | none(DXF 직접 투입). DXF 폴더는 어느 값이든 그대로 읽는다
   accoreconsole_path: ""       # 비우면 PATH에서 찾는다
@@ -42,11 +37,8 @@ dwg:
 ui:
   host: 127.0.0.1
   port: 8000
-  drawings_root: ""            # 작업대 폴더 목록의 기준 폴더(설비 1대 = 폴더 1개). 비우면 run_dir/testset
-  work_dir: ""                 # 작업대 산출물 폴더. 비우면 run_dir/ui
-  upload_dir: ""               # 작업대에 끌어다 놓은 도면을 두는 폴더(설비마다 하위 폴더). 비우면 run_dir/uploads
+  library_dir: ""              # 기본값은 프로젝트의 library 폴더
   upload_max_mb: 300           # 끌어다 놓기 파일 1개 최대 크기
-  sheet_px: 1600               # 도면 그림 긴 변 픽셀
 
 make:                    # 새 화면(/app)의 3D 만들기
   rounds: 0              # 모델이 그림을 보고 스스로 고치는 횟수. 0이면 첫 3D에서 멈추고 사람의 말을 기다린다

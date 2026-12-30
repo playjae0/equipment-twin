@@ -1,9 +1,4 @@
-"""반입 zip 점검: python tools/package_smoke.py <zip> [--venv] [--work 폴더] [--report 결과.json]
-
-회사 PC에서 할 일을 그대로 따라 한다: zip 풀기 → (--venv면 새 가상환경 + requirements-lock.txt 설치) →
-selftest → 시험 세트 생성(27장) + 깨진 DXF 1개 → inhouse(--llm script) → 반출 검사 → 반출 묶음에 도면 글자가 없는지 확인.
-CI package 작업(ubuntu·windows × Python 3.11~3.12)이 이 스크립트를 돌린다.
-"""
+"""배포 zip의 무결성, 제한 실행기, 화면과 보관함 API를 점검한다."""
 from __future__ import annotations
 
 import argparse
@@ -30,21 +25,6 @@ def sh(cmd, cwd, log):
     if r.returncode != 0:
         print(r.stderr[-1500:])
     return r
-
-
-def forbidden_strings(ts: Path) -> set:
-    """시험 도면에 들어 있는 글자: 파일 이름, 레이어 이름, 문자(TEXT·MTEXT) 값."""
-    import ezdxf
-    out = set()
-    for p in ts.glob("[mv]*.dxf"):
-        out |= {p.name, p.stem}
-        doc = ezdxf.readfile(p)
-        out |= {ly.dxf.name for ly in doc.layers if len(ly.dxf.name) >= 3 and ly.dxf.name != "0"}
-        for e in doc.modelspace().query("TEXT MTEXT"):
-            t = e.dxf.text if e.dxftype() == "TEXT" else e.plain_text()
-            if len(t) >= 4:
-                out.add(t)
-    return out
 
 
 def main() -> int:
@@ -77,28 +57,20 @@ def main() -> int:
     r = sh([py, "run.py", "selftest", "--report", "runs/selftest.json"], top, log)
     res["selftest"] = r.returncode == 0
     ok &= res["selftest"]
-    r = sh([py, "run.py", "testset", "--out", "runs/smoke_ts"], top, log)
-    res["testset"] = r.returncode == 0
-    ok &= res["testset"]
-    ts = top / "runs" / "smoke_ts"
-    n_ts = len(list(ts.glob("*.dxf")))
-    (ts / "zz_broken.dxf").write_text("not a dxf", encoding="utf-8")
-    r = sh([py, "run.py", "inhouse", "runs/smoke_ts", "--llm", "script", "--out", "runs/smoke_ih"], top, log)
-    res["inhouse"] = r.returncode == 0
-    ok &= res["inhouse"]
-    exp = top / "runs" / "smoke_ih" / "export"
-    files = sorted(exp.glob("*.json"))
-    r = sh([py, "run.py", "export-check", *[str(f) for f in files]], top, log)
-    ok &= r.returncode == 0 and len(files) >= 2
-    data = json.loads((exp / "inhouse.json").read_text(encoding="utf-8"))
-    codes = [x.get("code") for x in data.get("sheets", [])]
-    res["read"] = {"sheets": len(codes), "ok": codes.count("READ_OK"), "fail": codes.count("READ_FAIL")}
-    ok &= n_ts > 0 and res["read"]["ok"] == n_ts and res["read"]["fail"] == 1
-    text = "".join(f.read_text(encoding="utf-8") for f in files)
-    forb = forbidden_strings(ts)
-    leaks = sorted(s_ for s_ in forb if s_ in text)
-    res["export"] = {"forbidden_checked": len(forb), "leaks": leaks[:20], "bytes": len(text)}
-    ok &= not leaks
+    check = """
+from fastapi.testclient import TestClient
+from eqtwin.config import load_config
+from eqtwin.ui.app import create_app
+with TestClient(create_app(load_config())) as client:
+    page = client.get('/')
+    assert page.status_code == 200 and page.url.path == '/app'
+    assert client.get('/api/units').json() == []
+    assert client.get('/static/vendor/three-r159/three.min.js').is_success
+    assert client.get('/static/app/aging.js').is_success
+    assert client.get('/editor').status_code == client.get('/twin').status_code == 404
+"""
+    res["app"] = sh([py, "-c", check], top, log).returncode == 0
+    ok &= res["app"]
     res["ok"] = bool(ok)
     print(json.dumps({k: v for k, v in res.items() if k != "steps"}, ensure_ascii=False, indent=1))
     if a.report:

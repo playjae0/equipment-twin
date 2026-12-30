@@ -19,7 +19,7 @@ from . import __version__
 from .config import ROOT, load_config
 
 MANIFEST = "MANIFEST.json"
-PACKAGES = ["pydantic", "yaml", "ezdxf", "numpy", "trimesh", "matplotlib", "fastapi", "uvicorn", "httpx", "cadquery", "OCP"]
+PACKAGES = ["pydantic", "yaml", "ezdxf", "numpy", "PIL", "vtk", "matplotlib", "fastapi", "uvicorn", "httpx", "cadquery", "OCP"]
 MIN_PY = (3, 11)
 
 Check = Tuple[str, str, str]   # (OK|WARN|FAIL, 항목, 설명)
@@ -163,7 +163,7 @@ def run(config: str | None = None, e2e: bool = True, report: str | None = None,
         e2e = False
     try:
         cfg = load_config(config)
-        checks.append(("OK", "설정", config or "config/default.yaml" + (" + config/inhouse.yaml"
+        checks.append(("OK", "설정", config or os.environ.get("EQTWIN_CONFIG") or "config/default.yaml" + (" + config/inhouse.yaml"
                                                                        if (ROOT / "config" / "inhouse.yaml").exists() else "")))
     except Exception as e:  # noqa: BLE001
         checks.append(("FAIL", "설정", f"{type(e).__name__}: {e}"))
